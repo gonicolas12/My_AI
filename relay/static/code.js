@@ -533,7 +533,7 @@
       var canOpen = openable(a);
       var name = document.createElement(canOpen ? 'button' : 'span');
       name.className = 'chip-name' + (canOpen ? ' chip-open' : '');
-      name.textContent = a.status === 'error' ? a.name + ' · ' + (a.error || T('attach.error')) : a.name;
+      core().chipLabel(name, a);
       if (canOpen) {
         name.type = 'button';
         name.onclick = function () { openPending(a); };

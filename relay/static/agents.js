@@ -597,8 +597,7 @@
       var openable = a.status === 'ready' || (a.isImage && a.file && a.status !== 'error');
       var name = document.createElement(openable ? 'button' : 'span');
       name.className = 'chip-name' + (openable ? ' chip-open' : '');
-      name.textContent = a.status === 'error'
-        ? (a.name + ' · ' + (a.error || T('attach.error'))) : a.name;
+      window.RelayCore.chipLabel(name, a);
       if (openable) {
         name.type = 'button';
         name.onclick = function () { openPending(a.localId); };
