@@ -108,7 +108,71 @@ Mesuré le 23/11/2026 sur un i7-12700H avec RTX 3060 Laptop (6 Go), `my_ai` (qwe
 
 Les 25 et 28 autres premiers tours sont surtout des recherches web : avant un document sur un sujet (« les avantages du télétravail »), dans les deux cas, puis le document au tour suivant. Aucune différence défavorable : les schémas partent tels quels, sans filtrage.
 
-Sur les GPU intégrés en Vulkan, la 0.40.17 charge aussi le modèle en `mmap`, pour que les tenseurs restés en mémoire centrale ne soient plus comptés une seconde fois dans la mémoire partagée du GPU. Sur le PC à RTX 3060 de ces mesures, Ollama écarte l'Iris Xe (`OLLAMA_IGPU_ENABLE` non posé) : sans effet là.
+Sur les GPU intégrés en Vulkan, la 0.40.17 charge aussi le modèle en `mmap`, pour que les tenseurs restés en mémoire centrale ne soient plus comptés une seconde fois dans la mémoire partagée du GPU. Sur le PC à RTX 3060 de ces mesures, Ollama écarte l'Iris Xe (`OLLAMA_IGPU_ENABLE` non posé) : sans effet là. Sur un Arc 140T, la mesure est [ci-dessous](#ollama-04016-et-04019-sur-un-gpu-intégré-arc-140t).
+
+### Ollama 0.40.16 et 0.40.19 sur un GPU intégré (Arc 140T)
+
+Mesuré le 30/11/2026 sur un Core Ultra 7 255H (GPU intégré Arc 140T, 32 Go, Windows 11), `my_ai` (qwen3.5:4b) en 32 768 tokens. Un serveur à la fois sur le port 11434, lancé à la main avec `OLLAMA_VULKAN=1` et `OLLAMA_IGPU_ENABLE=1` : la 0.40.16 depuis l'archive de sa version, la 0.40.19 installée. 5 passes alternées par configuration (serveur relancé à chaque fois) ; par passe, deux requêtes types de 2 060 tokens (200 tokens de réponse) et un prompt long de 12 100 tokens. Médianes ; p du test de Mann-Whitney entre les deux versions.
+
+Dans les 8 configurations, le modèle est entièrement sur le GPU (34 couches sur 34, `size_vram` = `size`). Les deux versions décrivent l'Arc de la même façon (`ggml_vulkan: 0 = Intel(R) Arc(TM) 140T GPU | uma: 1 | fp16: 1 | bf16: 0 | matrix cores: KHR_coopmat`) ; la 0.40.19 ajoute `--load-mode mmap` au lancement du modèle.
+
+| `OLLAMA_NUM_PARALLEL`, contexte | Mémoire (`ollama ps`) | Mémoire partagée du GPU (Windows) : 0.40.16 → 0.40.19 | Requête type, lecture / génération : 0.40.16 | 0.40.19 | Prompt long, lecture : 0.40.16 → 0.40.19 |
+|---|---|---|---|---|---|
+| **4, 16 bits (défaut)** | 6,98 Gio | 9,32 → 8,87 Gio | 345 / 13,8 tok/s | 354 / 11,3 tok/s | 171 → **291 tok/s** (p = 0,008) |
+| 1, 16 bits | 3,94 Gio | 6,35 → 5,90 Gio | 273 / 11,2 tok/s | 341 / 11,0 tok/s | 171 → **332 tok/s** (p = 0,008) |
+| 4, 8 bits (`OLLAMA_KV_CACHE_TYPE=q8_0`) | 5,10 Gio | 7,52 → 7,09 Gio | 274 / 11,1 tok/s | 296 / 10,4 tok/s | 174 → 163 tok/s (p = 1) |
+| 1, 8 bits | 3,47 Gio | 5,89 → 5,34 Gio | 243 / 10,3 tok/s | 267 / 10,5 tok/s | 164 → 150 tok/s (p = 0,31) |
+
+- **Mémoire** : `ollama ps` annonce la même taille dans les deux versions ; la mémoire partagée du GPU vue par Windows baisse de 0,4 à 0,5 Gio sous 0.40.19, dans toutes les configurations.
+- **Prompt long** : avec le contexte en 16 bits, la 0.40.19 le lit 1,7 à 1,9 fois plus vite (les 5 passes sur 5, à 4 comme à 1 requête simultanée). Les vrais échanges du chat le confirment : 148 → 294 tok/s sur les tokens relus à 4 requêtes simultanées, 163 → 244 tok/s à 1. Avec le contexte en 8 bits, ce gain disparaît.
+- **Génération** : aucun écart démontré entre les deux versions (p de 0,31 à 0,97), ni entre 1 et 4 requêtes simultanées (11,1 et 12,2 tok/s, les deux versions réunies).
+- **Contexte en 8 bits** : il libère 1,9 Gio à 4 requêtes simultanées (0,5 Gio à 1), mais sous 0.40.19 il lit le prompt long presque deux fois moins vite que le 16 bits (157 contre 299 tok/s) et y génère moins vite (8,2 contre 10,8 tok/s). Il reste réservé au modèle qui déborde du GPU : c'est le seul cas où le module de placement l'essaie.
+- **Placement retenu par My_AI** : au lancement, sous 0.40.19, le calibrage garde le choix d'Ollama (`✅ Modèle sur le GPU`, 100 % d'après `ollama ps`, aucune variable ajoutée par le lanceur). Ce 100 % est réel, mais il tient à `OLLAMA_IGPU_ENABLE=1`, posée dans les variables d'environnement de l'utilisateur de ce PC ; `OLLAMA_VULKAN` n'est plus nécessaire. Vérifié en rejouant le chargement du calibrage avec `OLLAMA_DEBUG=1` :
+
+  | Environnement du serveur | Journal | `ollama ps` (`size_vram` / `size`) | Pendant une requête | Lecture / génération |
+  |---|---|---|---|---|
+  | `OLLAMA_IGPU_ENABLE=1` (ce PC) | `offloaded 34/34 layers to GPU`, tampons `Vulkan0` | 6,98 / 6,98 Gio | GPU (moteur Compute) à 91 %, processeur de `llama-server` presque à l'arrêt | 254 / 9,5 tok/s |
+  | Aucune variable | `dropping integrated GPU; to enable, set OLLAMA_IGPU_ENABLE=1`, tampons `CPU` | 0 / 7,31 Gio | 5 cœurs, GPU inactif | 27 / 3,1 tok/s |
+
+  Sans la variable, `ollama ps` annonce donc bien 0 % sur le GPU : le calibrage mesure alors le processeur, puis essaie le GPU intégré lui-même. Aucun des 59 journaux de ces mesures ne contient « falling back to file size estimate », le cas où la 0.40.19 annoncerait à tort tout le modèle en VRAM.
+- **Ces vitesses sont des minimums** : à partir de la deuxième passe, une machine virtuelle sur 8 cœurs tournait sur le même PC (30 à 60 % du processeur relevés pendant les mesures suivantes). L'alternance répartit cette charge entre les deux versions, mais elle abaisse et disperse les vitesses : 6 à 19 tok/s en génération d'une requête à l'autre, contre 14 tok/s de médiane sur la première passe, machine au calme.
+
+**Cache du prompt** (les mêmes 8 échanges du chat rejoués par `ChatService` dans chaque configuration : présentation, météo, « retiens que… », question en anglais, rappel, puis trois questions sur un document de la Mémoire). `prompt_eval_count` et `prompt_eval_cached_count` relevés à chaque appel :
+
+| Version, `OLLAMA_NUM_PARALLEL` | Appels du chat avec outils : tokens du prompt | Tokens relus | Appels `format` (lecture de la mémoire) | Vides ou `"done": false` |
+|---|---|---|---|---|
+| 0.40.16, 4 | 60 542 | 19 428 (32 %) | 9 | 0 |
+| 0.40.19, 4 | 88 529 | 28 591 (32 %) | 9 | 0 |
+| 0.40.16, 1 | 58 512 | 18 650 (32 %) | 8 | 0 |
+| 0.40.19, 1 | 45 192 | 16 596 (37 %) | 9 | 0 |
+
+- Après une lecture de la mémoire (appel `format`), le tour de chat suivant ne relit pas tout : il reprend 3 800 à 4 700 tokens du cache sur 5 600 à 9 300, dans les deux versions, même avec une seule requête à la fois (le serveur restaure l'état du prompt précédent).
+- Ce qui est relu vient du prompt de My_AI, pas d'Ollama : le prompt système change en cours de conversation (consigne de langue quand la question change de langue, bloc de la mémoire quand un fait est retenu, document joint), et tout ce qui suit ce point est relu. Deux tours de suite sans ce changement reprennent 97 à 98 % du prompt.
+- Les 35 appels `format` (18 sous 0.40.19) ont tous rendu leur JSON complet.
+
+**`qwen3.5:9b`** (même banc, deux requêtes types, un prompt long et une question en français par chargement) : il se charge entièrement sur l'Arc en 32 768 tokens, sans refus ni éviction, même avec moins de 1 Gio de mémoire centrale libre.
+
+| Modèle (0.40.19) | Mémoire, 4 requêtes simultanées (`ollama ps` / GPU partagé) | 1 requête à la fois | Requête type, lecture | Prompt long, lecture | Génération |
+|---|---|---|---|---|---|
+| `qwen3.5:4b` | 6,98 / 8,8 Gio | 3,94 / 5,9 Gio | 316 tok/s | 423 tok/s | 9,4 tok/s |
+| `qwen3.5:9b` | 9,28 / 11,4 Gio | 6,27 / 8,4 Gio | 289 tok/s | 256 tok/s | 7,0 tok/s |
+
+Le 9b génère un quart moins vite (un tiers sous 0.40.16 : 5,8 contre 9,3 tok/s) et prend 2,3 Gio de plus. Le 4b reste le modèle recommandé sur ce type de machine.
+
+**`qwen3.5:4b-mtp-q4_K_M`, option non retenue** (brouillon « multi-token prediction », 0.40.19). Un Modelfile `FROM qwen3.5:4b-mtp-q4_K_M` garde le brouillon (`draft_num_predict 1` dans `ollama show`), et le serveur s'en sert sur l'Arc : 78 à 83 % de ses tokens sont acceptés. `my_ai` et le même Modelfile construit sur cette étiquette, chargés ensemble et interrogés en alternance (12 paires, 2 000 tokens lus, 200 écrits, une requête à la fois) :
+
+| | `my_ai` (qwen3.5:4b) | Modelfile sur l'étiquette MTP |
+|---|---|---|
+| Génération (médiane) | 9,3 tok/s | 11,2 tok/s : × 1,32, plus rapide dans 11 paires sur 12 (test des signes, p = 0,006) |
+| Lecture | — | × 0,85 (plus lente dans 9 paires sur 12, non significatif) |
+| Mémoire partagée du GPU, 1 requête à la fois | 5,9 Gio | 7,0 Gio |
+| Mémoire partagée du GPU, 4 requêtes simultanées | 8,8 Gio | 10,4 Gio |
+
+Le `Modelfile` de My_AI reste sur `qwen3.5:4b`. La génération va 1,32 fois plus vite, mais :
+
+- le modèle prend 1,1 à 1,6 Gio de plus, ce qui ne tient pas sur une carte de 6 Go ;
+- `ollama ps` le sous-déclare (1,3 à 1,8 Gio annoncés) : la mémoire réelle se lit dans le Gestionnaire des tâches, et le module de placement, qui lit `ollama ps`, ne la verrait pas ;
+- les tours d'outils ne sont pas validés : les vrais échanges n'ont été rejoués qu'une fois avec ce modèle (mêmes outils appelés, mais une confirmation d'oubli donnée à tort).
 
 ### Vérification
 
