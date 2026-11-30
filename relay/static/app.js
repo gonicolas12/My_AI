@@ -803,7 +803,7 @@ function renderAttachments() {
     var openable = a.status === 'ready' || (a.isImage && a.file && a.status !== 'error');
     var name = document.createElement(openable ? 'button' : 'span');
     name.className = 'chip-name' + (openable ? ' chip-open' : '');
-    name.textContent = a.status === 'error' ? (a.name + ' · ' + (a.error || T('attach.error'))) : a.name;
+    chipLabel(name, a);
     if (openable) {
       name.type = 'button';
       name.onclick = function () { openPendingAttachment(a.localId); };
@@ -819,6 +819,27 @@ function renderAttachments() {
     chip.appendChild(rm);
 
     attachmentsEl.appendChild(chip);
+  });
+}
+
+// Texte d'une pastille (chat, Code, Agents) : le nom du fichier, et pour un refus
+// « nom · motif ». Le motif a sa propre ligne, lisible en entier (pas de survol
+// sur un téléphone) : seul un nom trop long est coupé
+function chipLabel(el, attachment) {
+  if (attachment.status !== 'error') {
+    el.textContent = attachment.name;
+    return;
+  }
+  el.textContent = '';
+  [
+    ['chip-file', attachment.name],
+    ['chip-sep', ' · '],
+    ['chip-reason', attachment.error || T('attach.error')],
+  ].forEach(function (part) {
+    var span = document.createElement('span');
+    span.className = part[0];
+    span.textContent = part[1];
+    el.appendChild(span);
   });
 }
 
@@ -1689,6 +1710,8 @@ window.RelayCore = {
   answerArtifacts: function (text) {
     return window.MyAIPreview.detectArtifacts(text, untitledArtifact);
   },
+  // Texte d'une pastille en attente d'envoi, motif du refus compris
+  chipLabel: chipLabel,
   attachmentChips: function (list) {
     var items = list.map(attachmentItem);
     return fileChips(items, items.filter(canPreview));

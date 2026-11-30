@@ -253,11 +253,21 @@ html, body {
 .attachment-chip.uploading { opacity: 0.6; }
 .attachment-chip.error {
   border-color: #ef4444; color: #fca5a5;
+  max-width: 100%; align-items: flex-start;
 }
 .attachment-chip .chip-icon { font-size: 15px; flex-shrink: 0; }
 .attachment-chip .chip-name {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   flex: 1; min-width: 0;
+}
+/* Refusée : le motif sous le nom, en entier (un téléphone n'a pas de survol pour
+   lire un texte coupé) ; seul un nom trop long garde ses points de suspension */
+.attachment-chip.error .chip-file {
+  display: block; overflow: hidden; text-overflow: ellipsis;
+}
+.attachment-chip.error .chip-sep { display: none; }
+.attachment-chip.error .chip-reason {
+  display: block; white-space: normal; overflow-wrap: anywhere;
 }
 /* Prête : son nom ouvre l'aperçu */
 .attachment-chip .chip-open {
