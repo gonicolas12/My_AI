@@ -61,7 +61,16 @@ beautifulsoup4>=4.12.0
 # et la 2.10 reste installée, mais aucun de ces avis n'y est atteignable : My_AI
 # n'applique plus aucun combinateur descendant au HTML reçu, ni :has().
 soupsieve>=4.1.3; python_full_version >= "3.11.5"
-lxml>=4.9.0
+# lxml 6.2.0 corrige quatre avis du 27/11/2026 (GHSA-59qx-3jjv-x996 et
+# GHSA-27mw-m39x-fm32 : iterparse() et XMLPullParser ; GHSA-23p9-v872-36p9 :
+# xmlfile() et htmlfile() avec CDATA ; GHSA-p8vp-2pg3-qf7w : fonction XPath
+# lang() sans nœud de contexte) : aucun n'est atteignable par My_AI.
+# BeautifulSoup passe par le parseur HTML à cible et feed()
+# (models/internet_search.py), python-docx et python-pptx n'appellent pas
+# lang(). Borne d'hygiène, pour les analyseurs de dépendances. La 6.2.1 plutôt
+# que la 6.2.0, dont elle corrige les régressions (parseurs à cible en échec
+# sur les commentaires et les instructions de traitement).
+lxml>=6.2.1
 # Certificats du magasin système (racine d'un proxy d'entreprise) pour la recherche internet
 truststore>=0.9
 
@@ -75,7 +84,12 @@ truststore>=0.9
 # n'utilise pas).
 PyMuPDF>=1.24.3,<2; platform_system == "Darwin" and platform_machine == "x86_64"
 PyMuPDF>=1.24.3; platform_system != "Darwin" or platform_machine != "x86_64"
-PyPDF2>=3.0.0
+# Repli sans PyMuPDF. pypdf remplace PyPDF2, arrêté depuis sa 3.0.1 du
+# 31/12/2022 (« Development will continue with pypdf ») : plus aucun correctif.
+# pypdf 7.2.0 corrige trois avis du 26/11/2026 (GHSA-vxwm-8m4v-3m2w,
+# GHSA-q8xc-gmv4-62h9 et GHSA-8228-3pmm-p2wh : un PDF piégé fait gonfler la
+# mémoire), après cinq autres du même genre les 10 et 18/11.
+pypdf>=7.2.0
 pdfplumber
 
 # OCR des PDF scannés (modèles ONNX inclus, fonctionne hors ligne)

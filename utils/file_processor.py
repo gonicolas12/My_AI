@@ -9,7 +9,11 @@ from typing import Any, Dict
 
 import docx
 import pdfplumber
-import PyPDF2
+
+try:
+    from pypdf import PdfReader  # successeur de PyPDF2, arrêté en 3.0.1 (2022)
+except ImportError:  # repli absent : PyMuPDF, puis pdfplumber, lisent les PDF
+    PdfReader = None
 
 try:
     from processors.excel_processor import ExcelProcessor as _ExcelProc
@@ -134,7 +138,7 @@ class FileProcessor:
 
     def _process_pdf_file(self, path: Path) -> Dict[str, Any]:
         """Traite un fichier PDF : PDFProcessor (PyMuPDF, OCR des pages scannées),
-        sinon PyPDF2 ou pdfplumber"""
+        sinon pypdf ou pdfplumber"""
         if _pdf_proc is not None:
             result = _pdf_proc.read_pdf(str(path))
             if result.get("success"):
@@ -152,9 +156,9 @@ class FileProcessor:
                 }
 
         try:
-            # Essayer avec PyPDF2
+            # Essayer avec pypdf
             try:
-                return self._extract_pdf_pypdf2(path)
+                return self._extract_pdf_pypdf(path)
             except ImportError:
                 pass
 
@@ -165,7 +169,7 @@ class FileProcessor:
                 pass
 
             return {
-                "error": "Aucune bibliothèque PDF disponible (PyPDF2 ou pdfplumber requis)"
+                "error": "Aucune bibliothèque PDF disponible (pypdf ou pdfplumber requis)"
             }
 
         except (ImportError, OSError) as e:
@@ -214,11 +218,17 @@ class FileProcessor:
             "size": len(content["text"]),
         }
 
-    def _extract_pdf_pypdf2(self, path: Path) -> Dict[str, Any]:
-        """Extraction PDF avec PyPDF2"""
+    def _extract_pdf_pypdf(self, path: Path) -> Dict[str, Any]:
+        """Extraction PDF avec pypdf
+
+        Raises:
+            ImportError: pypdf absent (l'appelant passe à pdfplumber)
+        """
+        if PdfReader is None:
+            raise ImportError("pypdf")
 
         with open(path, "rb") as f:
-            reader = PyPDF2.PdfReader(f)
+            reader = PdfReader(f)
             text_content = []
 
             for page in reader.pages:
@@ -232,7 +242,7 @@ class FileProcessor:
             "content": content,
             "pages": len(reader.pages),
             "size": len(content),
-            "extractor": "PyPDF2",
+            "extractor": "pypdf",
         }
 
     def _extract_pdf_pdfplumber(self, path: Path) -> Dict[str, Any]:

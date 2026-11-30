@@ -41,6 +41,11 @@ SECURITY_FLOORS = [
     # Hygiène : 49 racines retirées par Mozilla depuis la 2024.2.2, dont 5 encore
     # dans la 2026.10.23 (Buypass, Certigna Root CA, QuoVadis 1 G3 et 3 G3)
     ("certifi", "2026.11.20", "2026.10.23"),
+    # GHSA-vxwm-8m4v-3m2w, GHSA-q8xc-gmv4-62h9 et GHSA-8228-3pmm-p2wh (26/11/2026)
+    ("pypdf", "7.2.0", "7.1.1"),
+    # Hygiène : quatre avis du 27/11/2026 corrigés en 6.2.0, aucun atteignable ;
+    # la 6.2.0 elle-même est écartée pour ses régressions, corrigées en 6.2.1
+    ("lxml", "6.2.1", "6.2.0"),
 ]
 
 
