@@ -121,7 +121,7 @@ def test_without_ocr_engine_explains_how_to_enable_it(scanned_pdf, monkeypatch):
 
 
 def test_interrupted_read_stops_without_fallback(scanned_pdf, monkeypatch):
-    """Pièce jointe retirée : l'OCR s'arrête, sans relire le PDF par PyPDF2 ou pdfplumber."""
+    """Pièce jointe retirée : l'OCR s'arrête, sans relire le PDF par pypdf ou pdfplumber."""
     monkeypatch.setattr(ocr, "RapidOCR", object)  # moteur « installé », jamais appelé
     cancel = threading.Event()
     cancel.set()

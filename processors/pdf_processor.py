@@ -14,9 +14,9 @@ except ImportError:  # absent, ou PyMuPDF < 1.24.3 (module encore nommé fitz)
     pymupdf = None
 
 try:
-    import PyPDF2
+    from pypdf import PdfReader  # successeur de PyPDF2, arrêté en 3.0.1 (2022)
 except ImportError:
-    PyPDF2 = None
+    PdfReader = None
 
 from processors.ocr import OcrInterrupted, ocr_available, ocr_page
 
@@ -38,7 +38,7 @@ class PDFProcessor:
         Vérifie la disponibilité des bibliothèques PDF
         """
         self.pymupdf_available = pymupdf is not None
-        self.pypdf2_available = PyPDF2 is not None
+        self.pypdf_available = PdfReader is not None
 
     def read_pdf(self, file_path: str) -> Dict[str, Any]:
         """
@@ -56,10 +56,10 @@ class PDFProcessor:
         # Essayer PyMuPDF en premier (meilleur)
         if self.pymupdf_available:
             return self._read_with_pymupdf(file_path)
-        if self.pypdf2_available:
-            return self._read_with_pypdf2(file_path)
+        if self.pypdf_available:
+            return self._read_with_pypdf(file_path)
         return {
-            "error": "Aucune bibliothèque PDF disponible. Installez PyMuPDF ou PyPDF2",
+            "error": "Aucune bibliothèque PDF disponible. Installez PyMuPDF ou pypdf",
             "content": "",
         }
 
@@ -110,18 +110,18 @@ class PDFProcessor:
             }
 
         except OcrInterrupted:
-            # Pièce jointe retirée : remonter tel quel, sans repli sur PyPDF2
+            # Pièce jointe retirée : remonter tel quel, sans repli sur pypdf
             raise
         except Exception as e:
             return {"error": f"Erreur PyMuPDF: {str(e)}", "content": ""}
 
-    def _read_with_pypdf2(self, file_path: str) -> Dict[str, Any]:
+    def _read_with_pypdf(self, file_path: str) -> Dict[str, Any]:
         """
-        Lit un PDF avec PyPDF2 (fallback)
+        Lit un PDF avec pypdf (fallback)
         """
         try:
             with open(file_path, "rb") as file:
-                reader = PyPDF2.PdfReader(file)
+                reader = PdfReader(file)
 
                 content = {
                     "text": "",
@@ -148,12 +148,12 @@ class PDFProcessor:
                     "file_info": {
                         "path": file_path,
                         "size": os.path.getsize(file_path),
-                        "processor": "PyPDF2",
+                        "processor": "pypdf",
                     },
                 }
 
         except Exception as e:
-            return {"error": f"Erreur PyPDF2: {str(e)}", "content": ""}
+            return {"error": f"Erreur pypdf: {str(e)}", "content": ""}
 
     def is_supported(self, file_path: str) -> bool:
         """

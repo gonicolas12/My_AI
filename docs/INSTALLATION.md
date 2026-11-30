@@ -217,7 +217,7 @@ python-dotenv>=1.0.0      # Environment variables
 ### Document Processing (Requis)
 ```
 PyMuPDF>=1.24.3          # PDF processing (primaire ; <2 sur Mac Intel, sans wheel 2.x)
-PyPDF2>=3.0.0            # PDF processing (fallback)
+pypdf>=7.2.0             # PDF processing (fallback ; remplace PyPDF2, arrêté en 2022)
 rapidocr>=3.9.2          # OCR des PDF scannés (hors ligne)
 python-docx>=0.8.11      # DOCX processing + génération
 openpyxl>=3.1.0          # Excel files (lecture + génération)
@@ -815,8 +815,8 @@ pip install PyMuPDF==1.28.2
 pip install --upgrade pip
 pip install --upgrade PyMuPDF
 
-# En dernier recours, PyPDF2 sera utilisé en fallback
-pip install PyPDF2
+# En dernier recours, pypdf sera utilisé en fallback
+pip install "pypdf>=7.2.0"
 ```
 
 ### Problème: Mémoire insuffisante

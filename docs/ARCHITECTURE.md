@@ -138,7 +138,7 @@ My Personal AI est une **IA locale 100%** avec un système de **Mémoire Vectori
 ├─────────────────────────┬──────────────────────────────────────────────┤
 │ PDFProcessor            │ DOCXProcessor                                │
 │ • PyMuPDF (primaire)    │ • python-docx                                │
-│ • PyPDF2 (fallback)     │ • Extraction paragraphes                     │
+│ • pypdf (fallback)      │ • Extraction paragraphes                     │
 │ • Extraction metadata   │ • Tables                                     │
 │ • Images                │ • Chunking intelligent                       │
 │ • Chunking pages        │                                              │
@@ -1185,7 +1185,7 @@ base_ai.py:
 ```python
 Librairies:
 ├─ PyMuPDF (pymupdf) - Primaire (recommandé)
-└─ PyPDF2 - Fallback
+└─ pypdf - Fallback (successeur de PyPDF2)
 
 Processing:
 ├─ Extraction texte page par page
@@ -1277,7 +1277,7 @@ OCR des pages PDF scannées (PDF d'images, sans couche texte):
 ├─ Cache par fichier + date de modification + page (le chat lit chaque PDF deux fois)
 ├─ interruptible(cancel) : dans ce bloc et ce thread, OcrInterrupted avant la page
 │  suivante dès que cancel est levé (pièce jointe retirée pendant sa lecture) ;
-│  PDFProcessor la laisse remonter, sans repli sur PyPDF2 ni pdfplumber
+│  PDFProcessor la laisse remonter, sans repli sur pypdf ni pdfplumber
 └─ rapidocr absent → MISSING_OCR_HINT au lieu de « vide ou illisible »
 ```
 
