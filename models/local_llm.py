@@ -381,9 +381,10 @@ class LocalLLM:
         ``advance`` : jeton d'une lecture d'avance (advance_token), faite avant
         tout message, au démarrage ou pour une nouvelle conversation
         (AIEngine.prime_chat_prompt). Elle est abandonnée dès qu'un tour
-        commence (stop_advance_reads) : il n'attend pas derrière elle et ne
-        partage pas le modèle avec elle. Ollama garde ce qui est déjà lu, et
-        la même lecture, refaite par le tour ou plus tard, reprend là.
+        commence ou que le modèle est demandé ailleurs (stop_advance_reads,
+        _post) : la requête n'attend pas derrière elle et ne partage pas le
+        modèle avec elle. Ollama garde ce qui est déjà lu, et la même
+        lecture, refaite par le tour ou plus tard, reprend là.
 
         Returns:
             True si Ollama a lu le prompt.
@@ -436,7 +437,7 @@ class LocalLLM:
         lecture, relancée, reprend ces 2 560 tokens.
         """
         if advance is None:
-            return _resilient_post(self.chat_url, json=data, timeout=self.timeout).status_code
+            return self._post(self.chat_url, json=data, timeout=self.timeout).status_code
         if LocalLLM._advance_token != advance:
             return None
         url = urlsplit(self.chat_url)
@@ -458,6 +459,18 @@ class LocalLLM:
         finally:
             connection.close()
 
+    def _post(self, url: str, **kwargs):
+        """
+        Requête à Ollama pour une réponse attendue : chat, agent, image,
+        résumé, amorce d'un tour. Les lectures d'avance s'arrêtent d'abord
+        (stop_advance_reads) : elle n'attend pas derrière l'une d'elles et ne
+        partage pas le modèle avec elle. Toute requête de LocalLLM passe par
+        ici, sauf le préchauffage et les lectures d'avance elles-mêmes ; les
+        agents ont chacun leur instance, et le jeton est commun à toutes.
+        """
+        self.stop_advance_reads()
+        return _resilient_post(url, **kwargs)
+
     @classmethod
     def advance_token(cls) -> int:
         """Jeton des lectures d'avance (prime_prompt) : il ne vaut plus dès qu'un tour
@@ -467,8 +480,9 @@ class LocalLLM:
 
     @classmethod
     def stop_advance_reads(cls) -> None:
-        """Un tour commence : la lecture d'avance en cours s'arrête (_post_prime), et
-        celles qui devaient la suivre ne partent pas."""
+        """Le modèle est demandé ailleurs (tour de chat, agent, conversation Code) : la
+        lecture d'avance en cours s'arrête (_post_prime), et celles qui devaient la
+        suivre ne partent pas."""
         with cls._advance_lock:
             cls._advance_token += 1
 
@@ -513,7 +527,7 @@ class LocalLLM:
             print(
                 f"⏳ [LocalLLM] Génération avec contexte ({len(self.conversation_history) if use_history else 0} messages précédents)..."
             )
-            response = _resilient_post(self.chat_url, json=data, timeout=self.timeout)
+            response = self._post(self.chat_url, json=data, timeout=self.timeout)
             if response.status_code == 200:
                 result = response.json()
                 assistant_response = result.get("message", {}).get("content", "")
@@ -615,7 +629,7 @@ class LocalLLM:
         _ttft_logged = False
 
         try:
-            with _resilient_post(
+            with self._post(
                 self.chat_url, json=data, timeout=self.timeout, stream=True
             ) as resp:
                 if resp.status_code != 200:
@@ -715,7 +729,7 @@ class LocalLLM:
         thinking_text = ""
         _token_count = 0
         try:
-            with _resilient_post(
+            with self._post(
                 self.chat_url, json=data, timeout=120, stream=True
             ) as resp:
                 if resp.status_code != 200:
@@ -814,7 +828,7 @@ class LocalLLM:
             }
 
             try:
-                response = _resilient_post(
+                response = self._post(
                     self.chat_url, json=data, timeout=self.timeout
                 )
                 if response.status_code != 200:
@@ -1070,7 +1084,7 @@ class LocalLLM:
                 }
                 full_response = ""
                 try:
-                    with _resilient_post(
+                    with self._post(
                         self.chat_url, json=data_synthesis, timeout=self.timeout, stream=True
                     ) as resp:
                         if resp.status_code != 200:
@@ -1120,7 +1134,7 @@ class LocalLLM:
             }
 
             try:
-                response = _resilient_post(
+                response = self._post(
                     self.chat_url, json=data_no_stream, timeout=self.timeout
                 )
                 if response.status_code != 200:
@@ -1372,7 +1386,7 @@ class LocalLLM:
                 "keep_alive": "1h",  # [OPTIM] Persistance modèle en VRAM
                 "options": {"temperature": 0.3, "num_ctx": self.gen_num_ctx, "num_predict": 512, "num_keep": -1},  # [OPTIM] num_keep: préserver system prompt
             }
-            response = _resilient_post(self.chat_url, json=data, timeout=60)
+            response = self._post(self.chat_url, json=data, timeout=60)
             if response.status_code == 200:
                 summary_text = response.json().get("message", {}).get("content", "").strip()
         except Exception as e:
@@ -1588,7 +1602,7 @@ class LocalLLM:
 
         try:
             print(f"🖼️ [LocalLLM] Génération vision via '{vision_model}' (generate API)...")
-            response = _resilient_post(self.ollama_url, json=data, timeout=self.timeout)
+            response = self._post(self.ollama_url, json=data, timeout=self.timeout)
             if response.status_code == 200:
                 result = response.json()
                 assistant_response = result.get("response", "")
@@ -1776,7 +1790,7 @@ class LocalLLM:
         }
 
         try:
-            response = _resilient_post(self.ollama_url, json=data, timeout=self.timeout)
+            response = self._post(self.ollama_url, json=data, timeout=self.timeout)
             if response.status_code == 200:
                 return response.json().get("response", "")
             return None

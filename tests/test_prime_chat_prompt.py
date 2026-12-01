@@ -9,10 +9,13 @@ avant la fin de cette lecture, et le premier message ne lit que son contexte et
 sa question (54 tokens au lieu de 4 856 ; 01/12/2026).
 
 Un message qui arrive pendant la lecture l'abandonne : elle ferme sa connexion,
-Ollama annule la lecture au lot de tokens suivant et garde ce qu'il a lu.
+Ollama annule la lecture au lot de tokens suivant et garde ce qu'il a lu. Toute
+autre demande faite au modèle l'abandonne aussi : agent, image, conversation
+Code (tests/test_code_hub.py).
 """
 
 import copy
+import inspect
 import json
 import logging
 import select
@@ -375,6 +378,64 @@ def test_an_advance_read_when_ollama_has_stopped(monkeypatch, capsys):
     assert _llm(port).prime_prompt([_SYSTEM], advance=LocalLLM.advance_token()) is False
 
     assert "Amorce du prompt" in capsys.readouterr().out
+
+
+# ── Toute autre demande faite au modèle arrête les lectures d'avance ────────
+
+
+def _answering(monkeypatch, text="Voici le code."):
+    """Ollama simulé pour les requêtes ordinaires de LocalLLM (pas les lectures d'avance)."""
+    reply = SimpleNamespace(status_code=200, json=lambda: {"message": {"content": text}})
+    monkeypatch.setattr(local_llm, "_resilient_post", lambda _url, **_kwargs: reply)
+
+
+def test_the_request_of_an_agent_abandons_the_read_in_progress(ollama, monkeypatch):
+    """Un agent a sa propre instance de LocalLLM : sa requête n'attend pas derrière la
+    lecture d'avance du chat (une seule requête à la fois) et ne partage pas le
+    modèle avec elle."""
+    _answering(monkeypatch)
+    read, result = _in_thread(_llm(ollama.server_port).prime_prompt, [_SYSTEM], _TOOLS,
+                              advance=LocalLLM.advance_token())
+    assert ollama.reading.wait(5)
+
+    answer = _llm().generate("Écris une fonction.", save_history=False, use_history=False)
+    read.join(5)
+
+    assert answer == "Voici le code."
+    assert not read.is_alive() and result == [False]
+    assert ollama.gone.wait(5)  # connexion fermée : Ollama annule la lecture
+
+
+def test_no_advance_read_starts_after_a_request_of_the_model(ollama, monkeypatch):
+    _answering(monkeypatch)
+    advance = LocalLLM.advance_token()
+
+    _llm().generate("Bonjour", save_history=False, use_history=False)
+
+    assert _llm(ollama.server_port).prime_prompt([_SYSTEM], advance=advance) is False
+    assert ollama.received == []
+
+
+def test_every_request_of_local_llm_stops_the_advance_reads():
+    """Chat, outils, image, résumé : toutes passent par _post, seul à envoyer."""
+    source = inspect.getsource(LocalLLM)
+
+    assert source.count("_resilient_post(") == 1
+    assert "self.stop_advance_reads()\n        return _resilient_post(" in source
+    assert source.count("self._post(") >= 10
+
+
+def test_the_warmup_does_not_stop_the_advance_reads(monkeypatch):
+    """Il les précède (wait_for_warmup) : il ne doit pas annuler celle qui l'attend."""
+    monkeypatch.setattr(local_llm.requests, "post",
+                        lambda _url, **_kwargs: SimpleNamespace(status_code=200))
+    monkeypatch.setattr(LocalLLM, "_advance_token", 0)
+    llm = _llm()
+    llm.ollama_url = "http://127.0.0.1:9/api/generate"
+
+    llm._warmup_model()
+
+    assert LocalLLM.advance_token() == 0
 
 
 # ── Le préchauffage d'abord ─────────────────────────────────────────────────
