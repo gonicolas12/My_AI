@@ -31,6 +31,7 @@ from interfaces.desktop import files as local_files
 from interfaces.desktop.code import CodeService
 from interfaces.desktop.events import EventBus, validate_event
 from interfaces.desktop.server import DesktopServer
+from models.local_llm import LocalLLM
 from relay import code_hub as hub_module
 from relay.code_hub import CodeError, CodeHub, mobile_view, vscode_view
 from test_desktop_server import AUTH, BASE, PORT, FakeApp  # pylint: disable=import-error
@@ -144,6 +145,29 @@ def subscribe_phone(hub):
     phone = Surface()
     hub.subscribe(lambda event: phone.put(mobile_view(event)), snapshot=True)
     return phone
+
+
+def test_a_code_message_stops_the_advance_reads_of_the_chat_prompt(hub, loop):
+    """La conversation Code appelle Ollama sans LocalLLM : c'est elle qui arrête la
+    lecture d'avance du prompt du chat, pour ne pas attendre derrière elle."""
+    connect_vscode(hub, loop)
+    phone = subscribe_phone(hub)
+    advance = LocalLLM.advance_token()
+
+    hub.send("Salut", "mobile")
+    wait_until(lambda: phone.of("code_done"))
+
+    assert LocalLLM.advance_token() == advance + 1
+
+
+def test_a_refused_code_message_leaves_the_advance_reads(hub):
+    """VS Code absent : rien n'est demandé au modèle."""
+    advance = LocalLLM.advance_token()
+
+    with pytest.raises(CodeError):
+        hub.send("Salut", "mobile")
+
+    assert LocalLLM.advance_token() == advance
 
 
 def test_phone_message_streams_to_vscode_and_back(hub, loop):

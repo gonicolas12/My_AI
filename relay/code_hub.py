@@ -111,6 +111,16 @@ _NOTE_TAG_RE = re.compile(r"[ \t]*\[Mémoire\][ \t]*")
 _NOTE_ECHO_CHARS = 60
 
 
+def _stop_advance_reads() -> None:
+    """Arrête les lectures d'avance du prompt du chat (LocalLLM.stop_advance_reads).
+
+    La conversation Code appelle Ollama sans LocalLLM (AgenticExecutor, lecteur de
+    la mémoire) : sans cet arrêt, un message envoyé juste après le lancement de
+    My_AI attendait la fin de ces lectures, ou partageait le modèle avec elles."""
+    from models.local_llm import LocalLLM  # pylint: disable=import-outside-toplevel
+    LocalLLM.stop_advance_reads()
+
+
 class CodeError(Exception):
     """Message refusé (VS Code absent, réponse en cours, message vide) ; texte traduit."""
 
@@ -408,6 +418,8 @@ class CodeHub:
             link = self._link_for(client)
             if link is None:
                 raise CodeError(tr("code.vscodeOffline"))
+            # Le modèle à cette conversation : plus de lecture d'avance du prompt du chat
+            _stop_advance_reads()
             message_id = f"code_{uuid.uuid4().hex}"
             run = _Run(message_id, origin, link, client)
             now = _now()
