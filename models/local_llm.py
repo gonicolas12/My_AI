@@ -3,11 +3,14 @@ Module de gestion des LLM locaux avec priorité à Ollama.
 Support de l'historique de conversation pour un contexte persistant.
 """
 
+import http.client
 import json
 import re
+import select
 import threading as _threading
 import time as _time
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit
 
 import requests
 
@@ -53,6 +56,14 @@ class LocalLLM:
     # Set partagé entre toutes les instances : évite de relancer un warmup
     # si le modèle a déjà été préchauffé au cours de cette session.
     _warmed_up_models: set = set()
+    # Fil du préchauffage de chaque modèle (wait_for_warmup)
+    _warmup_threads: Dict[str, Any] = {}
+    # Jeton des lectures d'avance (prime_prompt avec ``advance``) : il change
+    # dès qu'un tour commence (stop_advance_reads), et elles s'arrêtent
+    _advance_lock = _threading.Lock()
+    _advance_token = 0
+    # Intervalle auquel une lecture d'avance regarde si un tour a commencé (s)
+    _ADVANCE_POLL = 0.2
 
     # Part de la fenêtre de contexte que l'historique peut occuper avant le
     # résumé glissant : l'autre moitié reste au prompt système, aux outils,
@@ -150,7 +161,9 @@ class LocalLLM:
             # créées à la volée par les agents pendant une requête utilisateur).
             if self.model not in LocalLLM._warmed_up_models:
                 LocalLLM._warmed_up_models.add(self.model)
-                _threading.Thread(target=self._warmup_model, daemon=True).start()
+                warmup = _threading.Thread(target=self._warmup_model, daemon=True)
+                LocalLLM._warmup_threads[self.model] = warmup
+                warmup.start()
         else:
             print(
                 "⚠️ [LocalLLM] Ollama non détecté. Le mode génératif avancé sera désactivé."
@@ -193,6 +206,13 @@ class LocalLLM:
             print(f"🔥 [LocalLLM] Warmup terminé — modèle '{self.model}' chargé")
         except Exception as exc:
             print(f"⚠️ [LocalLLM] Warmup échoué (non bloquant) : {exc}")
+
+    def wait_for_warmup(self, timeout: float = 120.0) -> None:
+        """Attend la fin du préchauffage du modèle, s'il est en cours : une lecture
+        d'avance (AIEngine.prime_chat_prompt) ne part pas pendant son chargement."""
+        warmup = self._warmup_threads.get(self.model)
+        if warmup is not None and warmup is not _threading.current_thread():
+            warmup.join(timeout)
 
     def _check_model_exists(self, model_name):
         """Vérifie si le modèle existe dans Ollama"""
@@ -333,7 +353,8 @@ class LocalLLM:
         entrera dans l'historique (add_to_history)."""
         self._pending_context = (question, (context or "").strip())
 
-    def prime_prompt(self, messages: List[Dict], tools: Optional[List[Dict]] = None) -> bool:
+    def prime_prompt(self, messages: List[Dict], tools: Optional[List[Dict]] = None,
+                     advance: Optional[int] = None) -> bool:
         """
         Fait lire à Ollama le début du prompt d'un tour, jusqu'à la fin de
         l'historique, pour un seul token : ce qui précède le contexte du tour
@@ -357,6 +378,13 @@ class LocalLLM:
         point au-delà). Mesuré le 01/12/2026 : 60 tokens relus par le vrai
         appel, contre 1 080 avec « think » après une réponse.
 
+        ``advance`` : jeton d'une lecture d'avance (advance_token), faite avant
+        tout message, au démarrage ou pour une nouvelle conversation
+        (AIEngine.prime_chat_prompt). Elle est abandonnée dès qu'un tour
+        commence (stop_advance_reads) : il n'attend pas derrière elle et ne
+        partage pas le modèle avec elle. Ollama garde ce qui est déjà lu, et
+        la même lecture, refaite par le tour ou plus tard, reprend là.
+
         Returns:
             True si Ollama a lu le prompt.
         """
@@ -377,19 +405,72 @@ class LocalLLM:
         if tools:
             data["tools"] = tools
         try:
-            response = _resilient_post(self.chat_url, json=data, timeout=self.timeout)
-            if response.status_code == 400 and think:
+            status = self._post_prime(data, advance)
+            if status == 400 and think:
                 # Modèle sans réflexion : Ollama refuse « think »
                 self._prime_think[self.model] = False
                 data["think"] = False
-                response = _resilient_post(self.chat_url, json=data, timeout=self.timeout)
-            if response.status_code != 200:
-                print(f"⚠️ [LocalLLM] Amorce du prompt : HTTP {response.status_code}")
+                status = self._post_prime(data, advance)
+            if status is None:
+                return False  # lecture d'avance abandonnée : un tour a commencé
+            if status != 200:
+                print(f"⚠️ [LocalLLM] Amorce du prompt : HTTP {status}")
                 return False
             return True
         except Exception as exc:
             print(f"⚠️ [LocalLLM] Amorce du prompt : {exc}")
             return False
+
+    def _post_prime(self, data: Dict[str, Any], advance: Optional[int]) -> Optional[int]:
+        """
+        Envoie une amorce à Ollama et rend le code HTTP de sa réponse ; None
+        pour une lecture d'avance abandonnée.
+
+        Une lecture d'avance regarde, en attendant la réponse, si un tour a
+        commencé (stop_advance_reads), et ferme alors sa connexion : Ollama
+        annule la lecture au lot de tokens suivant. Elle le fait elle-même :
+        sous Windows, fermer la connexion depuis le fil du tour ne réveille
+        pas toujours une lecture en attente. Mesuré le 01/12/2026 (my_ai, une
+        seule requête à la fois) : connexion fermée après 5 s, 2 560 tokens
+        lus sur 4 802 ; une autre requête est servie aussitôt, et la même
+        lecture, relancée, reprend ces 2 560 tokens.
+        """
+        if advance is None:
+            return _resilient_post(self.chat_url, json=data, timeout=self.timeout).status_code
+        if LocalLLM._advance_token != advance:
+            return None
+        url = urlsplit(self.chat_url)
+        connection_type = (http.client.HTTPSConnection if url.scheme == "https"
+                           else http.client.HTTPConnection)
+        connection = connection_type(url.hostname, url.port, timeout=self.timeout)
+        try:
+            connection.request("POST", url.path, body=json.dumps(data).encode("utf-8"),
+                               headers={"Content-Type": "application/json"})
+            deadline = _time.monotonic() + self.timeout
+            while not select.select([connection.sock], [], [], self._ADVANCE_POLL)[0]:
+                if LocalLLM._advance_token != advance:
+                    return None
+                if _time.monotonic() > deadline:
+                    raise TimeoutError(f"pas de réponse d'Ollama en {self.timeout} s")
+            response = connection.getresponse()
+            response.read()
+            return response.status
+        finally:
+            connection.close()
+
+    @classmethod
+    def advance_token(cls) -> int:
+        """Jeton des lectures d'avance (prime_prompt) : il ne vaut plus dès qu'un tour
+        commence, et celles qui le portent ne partent plus."""
+        with cls._advance_lock:
+            return cls._advance_token
+
+    @classmethod
+    def stop_advance_reads(cls) -> None:
+        """Un tour commence : la lecture d'avance en cours s'arrête (_post_prime), et
+        celles qui devaient la suivre ne partent pas."""
+        with cls._advance_lock:
+            cls._advance_token += 1
 
     def generate(self, prompt, system_prompt=None, save_history=True, use_history=True,
                  stop=None):

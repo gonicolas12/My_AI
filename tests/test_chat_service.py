@@ -1680,3 +1680,89 @@ def test_a_variant_keeps_its_whole_answer(chat):
     branch["versions"][1].pop("ai_extra")
     chat.service.navigate(user_mid, 1)
     assert chat.service.snapshot()["messages"][1]["text"] == "Autre version"
+
+
+# ── Lecture d'avance du prompt système (AIEngine.prime_chat_prompt) ─────────
+
+
+class PrimedEngine(FakeEngine):
+    """Moteur dont la lecture d'avance dure jusqu'à `release`."""
+
+    def __init__(self, workspaces_dir):
+        super().__init__(workspaces_dir)
+        self.primes = []  # fil de chaque lecture
+        self.reading = threading.Event()
+        self.release = threading.Event()
+        self.error = None
+
+    def prime_chat_prompt(self):
+        self.primes.append(threading.current_thread().name)
+        self.reading.set()
+        self.release.wait(5)
+        if self.error:
+            raise self.error
+        return 2
+
+
+@pytest.fixture(name="primed")
+def primed_fixture(tmp_path):
+    engine = PrimedEngine(tmp_path / "workspaces")
+    events = []
+    bus = EventBus()
+    bus.subscribe(events.append)
+    service = ChatService(engine, bus.publish, file_processor=FakeFileProcessor())
+    yield SimpleNamespace(service=service, engine=engine, events=events)
+    engine.release.set()
+    service.close()
+
+
+def wait_for_prime(service):
+    """Attend la fin de la lecture d'avance en cours."""
+    service._priming.join(5)  # pylint: disable=protected-access
+    assert not service._priming.is_alive()  # pylint: disable=protected-access
+
+
+def test_the_chat_prompt_is_read_in_the_background_at_start(primed):
+    """start() n'attend pas la lecture, et le premier message non plus : il est
+    traité pendant qu'elle dure."""
+    primed.service.start()
+
+    assert primed.engine.reading.wait(5)
+    assert primed.engine.primes == ["chat-prime"]
+    ask(primed, "Bonjour")
+    assert not primed.engine.release.is_set()
+
+
+def test_the_chat_prompt_is_read_again_for_a_new_conversation(primed):
+    primed.engine.release.set()
+    primed.service.start()
+    wait_for_prime(primed.service)
+
+    primed.service.new_conversation()
+    wait_for_prime(primed.service)
+
+    assert primed.engine.primes == ["chat-prime", "chat-prime"]
+
+
+def test_a_read_in_progress_is_not_started_again(primed):
+    primed.service.start()
+    assert primed.engine.reading.wait(5)
+
+    primed.service.new_conversation()
+    primed.service.clear()
+
+    assert len(primed.engine.primes) == 1
+
+
+def test_a_failed_read_does_not_stop_the_chat(primed):
+    primed.engine.error = RuntimeError("Ollama arrêté")
+    primed.engine.release.set()
+    primed.service.start()
+    wait_for_prime(primed.service)
+
+    assert ask(primed, "Bonjour")["text"] == "Réponse à « Bonjour »"
+
+
+def test_an_engine_without_advance_read_starts_as_before(chat):
+    """Moteur d'une autre version, ou simulé : aucun fil n'est lancé."""
+    assert chat.service._priming is None  # pylint: disable=protected-access
