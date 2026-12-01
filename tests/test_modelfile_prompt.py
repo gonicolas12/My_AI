@@ -250,6 +250,7 @@ class _CapturingLLM:
 
     def __init__(self):
         self.system = None
+        self.context = None
 
     def _answer(self, system_prompt):
         self.system = system_prompt
@@ -258,7 +259,8 @@ class _CapturingLLM:
     def generate(self, _prompt, system_prompt=None, **_kwargs):
         return self._answer(system_prompt)
 
-    def generate_stream(self, prompt=None, system_prompt=None, **_kwargs):  # pylint: disable=unused-argument
+    def generate_stream(self, prompt=None, system_prompt=None, context=None, **_kwargs):  # pylint: disable=unused-argument
+        self.context = context
         return self._answer(system_prompt)
 
 
@@ -290,8 +292,12 @@ def test_engine_fallback_without_tools_does_not_pretend_to_search(monkeypatch):
     engine.process_query_stream("cherche sur internet le nombre d'humains sur terre",
                                 on_token=lambda _token: None)
 
-    assert capturing.system.endswith(ai_engine._NO_TOOLS_NOTE)  # pylint: disable=protected-access
+    # La note suit la question, dans le contexte du tour, avant la consigne de
+    # langue : le prompt système reste celui de tous les tours sans outils
+    note = ai_engine._NO_TOOLS_NOTE.strip()  # pylint: disable=protected-access
+    assert capturing.context.endswith(note + "\n\nRéponds toujours en français.")
     assert capturing.system.startswith(with_modelfile(tools=False))
+    assert "Aucun outil n'a pu servir" not in capturing.system
 
 
 def test_custom_model_default_answer_keeps_the_identity():

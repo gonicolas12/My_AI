@@ -201,17 +201,30 @@ def test_process_query_stream_asks_again_after_a_refusal(monkeypatch):
     replies, sent = [REFUSALS[0], ANSWERS[0]], []
 
     def fake_post(_url, **kwargs):
+        if kwargs["json"]["options"]["num_predict"] == 1:
+            primed.append(list(kwargs["json"]["messages"]))  # amorce : avant le contexte
+            return _OllamaStream("")
         sent.append(kwargs["json"]["messages"])
         return _OllamaStream(replies.pop(0))
 
+    primed = []
     monkeypatch.setattr(local_llm, "_resilient_post", fake_post)
     shown = []
     response = engine.process_query_stream("que vois tu dans ce pdf ?", on_token=shown.append)
     assert response == ANSWERS[0] and "".join(shown) == ANSWERS[0]
     first, retry = sent
-    assert "La thiourée est un solide blanc." in first[0]["content"]
+    # Le contenu du fichier précède la question, dans le contexte du tour
+    assert [message["role"] for message in first] == ["system", "system", "user"]
+    assert "La thiourée est un solide blanc." in first[1]["content"]
+    assert "La thiourée" not in first[0]["content"]
+    # Une seule amorce, avant le premier essai ; le second le prolonge tel quel
+    assert primed == [first[:1]]
     assert retry[:len(first)] == first
     assert retry[-1] == {"role": "user", "content": ai_engine._ATTACHMENT_REMINDER}
+    # Ni le contexte ni le contenu du fichier n'entrent dans l'historique
+    assert [message["role"] for message in llm.conversation_history] == [
+        "user", "assistant", "user", "assistant"]
+    assert all("La thiourée" not in message["content"] for message in llm.conversation_history)
 
 
 def test_conversation_recap_shows_only_what_the_user_saw(monkeypatch):
@@ -226,15 +239,15 @@ def test_conversation_recap_shows_only_what_the_user_saw(monkeypatch):
         {"role": "user", "content": ai_engine._ATTACHMENT_REMINDER},
         {"role": "assistant", "content": ANSWERS[0]},
     ]
-    system_prompts = []
+    contexts = []
 
-    def scripted(prompt, system_prompt=None, on_token=None, **_kwargs):
-        system_prompts.append(system_prompt)
+    def scripted(prompt, system_prompt=None, on_token=None, context=None, **_kwargs):
+        contexts.append(context)
         return "Nous avons parlé de ton PDF sur la cybersécurité."
 
     monkeypatch.setattr(llm, "generate_stream", scripted)
     engine.process_query_stream("de quoi on a parlé ?", on_token=lambda _token: None)
-    recap = system_prompts[0].split("Voici l'historique complet de cette conversation :")[1]
+    recap = contexts[0].split("Voici l'historique complet de cette conversation :")[1]
     assert "- Utilisateur : que vois tu dans ce pdf ?" in recap
     assert "questionnaire corrigé" in recap
     assert "besoin d'accéder" not in recap and ai_engine._ATTACHMENT_REMINDER not in recap

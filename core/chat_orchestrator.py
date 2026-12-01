@@ -722,6 +722,7 @@ class ChatOrchestrator:
         on_tool_call: Optional[Callable] = None,
         answer_context: str = "",
         memory_kept: Optional[Callable[[], bool]] = None,
+        turn_context: str = "",
     ) -> Optional[str]:
         """
         Lance la boucle agentique ReAct.
@@ -734,11 +735,18 @@ class ChatOrchestrator:
             llm:                     instance LocalLLM (fournit model, chat_url,
                                      timeout, conversation_history, add_to_history,
                                      parse_text_tool_call)
-            system_prompt:           prompt système de base (construit par AIEngine)
-            answer_context:          partie de system_prompt que garde la
-                                     synthèse après outils, dont le prompt
-                                     remplace celui de la boucle (faits
-                                     mémorisés, dossier projet)
+            system_prompt:           prompt système de base (construit par AIEngine),
+                                     le même d'un tour à l'autre
+            turn_context:            contexte du tour (faits mémorisés, dossier
+                                     projet, documents, consigne de langue) :
+                                     message « system » placé devant la question,
+                                     hors de l'historique. Dans le prompt système,
+                                     il en changeait la fin presque à chaque tour,
+                                     et Ollama relisait tout l'historique
+                                     (LocalLLM.prime_prompt)
+            answer_context:          ce que garde de turn_context la synthèse à
+                                     part, dont le prompt remplace celui de la
+                                     boucle (faits mémorisés, dossier projet)
             on_token:                callback pour streamer la réponse finale
             on_thinking_token:       callback pour streamer le plan dans le widget
                                      raisonnement (même widget que le Thinking Mode)
@@ -783,14 +791,31 @@ class ChatOrchestrator:
         last_call_tools: Optional[List[Dict]] = None
 
         # Contexte de messages — élagage sélectif dès le départ
+        # Historique avec le contexte du tour s'il n'a pas changé depuis le tour
+        # qui l'a envoyé : il reste alors à sa place, et rien n'est relu
+        history_for_prompt = getattr(llm, "history_for_prompt", None)
         messages: List[Dict] = self._build_initial_messages(
             system_prompt=system_prompt,
             user_input=user_input,
-            history=getattr(llm, "conversation_history", []),
+            history=(history_for_prompt(turn_context)[0] if callable(history_for_prompt)
+                     else getattr(llm, "conversation_history", [])),
         )
 
         # ── Compaction du contexte si trop long ───────────────────────────
         messages = self._compact_context_if_needed(messages, llm)
+        # Contexte du tour, devant la question s'il est nouveau (ou sorti de
+        # l'historique, élagué ou résumé) : le prompt qui le précède reste celui
+        # du tour d'avant, et la question reste la dernière chose lue
+        context_text = turn_context.strip()
+        history_end = 0  # fin de l'historique, où commence un contexte nouveau
+        if context_text and not any(
+                message.get("role") == "system" and message.get("content") == context_text
+                for message in messages[1:]):
+            history_end = len(messages) - 1
+            messages.insert(history_end, {"role": "system", "content": context_text})
+            context_sent = getattr(llm, "context_sent", None)
+            if callable(context_sent):
+                context_sent(user_input, context_text)
         # Tout message ajouté au-delà appartient à la boucle d'outils
         loop_start = len(messages)
 
@@ -821,6 +846,16 @@ class ChatOrchestrator:
         # (plan → analyse → outils → synthèse), pour que l'utilisateur voie
         # que le modèle réfléchit encore. Elle sera arrêtée au premier token
         # de réponse réelle dans _call_ollama_smart_stream ou _stream_synthesis.
+
+        # ── Amorce : le prompt est lu une fois jusqu'au contexte du tour ──
+        # Ollama garde ainsi un point de reprise à la fin de l'historique, que
+        # retrouvera le tour qui changera de contexte (LocalLLM.prime_prompt).
+        # Après le plan : son appel, d'un autre prompt, ne s'intercale pas
+        # avant la boucle
+        prime = getattr(llm, "prime_prompt", None)
+        if history_end and callable(prime) and not (
+                is_interrupted_callback and is_interrupted_callback()):
+            prime(messages[:history_end], tools)
 
         # ── Boucle ReAct ─────────────────────────────────────────────────
         for tour in range(MAX_TOURS):
@@ -1042,6 +1077,7 @@ class ChatOrchestrator:
                         answer_context=answer_context,
                         tools=last_call_tools,
                         memory_kept=memory_kept,
+                        turn_context=context_text,
                     )
                     # Filet de sécurité : la synthèse n'a rien produit (délai
                     # dépassé, Ollama tombé) alors qu'un document vient d'être
@@ -1106,6 +1142,7 @@ class ChatOrchestrator:
                                 user_input=user_input, llm=llm, system_prompt=system_prompt,
                                 on_token=on_token,
                                 is_interrupted_callback=is_interrupted_callback,
+                                turn_context=turn_context,
                             )
                             if redone:
                                 return redone
@@ -1125,6 +1162,7 @@ class ChatOrchestrator:
                                     system_prompt=system_prompt,
                                     on_token=on_token,
                                     is_interrupted_callback=is_interrupted_callback,
+                                    turn_context=turn_context,
                                 )
                                 if retry_response:
                                     return retry_response
@@ -1488,6 +1526,7 @@ class ChatOrchestrator:
                 answer_context=answer_context,
                 tools=last_call_tools,
                 memory_kept=memory_kept,
+                turn_context=context_text,
             )
 
         if announced_answer is not None:
@@ -1697,6 +1736,7 @@ class ChatOrchestrator:
         system_prompt: str,
         on_token: Optional[Callable],
         is_interrupted_callback: Optional[Callable],
+        turn_context: str = "",
     ) -> Optional[str]:
         """
         Relance une génération stream simple, sans outils, quand la réponse
@@ -1709,6 +1749,7 @@ class ChatOrchestrator:
                 system_prompt=drop_tools_section(system_prompt),
                 on_token=on_token,
                 is_interrupted_callback=is_interrupted_callback,
+                context=turn_context,
             )
         except Exception as exc:
             print(f"⚠️  [ChatOrchestrator] _retry_without_tools échoué : {exc}")
@@ -1721,6 +1762,7 @@ class ChatOrchestrator:
         system_prompt: str,
         on_token: Optional[Callable],
         is_interrupted_callback: Optional[Callable],
+        turn_context: str = "",
     ) -> Optional[str]:
         """
         Réponse directe refaite, sans outils, quand elle disait avoir enregistré
@@ -1734,6 +1776,7 @@ class ChatOrchestrator:
                 on_token=on_token,
                 is_interrupted_callback=is_interrupted_callback,
                 history_prompt=user_input,
+                context=turn_context,
             )
         except Exception as exc:
             print(f"⚠️  [ChatOrchestrator] réponse non refaite : {exc}")
@@ -2157,6 +2200,7 @@ class ChatOrchestrator:
         answer_context: str = "",
         tools: Optional[List[Dict]] = None,
         memory_kept: Optional[Callable[[], bool]] = None,
+        turn_context: str = "",
     ) -> Optional[str]:
         """
         Synthèse streamée après exécution d'outils, en deux temps.
@@ -2244,6 +2288,7 @@ class ChatOrchestrator:
             msgs = self._synthesis_messages(
                 messages, loop_start, synthesis_system, user_input, retry=True,
                 note=_NOT_MEMORIZED_NOTE if rejected == _MEMORY_CLAIM else "",
+                turn_context=turn_context,
             )
             # Sans raisonnement natif : celui de la 1re passe est déjà affiché
             response, _ = self._synthesis_pass(
@@ -2293,6 +2338,7 @@ class ChatOrchestrator:
         user_input: str,
         retry: bool = False,
         note: str = "",
+        turn_context: str = "",
     ) -> List[Dict]:
         """
         Contexte de la synthèse : conversation et échanges d'outils, sans les
@@ -2303,9 +2349,17 @@ class ChatOrchestrator:
         scratchpad ni outils : elles y deviennent incompréhensibles, et une
         demande de réponse unique les remplace. note : ajoutée à la fin de cette
         demande (_NOT_MEMORIZED_NOTE).
+
+        Le message de contexte du tour (turn_context), devant la question qui
+        l'a reçu, n'est pas repris : system_content en porte déjà l'essentiel
+        (answer_context).
         """
         start = 1 if messages and messages[0].get("role") == "system" else 0
-        conversation = messages[start:loop_start]
+        conversation = [
+            message for message in messages[start:loop_start]
+            if not (turn_context and message.get("role") == "system"
+                    and message.get("content") == turn_context)
+        ]
         tool_exchanges = [m for m in messages[loop_start:] if m.get("role") != "user"]
         request = _SYNTHESIS_REQUEST.format(user_input=user_input)
         if retry:
