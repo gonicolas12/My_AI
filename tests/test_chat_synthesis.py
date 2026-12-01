@@ -18,9 +18,12 @@ import core.chat_orchestrator as chat_orchestrator
 from core.chat_orchestrator import (
     SYNTHESIS_HEAD_CHARS,
     _NOT_MEMORIZED_NOTE,
+    _SCRATCHPAD_HEADER,
     _SYNTHESIS_RETRY_NOTE,
     ChatOrchestrator,
+    Scratchpad,
     _claims_memory,
+    _copies_loop_block,
 )
 from core.modelfile import with_modelfile
 from models import internet_search as ws
@@ -746,3 +749,188 @@ def test_an_accepted_first_turn_is_streamed(ollama):
 ])
 def test_claims_memory(text, claims):
     assert _claims_memory(text) is claims
+
+
+# ── Bloc interne de la boucle recopié en guise de réponse directe ────────────
+# my_ai, 1er décembre 2026 : à « Explain in English, in three sentences, what a
+# vector database is. », plan généré, la réponse affichée a été « [ORCHESTRATEUR]
+# État de la tâche : <scratchpad> OBJECTIF : … PLAN : 1. [✓] Rechercher… ».
+
+_VECTOR_QUESTION = "Explain in English, in three sentences, what a vector database is."
+_PLAN_STEPS = [
+    "Rechercher ce qu'est une base de données vectorielle",
+    "Rédiger trois phrases en anglais",
+]
+_PLAN = "\n".join(f"{number}. {step}" for number, step in enumerate(_PLAN_STEPS, 1))
+_VECTOR_ANSWER = (
+    "A vector database stores data as high-dimensional vectors, called embeddings, that "
+    "capture the meaning of text, images or audio. It indexes them so that the vectors "
+    "nearest to a query are found quickly, which is what similarity search needs. This "
+    "makes it a common building block for semantic search and retrieval-augmented "
+    "generation."
+)
+_THREE_TOOLS = [
+    {"type": "function", "function": {"name": name}}
+    for name in ("web_search", "list_directory", "search_memory")
+]
+
+
+def _loop_block():
+    """Le bloc que le modèle lit après la question, au premier tour d'une demande
+    avec plan."""
+    scratchpad = Scratchpad(goal=_VECTOR_QUESTION)
+    scratchpad.set_plan(_PLAN_STEPS)
+    return f"{_SCRATCHPAD_HEADER}\n{scratchpad.to_context_block()}"
+
+
+# Tel qu'affiché : la première étape cochée par le modèle lui-même
+_COPIED_BLOCK = _loop_block().replace("1. [ ]", "1. [✓]")
+_COPIES = [
+    _COPIED_BLOCK,
+    # Sans son en-tête : jugé dès le tampon, et non à la fin comme un début en « [ »
+    _COPIED_BLOCK.split("\n", 1)[1],
+    f"```\n{_COPIED_BLOCK}\n```",
+    # Une réponse à sa suite ne rend pas le bloc montrable
+    f"{_COPIED_BLOCK}\n\n{_VECTOR_ANSWER}",
+]
+
+
+class _RecordingLLM(_LLM):
+    """Garde ce que reçoit la réponse refaite sans outils (LocalLLM.generate_stream)."""
+
+    def __init__(self):
+        super().__init__()
+        self.redone = []
+
+    def generate_stream(self, on_token=None, **kwargs):  # pylint: disable=arguments-differ
+        self.redone.append(kwargs)
+        return _LLM.generate_stream(on_token=on_token)
+
+
+def _first_turn(ollama, *replies, **options):
+    """Demande avec plan : le bloc du scratchpad suit la question dès le premier tour."""
+    ollama.replies.extend([_PLAN, *replies])
+    llm, shown, executed = _RecordingLLM(), [], []
+
+    def execute(name, _arguments):
+        executed.append(name)
+        return _LISTING
+
+    result = ChatOrchestrator().run(
+        user_input=_VECTOR_QUESTION, tools=_THREE_TOOLS, tool_executor=execute, llm=llm,
+        system_prompt="système", on_token=shown.append,
+        on_thinking_token=lambda _token: None, **options)
+    return result, shown, llm, executed
+
+
+@pytest.mark.parametrize("copied", _COPIES, ids=[
+    "bloc entier", "sans en-tête", "bloc de code", "suivi d'une réponse"])
+def test_a_copied_loop_block_is_never_shown(ollama, copied):
+    """Rien n'en est affiché, et le même appel est refait : même prompt, déjà lu par
+    Ollama, mêmes outils."""
+    result, shown, llm, _executed = _first_turn(ollama, copied, _VECTOR_ANSWER)
+
+    assert result == _VECTOR_ANSWER
+    assert "".join(shown) == _VECTOR_ANSWER
+    assert llm.replies() == [_VECTOR_ANSWER] and not llm.redone
+    _plan, first, second = ollama.requests
+    assert {"role": "user", "content": _VECTOR_QUESTION} in first["messages"]
+    assert any(message["content"].startswith(_loop_block()) for message in first["messages"])
+    assert second["messages"] == first["messages"]
+    assert second["tools"] == first["tools"] == _THREE_TOOLS
+
+
+@pytest.mark.parametrize("memory_kept", [None, lambda: False])
+def test_a_block_copied_twice_is_answered_without_tools(ollama, memory_kept):
+    """Second essai recopié lui aussi : toujours rien d'affiché, la réponse est
+    refaite sans outils, donc sans le bloc dans son prompt. Ce n'est pas une
+    affirmation d'avoir enregistré : la note de la mémoire n'y est pas ajoutée."""
+    result, shown, llm, _executed = _first_turn(
+        ollama, _COPIED_BLOCK, _COPIED_BLOCK, memory_kept=memory_kept)
+
+    assert result == "[relance sans outils]"
+    assert shown == ["[relance sans outils]"]
+    assert len(ollama.requests) == 3 and not ollama.replies
+    assert [call["prompt"] for call in llm.redone] == [_VECTOR_QUESTION]
+    assert llm.redone[0]["system_prompt"] == "système"
+
+
+def test_the_retry_after_a_copied_block_keeps_the_tools(ollama):
+    """Le nouvel essai appelle un outil : la boucle continue, puis la synthèse."""
+    result, shown, llm, executed = _first_turn(
+        ollama, _COPIED_BLOCK, {"name": "list_directory", "arguments": {}},
+        "Ton dossier contient deux fichiers.", _ANSWER)
+
+    assert result == _ANSWER and "".join(shown) == _ANSWER
+    assert executed == ["list_directory"] and not llm.redone
+    assert not ollama.replies
+
+
+def test_a_copied_block_before_a_tool_call_stays_hidden(ollama):
+    """Le bloc recopié puis un appel d'outil dans la même réponse : l'appel est
+    suivi sans nouvel essai, le bloc retenu n'est pas affiché."""
+    ollama.replies.append(_ANSWER)  # la synthèse
+    turns = [
+        {"content": _COPIED_BLOCK, "streamed": False, "held": True,
+         "tool_calls": [{"function": {"name": "list_directory", "arguments": {}}}]},
+        {"content": "Ton dossier contient deux fichiers.", "tool_calls": [], "streamed": True},
+    ]
+    orchestrator = ChatOrchestrator()
+    orchestrator._call_ollama_smart_stream = lambda **_kwargs: turns.pop(0)
+    llm, shown, executed = _RecordingLLM(), [], []
+
+    result = orchestrator.run(
+        user_input=_QUESTION, tools=_THREE_TOOLS,
+        tool_executor=lambda name, _arguments: executed.append(name) or _LISTING,
+        llm=llm, system_prompt="système", on_token=shown.append)
+
+    assert result == _ANSWER and "".join(shown) == _ANSWER
+    assert executed == ["list_directory"] and not turns and not llm.redone
+
+
+@pytest.mark.parametrize("answer", [
+    _VECTOR_ANSWER,
+    # En parler n'est pas le recopier
+    "An orchestrator such as the one in this chat keeps a `<scratchpad>` block between "
+    "its turns: the goal, the plan and the facts collected so far. A vector database "
+    "is something else, a store of embeddings searched by similarity.",
+    # Un début en « [ » : retenu en entier comme un possible appel d'outil, puis affiché
+    "[Wikipedia](https://en.wikipedia.org/wiki/Vector_database) describes a vector "
+    "database as a store of embeddings, searched by similarity rather than by exact match.",
+], ids=["réponse ordinaire", "parle du scratchpad", "début en crochet"])
+def test_an_ordinary_first_turn_answer_is_unchanged(ollama, answer):
+    result, shown, llm, executed = _first_turn(ollama, answer)
+
+    assert result == answer and "".join(shown) == answer
+    assert llm.replies() == [answer] and not llm.redone and not executed
+    assert len(ollama.requests) == 2  # le plan, puis un seul appel
+
+
+def test_an_ordinary_first_turn_answer_is_still_streamed(ollama):
+    """Le tampon du début (120 caractères), puis chaque morceau à son arrivée."""
+    _result, shown, _llm, _executed = _first_turn(ollama, _VECTOR_ANSWER)
+
+    assert 120 <= len(shown[0]) < 132
+    assert shown[1:] == [
+        _VECTOR_ANSWER[i:i + 12] for i in range(len(shown[0]), len(_VECTOR_ANSWER), 12)]
+
+
+@pytest.mark.parametrize("text, copied", [
+    pytest.param(_loop_block(), True, id="bloc du premier tour"),
+    pytest.param(_COPIED_BLOCK, True, id="bloc recopié"),
+    ("[ORCHESTRATEUR] État de la tâche : <scratchpad> OBJECTIF : expliquer", True),
+    ("[Orchestrateur] Tu as utilisé 2 outil(s).", True),
+    ("<scratchpad>\nOBJECTIF : expliquer", True),
+    ("\n  <SCRATCHPAD>\nOBJECTIF", True),
+    ("```xml\n<scratchpad>\nOBJECTIF", True),
+    ("> **[ORCHESTRATEUR]** État de la tâche :", True),
+    ("", False),
+    pytest.param(_VECTOR_ANSWER, False, id="réponse ordinaire"),
+    ("Un orchestrateur coordonne plusieurs services.", False),
+    ("Mon scratchpad est une simple zone de brouillon.", False),
+    ("La balise <scratchpad> délimite l'état de la tâche.", False),
+    ("[Wikipédia](https://fr.wikipedia.org/wiki/Orchestration) en parle ainsi.", False),
+    ('{"name": "web_search", "arguments": {"query": "orchestrateur"}}', False),
+])
+def test_copies_loop_block(text, copied):
+    assert _copies_loop_block(text) is copied
