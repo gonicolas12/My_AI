@@ -517,6 +517,30 @@ def test_user_facts_and_assistant_instructions_are_kept_apart(kb):
     assert "défaut : nom, langue, ton, format) :\n- [general] Tu t'appelles Jarvis" in system
 
 
+def test_facts_keep_their_order_whatever_the_question(kb):
+    """select_facts place d'abord les faits qui partagent des mots avec la question :
+    les mêmes faits changeaient d'ordre d'une question à l'autre, et le contexte du
+    tour avec eux, qu'Ollama relisait alors en entier."""
+    for value in ("je m'appelle Sophie", "mon chat s'appelle Félix", "ma sœur habite à Nantes"):
+        kb.add_fact("general", key=value, value=value)
+    engine = _engine(kb)
+    questions = ("Bonjour", "Comment s'appelle mon chat ?", "Où habite ma sœur ?")
+
+    blocks = [engine._knowledge_base_context(question) for question in questions]
+
+    # Le choix des faits reste celui de select_facts : le plus utile d'abord
+    assert [kb.select_facts(question)[0]["value"] for question in questions[1:]] == [
+        "mon chat s'appelle Félix", "ma sœur habite à Nantes"]
+    assert blocks[0] == blocks[1] == blocks[2]
+    # Du plus récent au plus ancien, comme pour une question sans mot commun
+    assert (
+        "Sur l'utilisateur :\n"
+        "- [general] L'utilisateur : sa sœur habite à Nantes\n"
+        "- [general] L'utilisateur : son chat s'appelle Félix\n"
+        "- [general] L'utilisateur s'appelle Sophie\n\n"
+    ) in blocks[0]
+
+
 def test_who_am_i_question_gets_the_user_facts_in_the_third_person(kb, ollama):
     """« qui suis-je ? » répondu « Je m'appelle Nicolas. » : la phrase de
     l'utilisateur, même citée, était recopiée telle quelle."""
@@ -1819,8 +1843,8 @@ def test_an_expanded_command_is_not_read_by_the_memory(kb, ollama, monkeypatch):
 
 
 def test_the_system_prompt_stays_the_same_from_one_turn_to_the_next(kb, ollama):
-    """Faits rangés selon la question, fait ajouté, langue qui change : tout cela
-    précède la question, dans le contexte du tour. Le prompt système et l'historique
+    """Fait ajouté, langue qui change : tout cela précède la question, dans le
+    contexte du tour. Le prompt système et l'historique
     restent les mêmes d'un tour à l'autre, et Ollama n'en relit rien (dans le prompt
     système, le bloc mémoire changeait presque à chaque tour : tout l'historique était
     relu)."""
@@ -1848,9 +1872,11 @@ def test_the_system_prompt_stays_the_same_from_one_turn_to_the_next(kb, ollama):
         "system", "user", "assistant", "system", "user"]
     # Chaque tour reprend l'historique du précédent : la question et la réponse
     assert second[1] == first[2] and third[1:3] == second[1:3]
-    # Le contexte du tour change, lui, et se termine par la consigne de langue
+    # Le contexte du tour change, lui, avec la mémoire ou la langue, pas avec la
+    # question (les mêmes faits gardent leur ordre), et se termine par la consigne
+    # de langue
     contexts = [messages[-2]["content"] for messages in (first, second, third)]
-    assert len(set(contexts)) == 3
+    assert contexts[0] == contexts[1] != contexts[2]
     assert all("MÉMOIRE PERSISTANTE" in context for context in contexts)
     assert "habite à Lyon" in contexts[2] and "habite à Lyon" not in contexts[1]
     assert contexts[0].endswith("Réponds toujours en français.")

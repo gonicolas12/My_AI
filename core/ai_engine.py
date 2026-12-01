@@ -2894,6 +2894,12 @@ Que voulez-vous que je fasse pour vous ?""",
         except Exception as exc:
             self.logger.warning("Lecture base de connaissances indisponible: %s", exc)
             facts = []
+        # Affichés du plus récent au plus ancien, quelle que soit la question :
+        # select_facts place d'abord ceux qui partagent des mots avec elle, et
+        # les mêmes faits changeaient d'ordre d'une question à l'autre. Le
+        # contexte du tour (_turn_context) changeait avec eux, et Ollama le
+        # relisait en entier. Le choix des faits, lui, reste celui de select_facts.
+        facts = sorted(facts, key=lambda fact: (fact["updated_at"], fact["id"]), reverse=True)
 
         # Langue de la réponse : celle que la mémoire impose, sinon l'anglais
         # d'un message en anglais
