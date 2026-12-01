@@ -7,7 +7,7 @@ import json
 import re
 import threading as _threading
 import time as _time
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import requests
 
@@ -70,6 +70,16 @@ class LocalLLM:
     # seule pour le service de chat (tokens/s des réponses sans outils, comme
     # ChatOrchestrator.last_stream_stats) : les requêtes n'en dépendent pas.
     last_stream_stats: Optional[Dict[str, Any]] = None
+    # Modèles sans réflexion : leur amorce (prime_prompt) part sans « think »
+    _prime_think: Dict[str, bool] = {}
+    # Contexte du tour resté dans le prompt, devant la question qui l'a reçu
+    # (history_for_prompt) : {"index", "question", "text"}
+    _kept_context: Optional[Dict[str, Any]] = None
+    # Contexte envoyé avec la question en cours, pas encore dans l'historique :
+    # (question, texte)
+    _pending_context: Optional[Tuple[str, str]] = None
+    # Questions après lesquelles un contexte inchangé est renvoyé en fin de prompt
+    CONTEXT_KEPT_TURNS = 4
 
     def __init__(
         self,
@@ -269,6 +279,118 @@ class LocalLLM:
         content = system_prompt or with_modelfile()
         return [{"role": "system", "content": content}] if content else []
 
+    @staticmethod
+    def context_message(context: Optional[str]) -> List[Dict]:
+        """
+        Message « system » du contexte d'un tour, placé entre l'historique et
+        la question : faits mémorisés, documents, consigne de langue. Il
+        n'entre jamais dans l'historique. Dans le prompt système, il en
+        changeait la fin d'un tour à l'autre (les faits sont rangés selon la
+        question), et Ollama relisait tout l'historique qui suivait.
+
+        Devant la question, pas derrière : elle reste la dernière chose que lit
+        le modèle. Avec le contexte en dernier, my_ai répondait en texte au
+        lieu d'appeler l'outil (outil attendu au premier tour : 51 fois sur
+        110, contre 80 avec le contexte dans le prompt système ; 01/12/2026).
+        """
+        text = (context or "").strip()
+        return [{"role": "system", "content": text}] if text else []
+
+    def history_for_prompt(self, context: Optional[str]) -> Tuple[List[Dict], bool]:
+        """
+        Historique à envoyer avec le contexte d'un tour, et True si ce contexte
+        s'y trouve déjà.
+
+        Tant que le contexte ne change pas, il reste où il a été envoyé, juste
+        devant la question de ce tour-là : le prompt ne fait que s'allonger, et
+        Ollama n'en relit rien (le renvoyer à chaque tour lui faisait relire le
+        bloc mémoire, environ 900 tokens, et demandait une amorce de plus).
+        S'il change (langue, fait retenu ou oublié, document), l'historique est
+        rendu seul : à l'appelant d'envoyer le nouveau contexte devant la
+        question (prime_prompt, puis context_sent).
+
+        Un contexte inchangé est tout de même renvoyé après CONTEXT_KEPT_TURNS
+        questions : il ne s'éloigne pas de la question, et le point de
+        sauvegarde de son amorce, qu'Ollama finit par effacer (32 par
+        conversation), reste récent pour le jour où le contexte changera.
+        """
+        history = list(self.conversation_history)
+        kept, text = self._kept_context, (context or "").strip()
+        if not kept or not text or kept["text"] != text:
+            return history, False
+        index = kept["index"]
+        if not (index < len(history) and history[index].get("role") == "user"
+                and history[index].get("content") == kept["question"]):
+            return history, False  # historique réécrit depuis (résumé, tour modifié)
+        later = sum(1 for message in history[index + 1:] if message.get("role") == "user")
+        if later >= self.CONTEXT_KEPT_TURNS:
+            return history, False
+        history.insert(index, {"role": "system", "content": text})
+        return history, True
+
+    def context_sent(self, question: str, context: str) -> None:
+        """Le contexte part devant cette question : il gardera cette place dès qu'elle
+        entrera dans l'historique (add_to_history)."""
+        self._pending_context = (question, (context or "").strip())
+
+    def prime_prompt(self, messages: List[Dict], tools: Optional[List[Dict]] = None) -> bool:
+        """
+        Fait lire à Ollama le début du prompt d'un tour, jusqu'à la fin de
+        l'historique, pour un seul token : ce qui précède le contexte du tour
+        et la question.
+
+        Avec un modèle hybride comme qwen3.5, Ollama ne reprend la lecture que
+        depuis un point de sauvegarde, posé 4 tokens et un lot (512 ou 1 024
+        tokens) avant la fin de chaque prompt lu, et il efface ceux qui suivent
+        l'endroit où le prompt suivant diffère. Sans cet appel, les deux points
+        du tour tombent dans le contexte ou la question, et le tour suivant, si
+        son contexte change, n'en retrouve aucun : tout l'historique serait
+        relu. Avec lui, un point reste à la fin de l'historique, et le vrai
+        appel, comme le tour qui changera de contexte, ne lit que ce qui suit.
+
+        Le prompt doit être celui du vrai appel, au contexte et à la question
+        près : mêmes outils, mêmes messages. « think » dépend de sa fin, pour
+        que le point « 4 tokens avant la fin » précède le contexte : sans,
+        après une réponse (Ollama prolonge ce message, le prompt s'arrête à son
+        dernier mot) ; avec, sinon (prompt système seul en début de
+        conversation : la réflexion vide qui clôt le prompt repousserait le
+        point au-delà). Mesuré le 01/12/2026 : 60 tokens relus par le vrai
+        appel, contre 1 080 avec « think » après une réponse.
+
+        Returns:
+            True si Ollama a lu le prompt.
+        """
+        if not self.is_ollama_available or not messages:
+            return False
+        think = self._prime_think.get(self.model, True) and (
+            messages[-1].get("role") != "assistant")
+        data = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "think": think,
+            "keep_alive": "1h",
+            # Même fenêtre que la réponse : une autre ferait recharger le modèle
+            "options": {"temperature": self.gen_temperature, "num_ctx": self.gen_num_ctx,
+                        "num_predict": 1, "num_keep": -1},
+        }
+        if tools:
+            data["tools"] = tools
+        try:
+            response = _resilient_post(self.chat_url, json=data, timeout=self.timeout)
+            if response.status_code == 400 and think:
+                # Modèle sans réflexion : Ollama refuse « think »
+                self._prime_think[self.model] = False
+                data["think"] = False
+                response = _resilient_post(self.chat_url, json=data, timeout=self.timeout)
+            if response.status_code != 200:
+                print(f"⚠️ [LocalLLM] Amorce du prompt : HTTP {response.status_code}")
+                return False
+            return True
+        except Exception as exc:
+            print(f"⚠️ [LocalLLM] Amorce du prompt : {exc}")
+            return False
+
     def generate(self, prompt, system_prompt=None, save_history=True, use_history=True,
                  stop=None):
         """
@@ -348,10 +470,16 @@ class LocalLLM:
         stop: Optional[List[str]] = None,
         images: Optional[List[str]] = None,
         history_prompt: Optional[str] = None,
+        context: Optional[str] = None,
     ) -> str:
         """
         Génère une réponse en streaming réel depuis Ollama.
         Appelle on_token(chunk) pour chaque token de réponse.
+        ``context`` : contexte du tour (faits mémorisés, documents, consigne de
+        langue), envoyé en message « system » devant la question et jamais
+        gardé dans l'historique (context_message) ; le prompt est d'abord lu
+        jusqu'à lui (prime_prompt). Inchangé depuis le tour qui l'a envoyé, il
+        reste à la place qu'il y avait (history_for_prompt).
         ``stop`` : séquences où Ollama arrête la réponse ; ni elles ni leur
         début ne sont streamés. Ollama les cherche aussi dans la réflexion
         native : avec on_thinking_token, une réflexion qui en contient une
@@ -373,7 +501,13 @@ class LocalLLM:
             return ""
 
         messages: List[Dict] = self._system_messages(system_prompt)
-        messages.extend(self.conversation_history)
+        history, context_kept = self.history_for_prompt(context)
+        messages.extend(history)
+        turn_context = self.context_message(context)
+        if turn_context and not context_kept:
+            self.prime_prompt(messages)
+            messages.extend(turn_context)
+            self.context_sent(history_prompt or prompt, context)
         user_message: Dict[str, Any] = {"role": "user", "content": prompt}
         if images:
             user_message["images"] = images
@@ -1190,6 +1324,12 @@ class LocalLLM:
     def add_to_history(self, role: str, content: str):
         """Ajoute un message à l'historique et déclenche le résumé glissant si nécessaire."""
         self.conversation_history.append({"role": role, "content": content})
+        pending = self._pending_context
+        if role == "user" and pending and pending[0] == content:
+            # La question de ce tour : son contexte reste devant elle dans le prompt
+            self._kept_context = {"index": len(self.conversation_history) - 1,
+                                  "question": content, "text": pending[1]}
+            self._pending_context = None
 
         # Déclencher la compression si le contexte estimé dépasse le seuil
         estimated_tokens = self._estimate_tokens(self.conversation_history)
@@ -1622,6 +1762,8 @@ class LocalLLM:
     def clear_history(self):
         """Efface l'historique de conversation"""
         self.conversation_history.clear()
+        self._kept_context = None
+        self._pending_context = None
         print("🗑️ [LocalLLM] Historique de conversation effacé")
 
     def get_last_user_message(self) -> str:
