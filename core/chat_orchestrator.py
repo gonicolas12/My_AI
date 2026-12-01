@@ -671,6 +671,24 @@ def _is_scratchpad_message(message: Dict) -> bool:
     )
 
 
+# Débuts de ce bloc, en minuscules. Une réponse directe l'a recopié au lieu de
+# répondre (my_ai, 1er décembre 2026, plan généré : « [ORCHESTRATEUR] État de la
+# tâche : <scratchpad> OBJECTIF : … PLAN : 1. [✓] Rechercher… » affiché tel quel,
+# 1 vrai tour sur 3, aucun de 40 rejeux du même appel)
+_LOOP_BLOCK_STARTS = ("[orchestrateur]", "<scratchpad>")
+
+
+def _copies_loop_block(text: str) -> bool:
+    """
+    La réponse commence-t-elle par le bloc interne de la boucle d'outils
+    (_SCRATCHPAD_HEADER ou « <scratchpad> »), mise en forme Markdown comprise
+    (bloc de code, citation, gras) ? Seul son début compte : en parler plus loin
+    (« un orchestrateur », la balise citée dans une explication) reste une réponse.
+    """
+    head = re.sub(r"^```\w*", "", (text or "").lstrip()).lstrip(" \t\r\n>*_#`")
+    return head.lower().startswith(_LOOP_BLOCK_STARTS)
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # ChatOrchestrator — boucle agentique principale
 # ─────────────────────────────────────────────────────────────────────────────
@@ -787,6 +805,9 @@ class ChatOrchestrator:
         call_retried: bool = False
         # Appel déjà refait après une réponse vide, avant tout outil
         empty_retried: bool = False
+        # Appel déjà refait après une réponse directe qui recopiait le bloc
+        # interne de la boucle (_copies_loop_block)
+        block_retried: bool = False
         # Outils du dernier appel au modèle : la synthèse les renvoie tels quels
         last_call_tools: Optional[List[Dict]] = None
 
@@ -951,12 +972,19 @@ class ChatOrchestrator:
                 "enable_thinking": _enable_thinking_this_turn,
                 "thinking_header": "🧠 Analyse :\n",
             }
-            if _stream_direct is not None and memory_kept is not None and (
-                    _gives_information(user_input)):
+            if _stream_direct is not None:
+                # Réponse affichée au fil de l'eau : son début est jugé avant.
+                # Le bloc interne de la boucle recopié (_copies_loop_block) n'est
+                # jamais affiché : l'appel est refait, puis la réponse sans outils
+                # (voir le cas B). Commençant par « [ », il passe d'abord pour un
+                # appel d'outil en JSON : retenu en entier, il est jugé à la fin.
                 # Une information donnée en passant, sans outil : « C'est noté ! »
-                # (16 réponses sur 16) n'est pas affiché, la réponse est refaite
-                # si rien n'en a été retenu (voir le cas B)
-                call["screen"] = lambda text: not _claims_memory(text)
+                # (16 réponses sur 16) n'est pas affiché non plus, la réponse est
+                # refaite si rien n'en a été retenu (voir le cas B)
+                judge_claims = memory_kept is not None and _gives_information(user_input)
+                call["screen"] = lambda text: not (
+                    _copies_loop_block(text) or (judge_claims and _claims_memory(text))
+                )
             response_msg = self._call_ollama_smart_stream(**call)
             if (
                 response_msg is None
@@ -991,6 +1019,24 @@ class ChatOrchestrator:
                 # plutôt que de laisser le moteur répondre sans outils
                 empty_retried = True
                 print(f"🔁 [ChatOrchestrator] Réponse vide au tour {tour + 1} → nouvel essai")
+                response_msg = self._call_ollama_smart_stream(**call) or response_msg
+            if (
+                response_msg is not None
+                and response_msg.get("held")
+                and not response_msg.get("tool_calls")
+                and _copies_loop_block(response_msg.get("content", ""))
+                and not block_retried
+                and not (is_interrupted_callback and is_interrupted_callback())
+            ):
+                # Le bloc interne recopié en guise de réponse : rien n'a été
+                # affiché. L'appel est refait une fois tel quel, sur le prompt
+                # déjà lu et avec ses outils (aucun de 40 rejeux ne le recopiait) ;
+                # suivi d'un appel d'outil, le bloc retenu ne gêne pas (cas C)
+                block_retried = True
+                print(
+                    f"🔁 [ChatOrchestrator] Bloc interne de la boucle recopié au tour "
+                    f"{tour + 1} → nouvel essai (rien n'a été affiché)"
+                )
                 response_msg = self._call_ollama_smart_stream(**call) or response_msg
             if response_msg is None:
                 print(f"⚠️  [ChatOrchestrator] Appel Ollama échoué au tour {tour + 1}")
@@ -1105,6 +1151,25 @@ class ChatOrchestrator:
                     return synthesis
                 else:
                     # Réponse directe sans outil
+                    if response_msg.get("held") and _copies_loop_block(raw_content):
+                        # Le bloc interne recopié une seconde fois (ou le nouvel
+                        # essai n'a rien rendu) : toujours rien d'affiché. Réponse
+                        # refaite sans outils, donc sans ce bloc dans son prompt ;
+                        # sans elle, None laisse le moteur répondre lui-même
+                        if is_interrupted_callback and is_interrupted_callback():
+                            return None
+                        print(
+                            f"⚠️  [ChatOrchestrator] Réponse directe invalide (bloc "
+                            f"interne de la boucle recopié) → retry sans outils "
+                            f"(tour {tour + 1})"
+                        )
+                        return self._retry_without_tools(
+                            user_input=user_input,
+                            llm=llm,
+                            system_prompt=system_prompt,
+                            on_token=on_token,
+                            is_interrupted_callback=is_interrupted_callback,
+                        ) or None
                     if announced_answer is not None:
                         # La relance n'a pas abouti à un appel d'outil : on s'en
                         # tient à la première réponse, déjà affichée.
