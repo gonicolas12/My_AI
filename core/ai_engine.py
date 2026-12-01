@@ -3762,6 +3762,90 @@ Que voulez-vous que je fasse pour vous ?""",
         except Exception:
             return getattr(llm, "is_ollama_available", False)
 
+    def _chat_system_prompt(self) -> str:
+        """
+        Prompt système du chat, le même d'un tour à l'autre et d'une
+        conversation à l'autre : SYSTEM du Modelfile, date du jour, consignes
+        d'outils. Rien de ce qui change d'un tour à l'autre n'y entre
+        (_turn_context) : Ollama peut ainsi le lire d'avance (prime_chat_prompt),
+        et ne le relit pas tant que le dossier de travail, la date et le
+        Modelfile restent les mêmes.
+        """
+        cwd = os.getcwd()
+        user_downloads = str(Path.home() / "Downloads")
+        user_documents = str(Path.home() / "Documents")
+        user_desktop = str(Path.home() / "Desktop")
+
+        # Partir du SYSTEM du Modelfile (identité + règles de formatage),
+        # puis ajouter les instructions MCP spécifiques à cette session.
+        return with_modelfile(
+            "Tu as un ACCÈS TOTAL ET COMPLET à tout l'ordinateur de l'utilisateur. Tu n'es en aucun cas limité au répertoire de ton projet. "
+            f"Tu peux lire, écrire, créer, supprimer ou déplacer n'importe quel fichier sur l'ensemble du disque dur (ex: {PATH_EXAMPLES['roots']}, etc.) via tes outils.\n"
+            f"L'utilisateur se trouve actuellement dans le répertoire de travail (racine du projet) : {cwd}. "
+            f"Cependant, si on te demande de manipuler un fichier ou d'interagir avec le système, utilise systématiquement des CHEMINS ABSOLUS (ex: {PATH_EXAMPLES['home']}).\n\n"
+            "⚠️ GESTION DES DOSSIERS STANDARDS : \n"
+            f"Les répertoires systèmes personnels de l'utilisateur EXISTENT DÉJÀ (ils sont natifs à {PATH_EXAMPLES['os']}). "
+            "Tu n'as PAS BESOIN de les créer avec 'create_directory'. Utilise directement 'write_local_file' avec ces chemins exacts absolus :\n"
+            f"- Téléchargements (Downloads) : {user_downloads}\n"
+            f"- Documents : {user_documents}\n"
+            f"- Bureau (Desktop) : {user_desktop}\n"
+            f"Exemple : Si on te dit 'Crée le fichier info.txt dans Téléchargements', lance directement 'write_local_file' avec le path '{user_downloads}{PATH_EXAMPLES['sep']}info.txt'. N'invente pas de sous-dossiers traduits en français comme 'Downloads{PATH_EXAMPLES['sep']}Téléchargements'.\n\n"
+            "📄 DOCUMENTS BUREAUTIQUES : \n"
+            "Pour un document Word/docx, un PDF, une présentation PowerPoint/pptx, "
+            "un classeur Excel/xlsx, un rapport, une note ou un diaporama, utilise "
+            "OBLIGATOIREMENT l'outil 'generate_document' — jamais 'write_local_file' "
+            "(qui n'écrit que du texte brut, sans mise en forme) ni 'generate_code'. "
+            "Pour modifier un document déjà joint à la conversation, utilise "
+            "'edit_document'. Appelle l'outil directement, sans annoncer d'abord ce "
+            "que tu vas faire : une réponse sans appel d'outil ne crée aucun fichier. "
+            "Après l'appel, annonce simplement que le document est "
+            "prêt : n'en recopie pas le contenu dans ta réponse.\n\n"
+            "Sois direct et précis. Pour les requêtes de code, génère toujours le code complet sans te limiter."
+        )
+
+    def prime_chat_prompt(self) -> int:
+        """
+        Fait lire d'avance à Ollama le prompt système du chat, pour un token :
+        avec les outils (boucle d'outils), puis sans outils ni section
+        « ## Outils » (« Bonjour », « retiens… », pièce jointe). Le premier
+        message d'une conversation ne lit alors plus que son contexte et sa
+        question, au lieu de tout le début du prompt (4 806 tokens avec les
+        outils, 1 724 sans : 10 à 27 s et 6 à 9 s sur un GPU intégré ;
+        01/12/2026).
+
+        À appeler en arrière-plan, au démarrage et à chaque nouvelle
+        conversation (ChatService) : relire un prompt déjà lu ne coûte que
+        4 tokens, et le relit en entier s'il a changé (date du jour, outils,
+        dossier de travail) ou si Ollama en a effacé le point de sauvegarde
+        (32 par conversation). Sans Ollama, rien n'est envoyé.
+
+        Un message qui arrive pendant la lecture l'arrête (process_query_stream) :
+        le tour n'attend pas derrière elle et ne partage pas le modèle avec
+        elle. Ollama garde ce qu'il a lu : le tour, ou la lecture d'avance
+        suivante, reprend là.
+
+        Returns:
+            Nombre de prompts lus.
+        """
+        llm = getattr(self.local_ai, "local_llm", None)
+        if llm is None or not getattr(llm, "is_ollama_available", False):
+            return 0
+        # Jeton pris avant toute attente : un tour commencé depuis l'annule
+        advance = llm.advance_token()
+        # Pas pendant le chargement du modèle : son préchauffage d'abord
+        llm.wait_for_warmup()
+        system_prompt = self._chat_system_prompt()
+        tools = self.mcp_manager.get_ollama_tools()
+        prompts: List[Tuple[str, Optional[List[Dict]]]] = [(system_prompt, tools)] if tools else []
+        prompts.append((drop_tools_section(system_prompt), None))
+        read = 0
+        for prompt, offered in prompts:
+            if not llm.prime_prompt([{"role": "system", "content": prompt}], offered,
+                                    advance=advance):
+                break  # un tour a commencé, ou Ollama ne répond pas avec ce modèle
+            read += 1
+        return read
+
     def process_query_stream(
         self,
         user_input: str,
@@ -3803,6 +3887,11 @@ Que voulez-vous que je fasse pour vous ?""",
         comme des appels d'outils ; un message sans demande est lu pendant la
         réponse, et ce qu'il en reste est signalé à la fin.
         """
+        # Le modèle au tour qui commence : plus de lecture d'avance (prime_chat_prompt)
+        stop_advance_reads = getattr(
+            getattr(getattr(self, "local_ai", None), "local_llm", None), "stop_advance_reads", None)
+        if callable(stop_advance_reads):
+            stop_advance_reads()
         said = user_input if memory_text is None else memory_text
         self._remember_from_message(said)
         self._memory_indicators(self._turn_memory, on_tool_call)
@@ -3938,38 +4027,8 @@ Que voulez-vous que je fasse pour vous ?""",
                 # search_memory, puis une synthèse)
                 tools = []
 
-            # Construire le system prompt
-            cwd = os.getcwd()
-            user_downloads = str(Path.home() / "Downloads")
-            user_documents = str(Path.home() / "Documents")
-            user_desktop = str(Path.home() / "Desktop")
-
-            # Partir du SYSTEM du Modelfile (identité + règles de formatage),
-            # puis ajouter les instructions MCP spécifiques à cette session.
-            system_prompt = with_modelfile(
-                "Tu as un ACCÈS TOTAL ET COMPLET à tout l'ordinateur de l'utilisateur. Tu n'es en aucun cas limité au répertoire de ton projet. "
-                f"Tu peux lire, écrire, créer, supprimer ou déplacer n'importe quel fichier sur l'ensemble du disque dur (ex: {PATH_EXAMPLES['roots']}, etc.) via tes outils.\n"
-                f"L'utilisateur se trouve actuellement dans le répertoire de travail (racine du projet) : {cwd}. "
-                f"Cependant, si on te demande de manipuler un fichier ou d'interagir avec le système, utilise systématiquement des CHEMINS ABSOLUS (ex: {PATH_EXAMPLES['home']}).\n\n"
-                "⚠️ GESTION DES DOSSIERS STANDARDS : \n"
-                f"Les répertoires systèmes personnels de l'utilisateur EXISTENT DÉJÀ (ils sont natifs à {PATH_EXAMPLES['os']}). "
-                "Tu n'as PAS BESOIN de les créer avec 'create_directory'. Utilise directement 'write_local_file' avec ces chemins exacts absolus :\n"
-                f"- Téléchargements (Downloads) : {user_downloads}\n"
-                f"- Documents : {user_documents}\n"
-                f"- Bureau (Desktop) : {user_desktop}\n"
-                f"Exemple : Si on te dit 'Crée le fichier info.txt dans Téléchargements', lance directement 'write_local_file' avec le path '{user_downloads}{PATH_EXAMPLES['sep']}info.txt'. N'invente pas de sous-dossiers traduits en français comme 'Downloads{PATH_EXAMPLES['sep']}Téléchargements'.\n\n"
-                "📄 DOCUMENTS BUREAUTIQUES : \n"
-                "Pour un document Word/docx, un PDF, une présentation PowerPoint/pptx, "
-                "un classeur Excel/xlsx, un rapport, une note ou un diaporama, utilise "
-                "OBLIGATOIREMENT l'outil 'generate_document' — jamais 'write_local_file' "
-                "(qui n'écrit que du texte brut, sans mise en forme) ni 'generate_code'. "
-                "Pour modifier un document déjà joint à la conversation, utilise "
-                "'edit_document'. Appelle l'outil directement, sans annoncer d'abord ce "
-                "que tu vas faire : une réponse sans appel d'outil ne crée aucun fichier. "
-                "Après l'appel, annonce simplement que le document est "
-                "prêt : n'en recopie pas le contenu dans ta réponse.\n\n"
-                "Sois direct et précis. Pour les requêtes de code, génère toujours le code complet sans te limiter."
-            )
+            # Prompt système, fixe (_chat_system_prompt)
+            system_prompt = self._chat_system_prompt()
             # Rien de ce qui change d'un tour à l'autre n'entre dans ce prompt
             # système : faits mémorisés, dossier projet, documents et consigne
             # de langue précèdent la question (_turn_context). Les faits et le

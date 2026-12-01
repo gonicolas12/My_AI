@@ -551,6 +551,8 @@ class ChatService:
 
         self._closed = False
         self._worker: Optional[threading.Thread] = None
+        # Lecture d'avance du prompt système du chat (_prime_prompt)
+        self._priming: Optional[threading.Thread] = None
         self._bridge = None
         self._bridge_watch: Optional[threading.Thread] = None
         # ComfyUI lancé pour la génération d'image (installation automatique)
@@ -567,6 +569,24 @@ class ChatService:
             return
         self._worker = threading.Thread(target=self._worker_loop, name="chat-worker", daemon=True)
         self._worker.start()
+        self._prime_prompt()
+
+    def _prime_prompt(self) -> None:
+        """Fait lire d'avance au modèle le prompt système du chat, en arrière-plan
+        (AIEngine.prime_chat_prompt) : au démarrage et à chaque nouvelle conversation,
+        pour que le premier message n'attende pas cette lecture."""
+        prime = getattr(self._engine, "prime_chat_prompt", None)
+        if not callable(prime) or (self._priming is not None and self._priming.is_alive()):
+            return
+
+        def run() -> None:
+            try:
+                prime()
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning("Lecture d'avance du prompt du chat : %s", exc)
+
+        self._priming = threading.Thread(target=run, name="chat-prime", daemon=True)
+        self._priming.start()
 
     def close(self) -> None:
         """Arrête la réponse en cours, le fil de la file d'attente, ComfyUI et les
@@ -1961,6 +1981,7 @@ class ChatService:
             self._clear_state()
             self._set_session(None, None)
             self._emit("conversation.loaded", {"reason": reason, "snapshot": self.snapshot()})
+        self._prime_prompt()
 
     def clear(self) -> None:
         """Ctrl+L : mémoire du moteur vidée, nouvelle conversation."""
