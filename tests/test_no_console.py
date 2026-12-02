@@ -25,12 +25,18 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 IS_WINDOWS = sys.platform.startswith("win")
 CREATE_NEW_CONSOLE = 0x10
 CREATE_NEW_PROCESS_GROUP = 0x200
+# Réglages de Python qui changent le codage des sorties d'une commande lancée
+ENCODING_VARIABLES = ("PYTHONIOENCODING", "PYTHONUTF8")
 
 
 @pytest.fixture(autouse=True)
 def _fresh_state(monkeypatch):
     """Chaque test part d'un lancement avec console, boîtes de dialogue simulées."""
     monkeypatch.setattr(no_console, "_STATE", {"active": False, "log": None, "stream": None})
+    # Sans réglage de codage hérité de qui lance pytest ; ce qu'un test y met est défait
+    for name in ENCODING_VARIABLES:
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
     boxes = []
     monkeypatch.setattr(no_console, "_message_box",
                         lambda message, icon: boxes.append((message, icon)) or True)
@@ -60,6 +66,7 @@ def test_with_a_console_nothing_changes(_fresh_state, tmp_path):
     assert no_console.start(tmp_path / "logs") is False
     assert not no_console.active() and no_console.log_path() is None
     assert not (tmp_path / "logs").exists()
+    assert "PYTHONIOENCODING" not in os.environ
     # Les messages sont déjà dans la console : pas de boîte de dialogue
     assert no_console.show_error("Python 3.15 n'est pas pris en charge") is False
     assert no_console.wait_for_dismiss("Interface ouverte dans le navigateur") is False
@@ -149,6 +156,19 @@ def test_log_appends_one_launch_after_the_other(windowless, tmp_path):
     print("ce lancement")
     text = log.read_text(encoding="utf-8")
     assert text.startswith("lancement précédent\n") and text.endswith("ce lancement\n")
+
+
+def test_python_commands_write_utf8_like_the_log(windowless, tmp_path, monkeypatch):
+    """Sortie dans un fichier : Python écrirait en cp1252, illisible dans le journal UTF-8."""
+    windowless[0]()
+    no_console.start(tmp_path / "logs")
+    assert os.environ["PYTHONIOENCODING"] == "utf-8"
+    # Un réglage de l'utilisateur est gardé
+    monkeypatch.setitem(no_console._STATE, "active", False)
+    monkeypatch.setenv("PYTHONIOENCODING", "latin-1")
+    windowless[0]()
+    no_console.start(tmp_path / "logs")
+    assert os.environ["PYTHONIOENCODING"] == "latin-1"
 
 
 def test_an_unwritable_logs_folder_does_not_stop_the_launch(windowless, tmp_path):
@@ -257,6 +277,8 @@ CHILD = (
     "python = Path(sys.executable).with_name('python.exe')\n"
     "subprocess.run([str(python), '-c', 'import ctypes, sys; "
     "print(\"fenêtre de la console :\", ctypes.windll.kernel32.GetConsoleWindow()); "
+    # En cp1252, ce print arrêterait la commande (UnicodeEncodeError)
+    "print(\"🤖 commande\"); "
     "print(\"erreur de la commande\", file=sys.stderr)'], check=True)\n"
     # Sortie standard redirigée seule : la sortie d'erreur reste celle du processus
     "subprocess.run([str(python), '-c', 'import sys; print(\"jetée\"); "
@@ -268,13 +290,19 @@ CHILD = (
 def test_a_real_windowless_launch_logs_everything_and_opens_no_console(tmp_path):
     executable = pythonw()
     logs = tmp_path / "logs"
-    process = subprocess.Popen([str(executable), "-c", CHILD, str(logs)], cwd=PROJECT_ROOT)
+    # Comme depuis l'épingle : sans le PYTHONIOENCODING d'un terminal ou d'un outil.
+    # Le test ne passait que lancé avec cette variable.
+    environment = {name: value for name, value in os.environ.items()
+                   if name not in ENCODING_VARIABLES}
+    process = subprocess.Popen([str(executable), "-c", CHILD, str(logs)], cwd=PROJECT_ROOT,
+                               env=environment)
     assert process.wait(timeout=120) == 0
     block = launch_block(logs / f"console_{time.strftime('%Y%m%d')}.log", process.pid)
     assert f"actif True console_{time.strftime('%Y%m%d')}.log\né ✓ 🤖\n" in block
     assert "écrit en C\n" in block
-    # CREATE_NO_WINDOW : la commande a une console, mais sans fenêtre
-    assert "fenêtre de la console : 0\n" in block
+    # CREATE_NO_WINDOW : la commande a une console, mais sans fenêtre ; ses
+    # sorties sont en UTF-8, comme le reste du fichier
+    assert "fenêtre de la console : 0\n🤖 commande\n" in block
     assert "erreur de la commande\n" in block
     assert "erreur gardée\n" in block and "jetée" not in block
     assert block.endswith("fin\n") and "BOÎTE" not in block

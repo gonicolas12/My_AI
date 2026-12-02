@@ -84,6 +84,7 @@ def start(logs_dir: Path = Path("logs")) -> bool:
         return False
     _STATE["log"] = redirect_output(logs_dir)
     _STATE["active"] = True
+    _utf8_child_outputs()
     hide_child_consoles()
     _show_crashes()
     return True
@@ -146,6 +147,17 @@ def _share_with_children(stream) -> None:
 
 
 # ── Commandes lancées ───────────────────────────────────────────────────────
+
+
+def _utf8_child_outputs() -> None:
+    """Les commandes Python lancées écrivent en UTF-8, comme le fichier des sorties.
+
+    Leur sortie n'est plus une console mais ce fichier : Python y écrirait dans
+    le codage ANSI de Windows (cp1252). Un « ê » y devenait un octet illisible
+    en UTF-8, et un print d'emoji arrêtait la commande (UnicodeEncodeError).
+    Un réglage de l'utilisateur est gardé.
+    """
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
 
 def hide_child_consoles() -> bool:
