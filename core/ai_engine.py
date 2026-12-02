@@ -5,7 +5,7 @@ Gère l'orchestration entre les différents modules
 
 import asyncio
 import concurrent.futures
-import glob
+from datetime import date
 import os
 import re as _re
 import tempfile
@@ -41,6 +41,7 @@ from utils.logger import setup_logger
 from .chat_orchestrator import ChatOrchestrator
 from .config import get_config
 from .conversation import ConversationManager
+from .directory_listing import describe_directory, describe_file
 from .document_passages import select_passages
 from .file_intent import is_code_file_request, requested_document
 from .memory_documents import (MAX_NAMED, document_label, documents_at,
@@ -1143,23 +1144,30 @@ class AIEngine:
         # ----------------------------------------------------------------
         # 4. Liste de fichiers dans un répertoire
         # ----------------------------------------------------------------
-        def list_directory(path: str = ".", pattern: str = "*") -> str:
-            """Liste les fichiers d'un répertoire."""
+        def list_directory(path: str = ".", pattern: str = "*", period: str = "",
+                           **other) -> str:
+            """Liste le contenu d'un répertoire, avec tailles et dates."""
             try:
-                full_pattern = os.path.join(path, "**", pattern)
-                files = glob.glob(full_pattern, recursive=True)
-                if not files:
-                    return f"Aucun fichier trouvé dans {path} (pattern: {pattern})"
-                return "\n".join(sorted(files)[:100])
+                # « since » : le nom que le modèle donne parfois à la période
+                since = str(other.get("since") or "").strip()
+                if since and not period:
+                    period = f"since {since}" if since[:1].isdigit() else since
+                return describe_directory(path, pattern, period)
             except Exception as exc:
                 return f"Erreur listage répertoire : {exc}"
+
+        # L'année des exemples : sans elle, le modèle en écrivait une ancienne (2024)
+        this_year = date.today().year
 
         self.mcp_manager.register_local_tool(
             name="list_directory",
             description=(
-                "Liste les fichiers présents dans un répertoire local (accès à TOUT "
-                f"le PC, ex: '{PATH_EXAMPLES['home']}'). "
-                "Utile pour explorer l'ordinateur ou la structure d'un projet."
+                "Liste le contenu d'un répertoire local (accès à TOUT "
+                f"le PC, ex: '{PATH_EXAMPLES['home']}') : nom, taille, date de création "
+                "et de modification de chaque élément, du plus récent au plus ancien. "
+                "Utile pour explorer l'ordinateur ou la structure d'un projet, et pour "
+                "savoir ce qui a été ajouté, téléchargé ou modifié à une période donnée "
+                "(paramètre period)."
             ),
             parameters={
                 "type": "object",
@@ -1176,6 +1184,22 @@ class AIEngine:
                         "type": "string",
                         "description": "Filtre glob (ex: '*.py', '*.md')",
                         "default": "*",
+                    },
+                    "period": {
+                        "type": "string",
+                        "description": (
+                            "Ne garder que ce qui a été créé ou modifié pendant cette "
+                            "période : 'today' (aujourd'hui), 'yesterday' (hier), 'week' "
+                            "(cette semaine), 'last_week' (la semaine dernière), 'month' "
+                            "(ce mois-ci), 'last_month' (le mois dernier), 'year' (cette "
+                            "année), 'last_year' (l'an dernier), '3d' (les 3 derniers "
+                            "jours, ou un autre nombre), un mois ('septembre' ou "
+                            f"'{this_year}-09'), un jour ('20/11' ou '{this_year}-11-20'), "
+                            "'since 20/11' (depuis cette date) ou une plage "
+                            f"'{this_year}-11-01..{this_year}-11-15'. Sans année, c'est la "
+                            "date passée la plus récente."
+                        ),
+                        "default": "",
                     },
                 },
             },
@@ -1205,14 +1229,21 @@ class AIEngine:
 
                 if not results:
                     return f"Aucun fichier contenant '{query}' trouvé dans {base_path}."
-                return f"Fichiers trouvés ({len(results)} max) :\n" + "\n".join(results)
+                # Sous chaque chemin, sa taille et ses dates : « de quand date ce
+                # fichier ? » restait sinon sans réponse
+                lines = []
+                for found in results:
+                    details = describe_file(found)
+                    lines.append(f"{found}\n    ({details})" if details else found)
+                return f"Fichiers trouvés ({len(results)} max) :\n" + "\n".join(lines)
             except Exception as exc:
                 return f"Erreur de recherche : {exc}"
 
         self.mcp_manager.register_local_tool(
             name="search_local_files",
             description=(
-                "Recherche un fichier par son nom (partiel ou complet) sur le PC. "
+                "Recherche un fichier par son nom (partiel ou complet) sur le PC ; donne "
+                "son chemin, sa taille et ses dates de création et de modification. "
                 "Très utile quand l'utilisateur demande 'cherche la présentation...' ou un fichier précis."
             ),
             parameters={
