@@ -11,7 +11,7 @@ import { useChat } from '../../stores/chat';
 export function ConfirmDeleteDialog() {
   const t = useT();
   const confirm = useChat((state) => state.confirm);
-  if (!confirm) return null;
+  if (!confirm || confirm.kind !== 'delete_file') return null;
   const answer = (accepted: boolean) => void answerConfirm(confirm.confirm_id, accepted);
   return (
     <Dialog

@@ -127,12 +127,29 @@ export interface AttachmentView {
   status: AttachmentStatus;
 }
 
-export interface ConfirmView {
+/** Suppression d'un fichier demandée par un outil (delete_local_file) */
+export interface DeleteConfirmView {
   confirm_id: string;
   kind: 'delete_file';
   path: string;
   name: string;
 }
+
+/** Appel d'un outil de serveur MCP qui peut modifier quelque chose (ChatService._confirm_tool) */
+export interface ToolConfirmView {
+  confirm_id: string;
+  kind: 'mcp_tool';
+  server: string;
+  tool: string;
+  title: string | null;
+  description: string | null;
+  destructive: boolean;
+  arguments: Record<string, unknown>;
+  /** « mobile » : demandé depuis le téléphone, qui peut aussi répondre */
+  source: string | null;
+}
+
+export type ConfirmView = DeleteConfirmView | ToolConfirmView;
 
 export interface ConversationSnapshot {
   conversation_id: string | null;
@@ -322,10 +339,119 @@ export interface MemoryJob {
 
 // ── Charges utiles des événements ─────────────────────────────────────────
 
+// ── Menu MCP (core/mcp_client.py, interfaces/desktop/api_mcp.py) ──────────
+
+export type McpState = 'disabled' | 'connecting' | 'connected' | 'error';
+
+export type McpErrorKind =
+  | 'sdk_missing'
+  | 'command_not_found'
+  | 'missing_env'
+  | 'connect_timeout'
+  | 'connection_failed'
+  | 'stopped'
+  | 'auth_required'
+  | 'auth_failed'
+  | 'unreachable';
+
+export type McpTransport = 'stdio' | 'http' | 'sse';
+
+export type McpConfirmPolicy = 'auto' | 'always' | 'never';
+
+export interface McpTool {
+  name: string;
+  /** Titre lisible donné par le serveur */
+  title: string | null;
+  description: string;
+  read_only: boolean | null;
+  destructive: boolean | null;
+  /** L'appel attend l'accord de l'utilisateur */
+  confirm: boolean;
+  /** « Toujours autorisé » */
+  allowed: boolean;
+  /** Proposé à l'IA (menu MCP) ; poids de sa définition (tokens estimés) ;
+   *  plus gros que la place des outils externes : jamais offert au modèle */
+  offered: boolean;
+  weight: number;
+  too_big: boolean;
+}
+
+/** Prompt d'un serveur : commande « /serveur:prompt » du chat */
+export interface McpPrompt {
+  name: string;
+  command: string;
+  title: string | null;
+  description: string;
+  arguments: { name: string; description: string; required: boolean }[];
+}
+
+export interface McpResource {
+  uri: string;
+  name: string;
+  title: string | null;
+  description: string;
+  mime_type: string | null;
+}
+
+export interface McpResourceTemplate {
+  uri_template: string;
+  name: string;
+  title: string | null;
+  description: string;
+  mime_type: string | null;
+  variables: string[];
+}
+
+export interface McpServer {
+  name: string;
+  enabled: boolean;
+  state: McpState;
+  error_kind: McpErrorKind | null;
+  /** Détail de l'erreur : commande, variable absente, message du serveur */
+  error: string | null;
+  /** Dernières lignes de la sortie d'erreur du serveur */
+  error_log: string;
+  /** config : exemple de config.yaml ; user : ajouté depuis le menu */
+  source: 'config' | 'user';
+  transport: McpTransport;
+  command: string;
+  args: string[];
+  /** Noms des variables d'environnement (leurs valeurs ne quittent pas le PC) */
+  env: string[];
+  cwd: string | null;
+  /** Serveur distant : adresse, noms de ses en-têtes (jeton…), connexion OAuth */
+  url: string | null;
+  headers: string[];
+  auth: 'oauth' | null;
+  /** Compte OAuth connecté (jetons gardés sur le PC) */
+  signed_in: boolean;
+  /** Page de connexion OAuth ouverte, en attente de l'utilisateur */
+  auth_url: string | null;
+  /** Accès refusé par un serveur qui propose la connexion par compte (OAuth) */
+  oauth_offered: boolean;
+  timeout: number;
+  confirm: McpConfirmPolicy;
+  allowed_tools: string[];
+  /** Outils retirés (non proposés à l'IA) */
+  disabled_tools: string[];
+  /** Poids des outils proposés (tokens estimés) ; « always » : offerts à chaque
+   *  message, « on_demand » : seulement ceux qui servent le message
+   *  (core/mcp_routing.py) ; budget : place de tous les outils externes */
+  weight: number;
+  mode: 'always' | 'on_demand';
+  budget: number;
+  tools: McpTool[];
+  prompts: McpPrompt[];
+  resources: McpResource[];
+  templates: McpResourceTemplate[];
+}
+
 export interface EventPayloads {
   'engine.status': EngineStatus;
   notification: NotificationPayload;
   'relay.status': RelayStatus;
+  /** État des serveurs MCP changé (connexion, erreur, arrêt) */
+  'mcp.status': { servers: McpServer[] };
   /** Langue de l'interface changée (Réglages, assistant) : la fenêtre la suit */
   'i18n.language': { language: string };
   'scheduler.result': SchedulerResult;
@@ -649,7 +775,7 @@ export type ClientMessage =
     }
   | { type: 'chat.stop' }
   | { type: 'chat.cancel'; request_id: string }
-  | { type: 'confirm.response'; confirm_id: string; accepted: boolean }
+  | { type: 'confirm.response'; confirm_id: string; accepted: boolean; remember?: boolean }
   | { type: 'ping' };
 
 /** Événements qui modifient l'état du chat (CHAT_EVENT_TYPES de events.py) */

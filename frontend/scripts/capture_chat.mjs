@@ -337,8 +337,8 @@ if (wanted('barre')) {
   await shot('recherche_surlignage');
   await page.getByRole('button', { name: 'Effacer la recherche' }).click();
 
-  // Historique : réutiliser une requête
-  await page.getByRole('button', { name: 'Historique' }).click();
+  // Mes requêtes (historique des requêtes) : réutiliser une requête
+  await page.getByRole('button', { name: 'Mes requêtes' }).click();
   await page.waitForTimeout(600);
   await shot('historique');
   const history = page.getByRole('button', { name: /favoris/ });

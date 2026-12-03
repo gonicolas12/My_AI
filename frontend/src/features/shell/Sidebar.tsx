@@ -1,9 +1,10 @@
 /*
  * Barre latérale, consacrée à la navigation : nouvelle conversation, page
- * Code (conversation de l'extension VS Code), recherche, conversations,
- * dossiers projet, historique. Réglages, Mémoire, Prompts, Relay, lecture
- * automatique et Export sont des boutons discrets en bas. Fermée au
- * lancement la première fois, puis retenue (Ctrl+B).
+ * Code (conversation de l'extension VS Code), Relay (accès du téléphone et de
+ * VS Code), recherche, conversations, dossiers projet, historique. Code et
+ * Relay ont chacun leur pastille d'état. Connecteurs MCP, Réglages, Mémoire,
+ * Prompts, lecture automatique et Export sont des boutons discrets en bas.
+ * Fermée au lancement la première fois, puis retenue (Ctrl+B).
  */
 
 import {
@@ -13,6 +14,7 @@ import {
   MessagesSquare,
   PanelLeftClose,
   Pencil,
+  Plug,
   Radio,
   Settings,
   SquarePen,
@@ -41,9 +43,11 @@ import { useChat } from '../../stores/chat';
 import { isGenerating } from '../../stores/chatReducer';
 import { useCode } from '../../stores/code';
 import { openPanel, type PanelId, usePanels } from '../../stores/panels';
+import { useRelayStart } from '../../stores/relay';
 import { refreshFolders, useSidebar } from '../../stores/sidebar';
 import { setAutoread, useVoice } from '../../stores/voice';
 import { ExportMenu } from './sidebar/ExportMenu';
+import { RELAY_DOT, relayIndicator } from './sidebar/relayIndicator';
 import { SearchBox, SearchResults } from './sidebar/SearchPanel';
 import { FoldersSection, HistorySection } from './sidebar/Sections';
 
@@ -186,7 +190,7 @@ function SessionItem({
 
 /** Panneaux ouverts depuis le bas de la barre latérale (aussi par la palette Ctrl+K) */
 const PANEL_BUTTONS: { id: PanelId; icon: LucideIcon; label: MessageKey; shortcut?: string }[] = [
-  { id: 'relay', icon: Radio, label: 'sidebar.panel.relay', shortcut: 'Ctrl+R' },
+  { id: 'mcp', icon: Plug, label: 'sidebar.panel.mcp' },
   { id: 'settings', icon: Settings, label: 'sidebar.panel.settings', shortcut: 'Ctrl+,' },
   { id: 'memory', icon: Brain, label: 'sidebar.panel.memory' },
   { id: 'prompts', icon: BookText, label: 'sidebar.panel.prompts' },
@@ -233,7 +237,7 @@ function CodeButton() {
       )}
     >
       <CodeXml size={16} className="text-accent" />
-      {t('code.title')}
+      {t('code.title')}{' '}
       <span className="ms-auto flex items-center" title={status}>
         <span className="sr-only">{status}</span>
         <span
@@ -242,6 +246,44 @@ function CodeButton() {
             'h-1.5 w-1.5 rounded-full',
             busy ? 'pulse-soft bg-accent' : vscode ? 'bg-success' : 'bg-line-2',
           )}
+        />
+      </span>
+    </button>
+  );
+}
+
+/**
+ * Relay : accès du téléphone et de l'extension VS Code (Ctrl+R), sous le
+ * bouton Code et dans le même style. Sa pastille dit s'il est arrêté, en
+ * démarrage, actif, injoignable ou en erreur (relayIndicator.ts).
+ */
+function RelayButton() {
+  const t = useT();
+  const open = usePanels((state) => state.open === 'relay');
+  const relay = useApp((state) => state.relay);
+  const starting = useRelayStart((state) => state.starting);
+  const failed = useRelayStart((state) => state.failed);
+  const { tone, label } = relayIndicator(relay, { starting, failed }, t);
+  return (
+    <button
+      type="button"
+      onClick={() => openPanel('relay')}
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-keyshortcuts="Control+R"
+      className={cn(
+        'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors duration-150',
+        open ? 'bg-active text-fg' : 'text-fg hover:bg-hover',
+      )}
+    >
+      <Radio size={16} className="text-accent" />
+      {t('sidebar.panel.relay')}{' '}
+      <span className="ms-auto flex items-center" title={label}>
+        <span className="sr-only">{label}</span>
+        <span
+          aria-hidden
+          data-tone={tone}
+          className={cn('h-1.5 w-1.5 rounded-full', RELAY_DOT[tone])}
         />
       </span>
     </button>
@@ -312,6 +354,7 @@ export function Sidebar() {
             <kbd className="ms-auto font-sans text-2xs text-fg-3">Ctrl+N</kbd>
           </button>
           <CodeButton />
+          <RelayButton />
           <SearchBox />
         </div>
 

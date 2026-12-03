@@ -39,8 +39,8 @@ beforeEach(() => {
 const shown = () => translateCommands(PALETTE_COMMANDS, t);
 
 describe('filterCommands', () => {
-  it('garde les 14 commandes de Tk, dans son ordre, plus la page Code et la langue', () => {
-    expect(PALETTE_COMMANDS).toHaveLength(16);
+  it('garde les 14 commandes de Tk, dans son ordre, plus la page Code, la langue et MCP', () => {
+    expect(PALETTE_COMMANDS).toHaveLength(17);
     expect(shown()[0]?.text).toBe('Nouveau chat');
     expect(shown()[6]?.text).toBe('Aller à la page Code (VS Code)');
     expect(shown()[9]?.text).toBe('Changer de langue');
@@ -56,7 +56,8 @@ describe('filterCommands', () => {
     ]);
     expect(labels('ctrl+r')).toEqual(['Relay (accès mobile)']);
     expect(labels('f1')).toEqual(['Aide']);
-    expect(labels('')).toHaveLength(16);
+    expect(labels('')).toHaveLength(17);
+    expect(labels('mcp')).toEqual(["Connecteurs MCP (serveurs d'outils)"]);
     expect(labels('introuvable')).toEqual([]);
   });
 
@@ -75,7 +76,7 @@ describe('CommandPalette', () => {
     act(() => togglePalette());
 
     const input = await screen.findByRole('combobox');
-    expect(screen.getAllByRole('option')).toHaveLength(16);
+    expect(screen.getAllByRole('option')).toHaveLength(17);
     expect(screen.getByRole('option', { name: /Nouveau chat/ })).toHaveAttribute(
       'aria-selected',
       'true',

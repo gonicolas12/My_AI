@@ -15,6 +15,11 @@ import type {
   CodeState,
   ConversationSnapshot,
   EngineStatus,
+  McpConfirmPolicy,
+  McpResource,
+  McpResourceTemplate,
+  McpServer,
+  McpTransport,
   MemoryJob,
   RelayStatus,
   ResourceMetrics,
@@ -125,6 +130,35 @@ export interface StatusResponse {
   seq: number;
 }
 
+/** GET /api/mcp et réponse des changements du menu MCP */
+export interface McpListing {
+  servers: McpServer[];
+  /** SDK MCP installé (pip install mcp) */
+  sdk: boolean;
+}
+
+/** Serveur MCP envoyé par le formulaire ; une variable ou un en-tête à null garde sa valeur */
+export interface McpServerFields {
+  name: string;
+  transport: McpTransport;
+  command: string;
+  args: string[];
+  env: Record<string, string | null>;
+  cwd: string | null;
+  url: string | null;
+  headers: Record<string, string | null>;
+  auth: 'oauth' | null;
+  confirm: McpConfirmPolicy;
+  timeout: number;
+  enabled: boolean;
+}
+
+/** Ressources des serveurs MCP connectés, chacune avec son serveur */
+export interface McpResourcesListing {
+  resources: (McpResource & { server: string })[];
+  templates: (McpResourceTemplate & { server: string })[];
+}
+
 export interface UiState {
   sidebar_open?: boolean;
   /** Largeur du volet d'aperçu (px) */
@@ -222,6 +256,8 @@ export interface HistoryEntry {
 export type ExportFormat = 'markdown' | 'html' | 'pdf';
 
 export interface SlashCommand {
+  /** Prompt d'un serveur MCP (« /serveur:prompt ») : son serveur */
+  server?: string;
   command: string;
   title: string;
   description: string;
@@ -743,6 +779,33 @@ export const api = {
     request<PromptTemplate>('PUT', `/api/prompts/${encodeURIComponent(id)}`, fields),
   deletePrompt: (id: string) =>
     request<{ ok: boolean }>('DELETE', `/api/prompts/${encodeURIComponent(id)}`),
+
+  mcp: () => request<McpListing>('GET', '/api/mcp'),
+  setMcpEnabled: (name: string, enabled: boolean) =>
+    request<McpListing>('PUT', `/api/mcp/servers/${enc(name)}/enabled`, { enabled }),
+  restartMcp: (name: string) => post<McpListing>(`/api/mcp/servers/${enc(name)}/restart`),
+  addMcp: (server: McpServerFields) => post<McpListing>('/api/mcp/servers', server),
+  editMcp: (name: string, server: McpServerFields) =>
+    request<McpListing>('PUT', `/api/mcp/servers/${enc(name)}`, server),
+  deleteMcp: (name: string) => request<McpListing>('DELETE', `/api/mcp/servers/${enc(name)}`),
+  loginMcp: (name: string) => post<McpListing>(`/api/mcp/servers/${enc(name)}/login`),
+  logoutMcp: (name: string) => post<McpListing>(`/api/mcp/servers/${enc(name)}/logout`),
+  allowMcpTool: (name: string, tool: string, allowed: boolean) =>
+    request<McpListing>('PUT', `/api/mcp/servers/${enc(name)}/tools/${enc(tool)}/allowed`, {
+      allowed,
+    }),
+  /** Outil proposé à l'IA, ou retiré (jamais offert au modèle) */
+  offerMcpTool: (name: string, tool: string, offered: boolean) =>
+    request<McpListing>('PUT', `/api/mcp/servers/${enc(name)}/tools/${enc(tool)}/offered`, {
+      offered,
+    }),
+  mcpResources: () => request<McpResourcesListing>('GET', '/api/mcp/resources'),
+  attachMcpResource: (body: {
+    server: string;
+    uri: string;
+    name?: string | null;
+    values?: Record<string, string> | null;
+  }) => post<{ attachments: unknown[] }>('/api/mcp/resources/attach', body),
 
   startRelay: () => post<RelayStatus>('/api/relay/start', {}),
   stopRelay: () => post<RelayStatus>('/api/relay/stop'),

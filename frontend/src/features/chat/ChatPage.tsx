@@ -8,6 +8,7 @@ import { PreviewPane } from '../preview/PreviewPane';
 import { useAutoOpenArtifacts } from '../preview/useAutoOpen';
 import { Composer } from './Composer';
 import { ConfirmDeleteDialog } from './ConfirmDeleteDialog';
+import { ConfirmToolDialog } from './ConfirmToolDialog';
 import { HomeScreen } from './HomeScreen';
 import { Thread } from './Thread';
 import { useFileDrop } from './useFileDrop';
@@ -43,6 +44,7 @@ export function ChatPage() {
       </div>
       <PreviewPane page="chat" />
       <ConfirmDeleteDialog />
+      <ConfirmToolDialog />
     </div>
   );
 }
