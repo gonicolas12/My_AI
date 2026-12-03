@@ -2,22 +2,20 @@
 
 ## 📋 Vue d'Ensemble
 
-My Personal AI intègre désormais le **Model Context Protocol (MCP)**, un standard ouvert qui permet aux modèles d'IA (comme Ollama) d'interagir de manière sécurisée et standardisée avec des outils locaux et des sources de données externes.
+Le **Model Context Protocol (MCP)** est un standard ouvert pour brancher des outils sur un modèle d'IA. Dans My_AI, des **serveurs MCP externes** (fichiers, Git, pages web, recherche, un service en ligne, ou un serveur à vous) ajoutent leurs outils à ceux du chat : le modèle les appelle de lui-même quand une question en a besoin, dans la fenêtre comme depuis le téléphone. Un serveur tourne sur ce PC, lancé par sa commande, ou se joint par internet (serveur distant, avec un jeton ou une connexion à votre compte). Ses **prompts** deviennent des commandes `/serveur:prompt` du chat, et ses **ressources** se joignent à un message comme un fichier.
 
-Grâce à cette intégration, l'IA n'est plus limitée à ses connaissances internes ou à la recherche web basique. Elle peut désormais :
-- Lire et écrire dans votre système de fichiers local.
-- Interagir avec des bases de données (SQLite, etc.).
-- Exécuter des commandes Git.
-- Utiliser n'importe quel serveur MCP compatible.
+Avant un outil qui peut modifier quelque chose, le chat **demande votre accord** (voir « Accord avant un outil » plus bas).
 
-## 🏗️ Architecture MCP dans My AI
+Le menu **Connecteurs MCP** de la fenêtre (icône de prise, en bas à gauche de la barre latérale) les active ou les coupe **sans relancer l'appli**, montre l'état et les outils de chacun, et en ajoute à partir de la configuration JSON donnée par leur documentation.
 
-L'intégration repose sur le module `core/mcp_client.py` qui agit comme un pont entre Ollama et les outils/serveurs MCP.
+## 🏗️ Architecture MCP dans My_AI
 
-### 1. Outils Locaux (LocalTools)
-Ce sont des fonctions Python exécutées directement dans le processus de l'application. Elles encapsulent les capacités de My AI de manière standardisée pour qu'Ollama puisse les appeler de manière autonome.
+L'intégration repose sur `core/mcp_client.py` (`MCPManager`), le pont entre Ollama et les outils.
 
-**Capacités d'interaction système :**
+### 1. Outils intégrés (LocalTools)
+
+Ce sont des fonctions Python de My_AI, proposées au modèle avec un schéma JSON comme le sont les outils MCP, mais sans passer par le protocole : elles tournent dans le processus de l'application et sont toujours là.
+
 L'IA a un accès direct encadré à votre PC pour travailler selon ses plans :
 - `write_local_file` : Crée ou écrit dans un fichier sur votre ordinateur.
 - `move_local_file` : Renomme ou déplace un fichier (conserve les dossiers parents grâce à Mkdir intégré).
@@ -26,73 +24,167 @@ L'IA a un accès direct encadré à votre PC pour travailler selon ses plans :
 - `read_local_file` : Analyse et relit le contenu de n'importe quel de vos fichiers locaux.
 - `delete_local_file` : Supprime un fichier **avec confirmation utilisateur**.
 - `remember_fact` / `search_memory` : enregistre ce que l'utilisateur demande de retenir (onglet Faits du panneau Mémoire) et y recherche, avec les documents indexés.
-- Et bien d'autres outils (recherche web via DuckDuckGo, génération de documents, etc.).
+- Et bien d'autres outils (recherche web, génération de documents, calcul…).
 
-### 2. Serveurs MCP Externes (MCPServers)
-My AI peut se connecter à des serveurs MCP externes via le transport `stdio`. Cela permet d'étendre les capacités de l'IA de manière infinie en utilisant l'écosystème grandissant des serveurs MCP (ex: serveurs pour GitHub, Slack, bases de données d'entreprise, etc.).
+### 2. Serveurs MCP externes
 
-Chaque serveur est un processus lancé par la commande de `config.yaml` (par exemple `npx`). Sa session vit dans une boucle asyncio dédiée (fil `mcp-servers`), d'un appel d'outil à l'autre, jusqu'à la fermeture de l'appli, qui arrête les serveurs. Avant ce correctif, la session s'ouvrait dans une boucle fermée sitôt la connexion faite : le serveur était arrêté aussitôt, ses outils restaient proposés au modèle et chaque appel échouait (« [Erreur serveur MCP '…'] »).
+Un serveur **local** est un processus lancé en **stdio** par sa commande (`npx` pour Node.js, `uvx` ou `python` pour Python). Un serveur **distant** se joint à son adresse en **Streamable HTTP**, ou en **SSE**, l'ancien transport, pour ceux qui n'ont que lui ; il reçoit ses en-têtes HTTP (une clé, un jeton) ou passe par une connexion à votre compte (OAuth). Les outils de l'un comme de l'autre rejoignent ceux du chat sous le nom **`serveur__outil`** (par exemple `git__git_status`) ; la ligne d'outil de la fenêtre affiche « 🔌 git : git_status… », ou le titre que le serveur donne à son outil.
+
+Les sessions vivent dans une boucle asyncio dédiée (fil `mcp-servers`), d'un appel d'outil à l'autre, jusqu'à la fermeture de l'appli, qui arrête les serveurs : aucun processus ne reste derrière elle.
+
+Où servent-ils : le chat de la fenêtre et du téléphone (même service). Pas la page Code ni l'extension VS Code (voir plus bas), ni les agents de la page Agents.
 
 ## 🚀 Comment ça marche ?
 
-1. **Découverte** : Au démarrage, le `mcp_client` recense tous les outils locaux disponibles et se connecte aux serveurs MCP externes configurés pour récupérer leurs outils.
-2. **Exposition** : Tous ces outils sont convertis au format JSON Schema attendu par l'API d'Ollama.
-3. **Décision** : Lors d'une requête utilisateur, la liste des outils est envoyée à Ollama avec le prompt. Ollama décide intelligemment s'il a besoin d'utiliser un outil pour répondre.
-4. **Exécution** : Si Ollama décide d'utiliser un outil, le `mcp_client` intercepte l'appel, exécute l'outil local ou transfère la requête au serveur MCP externe, puis renvoie le résultat à Ollama.
-5. **Synthèse** : Ollama utilise le résultat de l'outil pour formuler sa réponse finale à l'utilisateur.
+1. **Lancement** : au démarrage, les serveurs activés sont lancés en arrière-plan, sans retarder l'appli ; le menu MCP en lance ou en arrête à chaud.
+2. **Exposition** : à chaque message, les outils intégrés et ceux des serveurs légers ; d'un gros serveur, seulement ceux qui servent ce message (voir « Quels outils l'IA reçoit »). Quand l'ensemble change, le prompt du chat est relu d'avance, pour que le message suivant n'attende pas cette lecture.
+3. **Décision** : le modèle choisit seul s'il appelle un outil. Mesuré le 02/12/2026 avec `my_ai` (qwen3.5:4b) et un serveur de test : le bon outil externe et la bonne réponse 8 fois sur 8, et aucun appel pour une question sans rapport.
+4. **Accord** : un outil qui peut modifier quelque chose attend votre réponse (voir « Accord avant un outil »).
+5. **Exécution** : l'appel part au serveur ; son résultat revient au modèle (voir « Résultats » plus bas).
+6. **Synthèse** : le modèle rédige la réponse à partir du résultat.
+
+## 🧭 Quels outils l'IA reçoit
+
+`my_ai` lit au plus `num_ctx` tokens (32 768) : prompt système, outils, historique, résultats d'outils et réponse s'y partagent. Avant le 03/12/2026, tous les outils de tous les serveurs entraient à chaque message ; ceux de Notion (77 outils, ≈ 64 000 tokens, surtout leurs schémas de paramètres) n'y tenaient pas : Ollama refusait chaque requête du chat, même sans rapport avec Notion, et la réponse de repli inventait des pages. `core/mcp_routing.py` choisit désormais, message par message :
+
+- **Serveur léger** (ses outils tiennent en 3 000 tokens) : offert en entier, comme avant ; le modèle décide seul s'il s'en sert.
+- **Gros serveur** (Notion, par exemple) : offert quand le message le **nomme** (« Dans mon Notion, … ») ou quand la **conversation s'en sert déjà** (ses trois messages suivants : « et la deuxième page ? »). Viennent alors ses outils d'entrée (`search`, `fetch`, la convention de nombreux serveurs), ceux que la conversation vient d'appeler, puis les plus proches du message, six au plus.
+- **Sans être nommé**, un gros serveur n'offre que ses outils **en lecture seule** très proches de la demande (similarité ≥ 0,75 avec le modèle d'embeddings Granite), trois au plus : « Quelles sont mes pages récentes ? » appelle `list-recent-pages`. La similarité seule ne sait pas dire si un message concerne un serveur : mesurée sur 31 messages, elle allait de 0,64 à 0,80 pour des messages qui concernaient Notion sans le nommer, et de 0,53 à 0,77 pour des messages sans rapport (« Crée un document Word qui résume la réunion » à 0,77 sur `create-meeting-note`).
+- **Budget** : un quart du contexte pour l'ensemble des outils externes (8 192 tokens). Un outil plus gros que le budget n'est jamais offert (`notion-query-data-sources`, ≈ 8 500 tokens). Le poids d'un outil est estimé à « caractères de sa définition / 3,3 + 12 » tokens : mesuré sur les 77 outils de Notion, aucun n'est sous-estimé.
+- **Proposé à l'IA** : chaque outil a son interrupteur dans le menu MCP ; un outil retiré n'est jamais offert (champ `disabled_tools`).
+- **Filet** : si Ollama refuse encore la requête (prompt plus long que le contexte), le message est refait sans les outils des gros serveurs, et le modèle est prévenu ; une réponse sans aucun outil ne prétend plus avoir consulté un service. Un serveur nommé mais pas connecté (désactivé, en erreur, connexion requise) est signalé au modèle, qui le dit au lieu de répondre à sa place.
+
+La sélection de chaque message est écrite dans le journal : `🧭 [MCP] Outils externes offerts : notion (6)`.
+
+Vérifié le 03/12/2026 avec le vrai serveur Notion et `my_ai` : « Quelle est la capitale de l'Australie ? » sans aucun outil Notion (8 s), une recherche internet par `web_search` seul, « Dans mon Notion, quelles pages parlent de Scénario ? » par `notion-search` (les 3 vraies pages), la question suivante sans nommer Notion par `notion-fetch` et un résumé de la vraie page, « Quelles sont mes pages récentes ? » par `notion-list-recent-pages` seul. Une connexion Notion vaut pour un espace de travail, choisi sur la page de connexion de Notion : pour en changer, « Se déconnecter » puis « Se connecter ».
+
+## 🖱️ Le menu Connecteurs MCP
+
+Chaque serveur y montre :
+- une **pastille** : gris désactivé, accent qui pulse pendant la connexion, vert connecté, rouge en erreur ;
+- sa **commande** et ses arguments ou, pour un serveur distant, son **adresse** et un badge HTTP ou SSE ;
+- son **état** : « Connecté · 16 outils », ou la cause d'une erreur (commande introuvable, variable d'environnement absente, pas de réponse au lancement, serveur arrêté, serveur injoignable, connexion requise…) avec les dernières lignes de sa sortie d'erreur ;
+- les **noms** de ses variables d'environnement et de ses en-têtes (jamais leurs valeurs) ;
+- son **compte**, pour un serveur en connexion par compte : « Se connecter », « Connexion en attente dans le navigateur… », ou « Compte connecté » et « Se déconnecter » ;
+- pour un gros serveur, la ligne « Beaucoup d'outils (≈ … tokens) » : l'IA ne reçoit que ceux qui servent le message (voir plus haut) ;
+- ses **outils**, dépliables, avec leur description, les indications du serveur (« lecture seule », « peut supprimer ou écraser »), ceux qui demandent votre accord, ceux « toujours autorisés », que « retirer » remet sous confirmation, et l'interrupteur **Proposé à l'IA** de chacun (« trop volumineux pour le modèle » quand il dépasse la place des outils) ;
+- ses **prompts**, avec leur commande `/serveur:prompt` et leurs arguments (`?` marque un argument facultatif), et ses **ressources**.
+
+Actions : **interrupteur** (connexion ou arrêt immédiat), **Relancer**, **Modifier**, **Supprimer** (serveurs ajoutés depuis le menu ; un exemple de `config.yaml` se désactive mais ne se supprime pas).
+
+**Ajouter un serveur** : collez la configuration JSON de sa documentation, le formulaire se remplit. Formats lus : `{"mcpServers": {…}}` (Claude Desktop, Cursor, Windsurf), `{"servers": {…}}` (VS Code), l'entrée seule `"nom": {…}` copiée sans accolades, ou un serveur sans nom. Un serveur distant se reconnaît à son `url` (`serverUrl` chez Windsurf ; `"type": "sse"` pour l'ancien transport). Une clé demandée par VS Code (`${input:…}`) reste à remplir dans le formulaire ; entourée de texte, son modèle s'affiche à sa place (« Bearer … ») et la valeur tapée s'y insère : on tape le jeton seul. Plusieurs serveurs dans le même JSON s'ajoutent d'un coup.
+
+Le formulaire règle aussi le **type** (local, distant en HTTP, distant en SSE), la **connexion par compte (OAuth)** d'un serveur distant, et quand **demander avant d'utiliser un outil**.
+
+À la modification, une valeur de variable ou d'en-tête laissée vide garde celle enregistrée : une clé API ou un jeton n'est jamais renvoyé à la fenêtre.
 
 ## ⚙️ Configuration
 
-La configuration des serveurs MCP externes se fait dans la section `mcp` du fichier `config.yaml` :
+Deux sources, fusionnées au démarrage :
+
+1. la section `mcp.servers` de `config.yaml` : les **exemples** livrés avec My_AI, tous désactivés ;
+2. `data/mcp_servers.json` : ce que vous changez dans le menu (activer un exemple, ajouter, modifier, supprimer, outils toujours autorisés). Ce fichier est **ignoré par git** : une clé API tapée dans le menu ne finit pas dans le dépôt, et `config.yaml` reste tel qu'il est livré. Pour un même nom, ses champs l'emportent.
+
+Les jetons des connexions par compte sont gardés à part, dans `data/mcp_oauth.json`, ignoré par git lui aussi.
 
 ```yaml
 mcp:
-  # Outils locaux (toujours actifs, pas de dépendance externe)
-  local_tools:
-    web_search: true
-    search_memory: true
-    read_local_file: true
-    list_directory: true
-    generate_code: true
-    calculate: true
-
-  # Serveurs MCP externes (optionnels, désactivés par défaut)
-  # Mettre enabled: true pour activer
   servers:
-    filesystem:           # Requiert Node.js
+    filesystem:           # Node.js
       enabled: false
       command: "npx"
-      args: ["@modelcontextprotocol/server-filesystem", "./"]
+      args: ["-y", "@modelcontextprotocol/server-filesystem", "./"]
 
-    git:                  # Accès aux dépôts Git
+    git:                  # uv (uvx) : le serveur est en Python
       enabled: false
-      command: "npx"
-      args: ["@modelcontextprotocol/server-git", "--repository", "."]
+      command: "uvx"
+      args: ["mcp-server-git", "--repository", "."]
 
-    sqlite:               # Accès aux bases SQLite
+    fetch:                # uv (uvx)
       enabled: false
-      command: "npx"
-      args: ["@modelcontextprotocol/server-sqlite", "memory/vector_store/chroma.db"]
+      command: "uvx"
+      args: ["mcp-server-fetch"]
 
-    sequential_thinking:  # Raisonnement structuré
+    sequential_thinking:  # Node.js
       enabled: false
       command: "npx"
-      args: ["@modelcontextprotocol/server-sequential-thinking"]
+      args: ["-y", "@modelcontextprotocol/server-sequential-thinking"]
 
-    brave_search:         # Requiert une clé API Brave
+    brave_search:         # Node.js et une clé API Brave
       enabled: false
       command: "npx"
-      args: ["@modelcontextprotocol/server-brave-search"]
+      args: ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"]
       env:
         BRAVE_API_KEY: "${BRAVE_API_KEY}"
-
-    fetch:                # Récupération de pages web
-      enabled: false
-      command: "npx"
-      args: ["@modelcontextprotocol/server-fetch"]
 ```
 
-Pour activer un serveur, passer `enabled: true`. Les serveurs externes nécessitent Node.js (via `npx`).
+Un serveur distant s'écrit avec son adresse (exemples à adapter) :
+
+```yaml
+    mon_service:          # distant : jeton dans un en-tête
+      enabled: true
+      url: "https://mcp.example.com/mcp"
+      headers:
+        Authorization: "Bearer ${MON_SERVICE_TOKEN}"
+      confirm: always     # demander avant chacun de ses outils
+
+    mon_compte:           # distant : connexion à votre compte (OAuth)
+      enabled: true
+      url: "https://mcp.example.com/mcp"
+      auth: oauth
+```
+
+Champs d'un serveur :
+
+| Champ | Rôle |
+|---|---|
+| `command`, `args` | Programme lancé et ses arguments (serveur local) |
+| `env` | Variables d'environnement. `"${NOM}"` (ou `"${env:NOM}"`, forme de VS Code) est remplacé par la variable de l'environnement de My_AI ; si elle manque, le serveur n'est pas lancé et le menu le dit |
+| `cwd` | Dossier de lancement (celui de My_AI sinon) |
+| `url` | Adresse d'un serveur distant (`http://` ou `https://`) |
+| `type` | `http` (Streamable HTTP, le défaut avec une `url`), `sse` (ancien transport) ou `stdio` |
+| `headers` | En-têtes HTTP d'un serveur distant (clé, jeton) ; `"${NOM}"` y est remplacé comme dans `env` |
+| `auth` | `oauth` : connexion à votre compte du service, depuis le menu MCP |
+| `confirm` | Quand demander votre accord avant un outil : `auto` (par défaut), `always` ou `never` |
+| `allowed_tools` | Outils « toujours autorisés », par leur nom sans le préfixe du serveur |
+| `disabled_tools` | Outils retirés (« Proposé à l'IA » décoché) : jamais offerts au modèle |
+| `timeout` | Secondes accordées à un appel d'outil (60 par défaut, de 1 à 3 600) |
+| `enabled` | `true` pour le lancer |
+
+Le nom d'un serveur préfixe ses outils : lettres, chiffres, `-` et `_`, 32 caractères au plus, sans `__`.
+
+Un serveur ne reçoit que quelques variables de My_AI (`PATH`, `APPDATA`, `USERPROFILE`…, choisies par le SDK), celles de son `env`, et les réglages réseau s'ils existent (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`) : un serveur qui va sur internet passe ainsi par le proxy du PC.
+
+Les exemples `git` et `fetch` demandent [uv](https://docs.astral.sh/uv/) (`uvx`) ; `filesystem` doublonne en partie les outils de fichiers intégrés, qui ont déjà accès à tout le disque.
+
+## 🌐 Serveurs distants
+
+- **Transport** : Streamable HTTP, celui des serveurs actuels ; SSE pour les anciens (`type: sse`, adresse finissant souvent par `/sse`).
+- **Jeton** : dans les en-têtes (`Authorization: Bearer …`), gardé dans `data/mcp_servers.json` et jamais renvoyé à la fenêtre. Un accès refusé (HTTP 401 ou 403) s'affiche « Connexion requise ».
+- **Connexion par compte (OAuth)** : au démarrage, aucune page ne s'ouvre ; le serveur attend « Se connecter » dans le menu MCP. My_AI ouvre alors la page de connexion du service dans votre navigateur (le menu permet de la rouvrir), le service revient sur `http://127.0.0.1:33418/callback`, et les jetons sont gardés dans `data/mcp_oauth.json` : les lancements suivants n'ouvrent plus rien, et le SDK MCP renouvelle les jetons expirés. « Se déconnecter » les oublie. La page a 5 minutes pour aboutir ; si le port 33418 est déjà pris, le menu le dit. La page de retour, aux couleurs de My_AI (logo en favicon, police Inter), dit le résultat et, après un échec, sa cause.
+- **Connexion proposée par le serveur** : un serveur ajouté sans OAuth qui refuse l'accès en annonçant sa connexion par compte (en-tête `WWW-Authenticate` avec `resource_metadata`, comme le prévoit la spécification MCP) affiche directement « Se connecter », qui active OAuth pour lui.
+- **Serveur injoignable** : adresse fausse, service arrêté ou réseau coupé ; « Relancer » réessaie.
+
+## 💬 Prompts et ressources
+
+**Prompts** : chaque prompt d'un serveur connecté devient une commande du chat, `/serveur:prompt`, proposée avec celles de la bibliothèque de prompts quand vous tapez « / » (marquée MCP), dans la fenêtre comme sur le téléphone. Ses arguments se donnent en `nom=valeur` (entre guillemets s'il y a des espaces) ; le reste du texte va au premier argument requis encore vide :
+
+```
+/notes:resume ton=sec Le texte à résumer…
+```
+
+À l'envoi, My_AI demande le prompt au serveur et envoie au modèle le texte qui revient. Un argument requis manquant est signalé, sans rien envoyer.
+
+**Ressources** : fichiers, notes ou pages qu'un serveur met à disposition. Dans la fenêtre, le menu « + » du chat propose **Ressource MCP…** dès qu'un serveur connecté en a : la liste réunit les ressources de tous les serveurs, avec une recherche, et leurs modèles d'adresse (`note://{nom}`), dont vous remplissez les variables. La ressource choisie est lue sur son serveur et jointe au prochain message comme un fichier (texte en `.md` ou `.txt`, image ou PDF avec leur extension).
+
+## 🧪 Comportements
+
+- **Délai** : un appel sans réponse au bout de son `timeout` rend « [Erreur serveur MCP '…'] pas de réponse en 60 s » au modèle. Le lancement, lui, a 120 s (le premier `npx` ou `uvx` télécharge le serveur) ; une connexion par compte y ajoute 5 minutes, le temps de remplir la page.
+- **Stop** : un appel en cours est abandonné dès que vous cliquez Stop.
+- **Erreurs** : une erreur signalée par le serveur (`isError`) commence par « [Erreur serveur MCP '…'] » : la ligne d'outil de la fenêtre et la boucle d'outils la comptent comme un échec.
+- **Résultats** : le texte est gardé, coupé au-delà de 24 000 caractères ; une image, un son ou un fichier sont enregistrés dans `outputs/mcp/` et le modèle reçoit leur chemin, cliquable dans la réponse. Envoyée telle quelle, une image de 400 × 300 faisait 480 700 caractères de base64, plus que tout le contexte du modèle.
+- **Serveur arrêté en cours de route** : repéré par un ping toutes les 15 s, ou dès qu'un appel échoue. Ses outils ne sont plus proposés au modèle, le menu passe au rouge avec la cause, et il est relancé une fois s'il avait tenu au moins 30 s.
+- **Sortie d'erreur** de chaque serveur local : `logs/mcp/<nom>.log`, vidé à chaque lancement ; ses dernières lignes s'affichent dans le menu en cas d'erreur.
 
 ## 🛠️ Dépendances
 
@@ -102,12 +194,31 @@ L'intégration MCP utilise le SDK officiel `mcp` pour Python, en **version 1.x �
 
 Une installation qui a déjà la 2.x repasse en 1.x au lancement suivant (`utils/requirements_sync.py` réinstalle les lignes de `requirements.txt` non satisfaites).
 
-Si le SDK n'est pas installé, My AI gère la situation de manière gracieuse (dégradation gracieuse) et continue de fonctionner avec ses capacités de base.
+Si le SDK n'est pas installé, My_AI continue de fonctionner avec ses outils intégrés, et le menu MCP l'indique.
 
-Pour installer le SDK MCP :
 ```bash
 pip install "mcp>=1.30.0,<2"
 ```
+
+## ✋ Accord avant un outil
+
+Un serveur MCP peut déclarer qu'un outil ne fait que lire (`readOnlyHint`) ou qu'il peut détruire (`destructiveHint`). Avant d'appeler un outil qui n'est pas déclaré en lecture seule, le chat attend votre accord : la fenêtre ouvre une demande avec le nom de l'outil, son serveur, sa description, les arguments de l'appel, et un avertissement s'il peut supprimer ou écraser des données.
+
+- **Autoriser** : cet appel seulement ;
+- **Toujours autoriser** : cet outil ne demande plus rien (champ `allowed_tools` ; « retirer », dans le menu MCP, annule) ;
+- **Refuser**, Échap ou la fermeture de la demande : le modèle reçoit « [Appel refusé par l'utilisateur] … », ne rappelle pas l'outil et dit que l'action n'a pas été faite.
+
+Pour un message envoyé du téléphone, la même demande s'affiche sur le téléphone, en carte dans la conversation, et dans la fenêtre : la première réponse l'emporte. Sans réponse au bout de 5 minutes, sans fenêtre ni téléphone pour répondre, ou après Stop, c'est un refus.
+
+Le champ `confirm` de chaque serveur règle ce comportement (menu MCP, Modifier, « Demander avant d'utiliser un outil ») :
+
+| `confirm` | Accord demandé |
+|---|---|
+| `auto` (par défaut) | avant un outil qui n'est pas déclaré en lecture seule |
+| `always` | avant chaque outil du serveur |
+| `never` | jamais : à réserver aux serveurs de confiance, d'autant que le téléphone, par le Relay, a accès aux mêmes outils |
+
+Les outils intégrés de My_AI ne passent pas par là ; `delete_local_file` a sa propre confirmation.
 
 ## ⚠️ Confirmation de Suppression
 
@@ -119,16 +230,11 @@ Quand l'IA décide d'utiliser l'outil `delete_local_file` pour supprimer un fich
 - La suppression est **bloquée** tant que l'utilisateur n'a pas cliqué sur un bouton
 - Si l'utilisateur refuse, l'IA reçoit un message indiquant que la suppression a été annulée
 
-**Mécanisme technique :**
-- Le thread IA attend via un `threading.Event`
-- Le dialogue est créé dans le thread GUI principal via `root.after(0, ...)`
-- La synchronisation est thread-safe
-
 ## 🌟 Avantages
 
 - **Autonomie** : L'IA décide elle-même quand et comment utiliser les outils.
-- **Sécurité** : Confirmation utilisateur obligatoire avant toute suppression de fichier.
-- **Extensibilité** : Ajout facile de nouvelles capacités via des serveurs MCP standards.
+- **Sécurité** : Confirmation utilisateur avant toute suppression de fichier et avant un outil MCP qui peut modifier quelque chose ; clés API et jetons hors de git.
+- **Extensibilité** : un serveur MCP de plus se branche depuis le menu, sans code ni redémarrage.
 - **Standardisation** : Utilisation d'un protocole ouvert adopté par l'industrie (Anthropic, etc.).
 
 ## 🧩 Note sur l'extension VS Code

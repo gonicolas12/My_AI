@@ -163,7 +163,7 @@ Si vous observez des comportements inattendus ou des erreurs après plusieurs la
 | 🎨 **Aperçu Artifacts** | Volet de rendu live HTML/CSS/SVG et des documents générés |
 | ⚡ **Slash commands** | Tapez `/` en début de saisie : autocomplétion de prompts réutilisables (`/code`, `/résume`, `/traduis`…), expansés à l'envoi en un prompt détaillé, la bulle gardant la commande courte |
 | 🎹 **Palette de commandes** | Ctrl+K : toutes les actions de l'appli au clavier |
-| 🧭 **Barre latérale** | Conversations, recherche sémantique globale sur toutes les conversations, dossiers du projet, historique |
+| 🧭 **Barre latérale** | Conversations, recherche sémantique globale sur toutes les conversations, dossiers du projet, « Mes requêtes » (celles déjà tapées, à renvoyer) |
 | 💼 **Multi-workspaces** | Sessions isolées avec sauvegarde automatique, export Markdown, HTML et PDF dans toutes les langues |
 | 🎓 **Feedback RLHF** | Notation 1-5 étoiles sous chaque réponse, apprentissage automatique depuis vos retours |
 
@@ -225,7 +225,7 @@ Si vous observez des comportements inattendus ou des erreurs après plusieurs la
 
 ### 🔌 MCP et accès à tout le PC
 
-- **Intégration MCP (Model Context Protocol)** : connexion standardisée à des outils locaux et serveurs externes (fichiers, git, bases de données).
+- **Connecteurs MCP (Model Context Protocol)** : des serveurs MCP externes (fichiers, git, pages web, recherche…) ajoutent leurs outils au chat, sur le PC et depuis le téléphone. Le menu **Connecteurs MCP** (icône de prise en bas de la barre latérale) les active ou les coupe sans relancer l'appli, montre l'état et les outils de chacun, et ajoute un serveur à partir de la configuration JSON donnée par sa documentation : local, ou distant (HTTP, SSE) avec un jeton ou une connexion à votre compte (OAuth). Avant un outil qui peut modifier quelque chose, le chat demande votre accord, dans la fenêtre ou sur le téléphone. Les prompts des serveurs deviennent des commandes `/serveur:prompt`, et leurs ressources se joignent à un message.
 - Outils locaux pour **lire, écrire, déplacer des fichiers** et **créer des dossiers**, avec vérification des **chemins complets** retournés par les outils : l'IA peut **organiser les espaces de travail** de manière autonome.
 - Dialogue de **confirmation** avant toute **suppression de fichier**.
 
@@ -249,7 +249,7 @@ Parlez à votre IA depuis votre téléphone (iOS/Android), où que vous soyez, t
 
 ### Fonctionnement
 
-1. Cliquez sur **Relay** en bas de la barre latérale (ou Ctrl+R)
+1. Cliquez sur **Relay** en haut de la barre latérale, sous **Code** (ou Ctrl+R) : sa pastille dit s'il est arrêté, en démarrage, actif ou en erreur
 2. My_AI Relay démarre un serveur WebSocket et ouvre des tunnels sécurisés en parallèle (cloudflared et localhost.run)
 3. Scannez le QR code ou copiez l'URL sur votre téléphone, puis saisissez le **code d'accès** affiché sous le QR code
 4. L'interface mobile propose deux onglets en haut, **💬 Chat** et **🤖 Agents** (comme le GUI PC) :
@@ -292,7 +292,7 @@ relay:
 
 ### Fonctionnement
 
-1. Sur le PC hôte : démarrez le Relay (**Relay** en bas de la barre latérale, ou Ctrl+R) → dès qu'un tunnel répond, cliquez sur **Copier** dans le panneau : la chaîne de connexion est le lien du QR code
+1. Sur le PC hôte : démarrez le Relay (**Relay** en haut de la barre latérale, ou Ctrl+R) → dès qu'un tunnel répond, cliquez sur **Copier** dans le panneau : la chaîne de connexion est le lien du QR code
 2. Dans VS Code : installez l'extension **My_AI Relay** depuis le Marketplace → ouvrez la vue dans la sidebar → **Coller la chaîne de connexion** → saisissez le **code d'accès** affiché sous le QR code
 3. À la connexion, l'extension s'identifie comme client `vscode` auprès du Relay et active le mode agentique. Demandez par exemple *« scaffold un projet Vite + React avec un router et un composant Header »* : vous verrez chaque `write_file` / `run_command` apparaître comme une carte dépliable dans le chat, avec demande d'approbation pour les opérations destructives.
 

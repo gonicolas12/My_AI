@@ -48,8 +48,10 @@ pendant que le moteur calcule.
 
 **Éléments Interface:**
 - **Onglets Chat et Agents** en haut de la fenêtre
-- **Barre latérale** (Ctrl+B) : nouvelle conversation, recherche globale, conversations, dossiers
-  du projet, historique ; en bas, Relay, lecture automatique, Réglages, Mémoire, Prompts et export
+- **Barre latérale** (Ctrl+B) : nouvelle conversation, page Code et Relay (chacun avec sa pastille
+  d'état), recherche globale dans les conversations, conversations, dossiers du projet, « Mes
+  requêtes » (celles déjà tapées, à renvoyer d'un clic, favoris compris) ; en bas, connecteurs
+  MCP, lecture automatique, Réglages, Mémoire, Prompts et export
 - **Fil de messages** : colonne de lecture centrée ; vos messages en bulle, les réponses de l'IA
   directement sur le fond
 - **Zone de saisie** en forme de carte : pièces jointes en puces au-dessus du texte, menu
@@ -1389,7 +1391,7 @@ My_AI Relay vous permet de discuter avec votre IA depuis votre smartphone (iOS o
 
 #### Démarrage
 
-1. Cliquez sur **Relay** en bas de la **barre latérale** (ou **Ctrl+R**, ou la palette Ctrl+K) : le panneau Relay s'ouvre et démarre le Relay s'il ne tourne pas
+1. Cliquez sur **Relay** en haut de la **barre latérale**, sous **Code** (ou **Ctrl+R**, ou la palette Ctrl+K) : le panneau Relay s'ouvre et démarre le Relay s'il ne tourne pas
 2. My_AI Relay démarre un serveur WebSocket local et ouvre **plusieurs tunnels en parallèle** (cloudflared et localhost.run ; serveo en option) pour garantir que le téléphone puisse en atteindre au moins un — utile quand un opérateur mobile filtre certains domaines de tunnels publics. Le PC vérifie chaque tunnel annoncé : le panneau montre l'état de chacun (« Vérification des tunnels… », « ne répond pas »). Si aucun ne répond au PC dans les 30 s, le panneau affiche « Aucun tunnel ne répond depuis ce PC » et le QR code les reprend tous, sans garantie : le PC peut être sur un réseau qui filtre ces domaines, pas le téléphone
 3. Un **QR code** s'affiche dans le panneau Relay dès qu'un tunnel répond (en quelques secondes avec localhost.run ; cloudflared le rejoint 15 à 20 s après le démarrage, et le QR code se met alors à jour) — scannez-le avec votre téléphone. Le QR ne contient que les tunnels joignables et pointe vers une **page de routage statique** (hébergée sur GitHub Pages) qui les ping et redirige automatiquement vers le premier qui répond, en général le plus rapide. Elle parle la langue de My_AI, que le lien lui transmet, comme la page mobile qui suit
 4. Le téléphone demande le **code d'accès** affiché sous le QR code dans le panneau Relay (6 chiffres, nouveau à chaque démarrage du Relay). Le navigateur du téléphone retient la session qu'il ouvre tant que le Relay tourne : ni un rechargement de la page, ni le navigateur fermé puis rouvert ne le redemandent. Un autre navigateur ou un autre appareil le demande, et le redémarrage du Relay aussi (nouveau lien, nouveau code). Après 5 codes erronés, le Relay n'en accepte plus aucun jusqu'à son redémarrage (nouveau QR code, nouveau code), et la fenêtre du PC signale chaque code erroné
@@ -1512,7 +1514,7 @@ L'extension officielle **My_AI Relay** est publiée sur le **Marketplace VS Code
 
 #### Démarrage en 3 étapes
 
-1. **Sur le PC hôte** : démarrez le Relay (**Relay** en bas de la barre latérale, ou Ctrl+R) → attendez qu'au moins un tunnel réponde → cliquez sur **Copier** dans le panneau : la chaîne de connexion est le lien du QR code (avant le tunnel, le champ montre l'adresse locale du PC, que l'extension ne sait pas lire).
+1. **Sur le PC hôte** : démarrez le Relay (**Relay** en haut de la barre latérale, ou Ctrl+R) → attendez qu'au moins un tunnel réponde → cliquez sur **Copier** dans le panneau : la chaîne de connexion est le lien du QR code (avant le tunnel, le champ montre l'adresse locale du PC, que l'extension ne sait pas lire).
 2. **Dans VS Code** : installez l'extension `gonicolas12.my-ai` depuis le Marketplace (Extensions → recherche "My_AI Relay" → Install).
 3. **Connexion** : ouvrez la vue *My_AI Relay* dans la sidebar → cliquez sur **Coller la chaîne de connexion…** → collez la chaîne de l'étape 1 → saisissez le **code d'accès** affiché sous le QR code (extension 1.5.0 ou plus récente).
 
@@ -1593,6 +1595,8 @@ Quand l'IA utilise l'outil MCP `delete_local_file` pour supprimer un fichier :
 - Un **dialogue de confirmation** s'affiche dans la fenêtre avec le chemin complet du fichier
 - Boutons **"Oui, supprimer"** et **"Non, annuler"** ; Échap ou fermer le dialogue vaut refus
 - La suppression est **bloquée** tant que l'utilisateur n'a pas confirmé ; sans fenêtre ouverte (message du téléphone), elle est refusée
+
+Un outil d'un **serveur MCP externe** qui peut modifier quelque chose (il n'est pas déclaré en lecture seule par son serveur) demande lui aussi votre accord : **Refuser**, **Toujours autoriser** ou **Autoriser**, dans la fenêtre et, pour un message du téléphone, sur le téléphone. Voir [MCP_INTEGRATION.md](MCP_INTEGRATION.md#-accord-avant-un-outil).
 
 ### ⭐ Feedback RLHF — Notation 1-5 Étoiles
 
