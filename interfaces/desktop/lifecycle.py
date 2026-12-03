@@ -383,6 +383,27 @@ class DesktopApp:
         self.chat.start()
         # Chat mobile : traité ici, fenêtre ouverte ou non
         self.chat.attach_bridge(RelayBridge())
+        self._watch_mcp()
+
+    def _watch_mcp(self) -> None:
+        """État des serveurs MCP publié à chaque changement (événement mcp.status,
+        menu MCP), et prompt du chat relu d'avance quand les outils proposés au
+        modèle changent : un serveur qui se connecte après le lancement ajoute ses
+        outils au début du prompt, que le premier message relirait sinon en entier."""
+        manager = getattr(self.engine, "mcp_manager", None)
+        if manager is None or not hasattr(manager, "servers_status"):
+            return
+        offered: Dict[str, Any] = {"names": None}
+
+        def changed() -> None:
+            self.bus.publish("mcp.status", {"servers": manager.servers_status()})
+            names = [tool["function"]["name"] for tool in manager.get_ollama_tools()]
+            previous, offered["names"] = offered["names"], names
+            if previous is not None and names != previous and self.chat is not None:
+                self.chat.prime_prompt()
+
+        manager.on_change = changed
+        changed()
 
     def _start_services(self) -> None:
         """Relay (relay.auto_start) puis scheduler, comme _init_relay et _init_scheduler."""

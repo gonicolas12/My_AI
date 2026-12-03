@@ -138,6 +138,7 @@ class FakeEngine:
         self.script = None  # None : une réponse qui cite la question
         self.stream_kwargs = None
         self.delete_answers = []
+        self.mcp_answers = []
         self.file_result = {}
         self.generator = None
         # Relevé de fin de flux de l'orchestrateur (D15), écrit par l'étape « stats »
@@ -205,6 +206,9 @@ class FakeEngine:
                 kwargs["on_document"](step[1])
             elif kind == "delete":
                 self.delete_answers.append(kwargs["on_delete_confirm"](step[1]))
+            elif kind == "mcp_confirm":
+                # Outil MCP qui attend l'accord : (info de confirmation_for, arguments)
+                self.mcp_answers.append(kwargs["on_tool_confirm"](step[1], step[2]))
             elif kind == "wait":
                 while not step[1].wait(0.01):
                     if kwargs["is_interrupted_callback"]():
@@ -359,7 +363,7 @@ def test_message_makes_the_tk_engine_calls_in_the_same_order(chat):
     assert set(kwargs) == {
         "on_token", "on_tool_call", "on_thinking_token", "on_thinking_complete",
         "image_base64", "is_interrupted_callback", "on_delete_confirm", "on_document",
-        "on_tool_result", "memory_text",
+        "on_tool_result", "memory_text", "on_tool_confirm",
     }
     # Pas de réflexion pour une requête simple, comme dans Tk
     assert kwargs["on_thinking_token"] is None and kwargs["on_thinking_complete"] is None

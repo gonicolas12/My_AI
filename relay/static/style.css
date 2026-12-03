@@ -637,3 +637,25 @@ select.modal-input { appearance: none; -webkit-appearance: none; }
 }
 .ag-toast.visible { opacity: 1; }
 .ag-toast.err { background: #ef4444; }
+
+/* ── ACCORD AVANT UN OUTIL MCP (carte du chat) ─────── */
+.confirm-card .bubble { border: 1px solid var(--accent); }
+.confirm-title { font-weight: 700; font-size: 14px; margin-bottom: 6px; }
+.confirm-desc { color: var(--text-secondary); font-size: 13px; margin-bottom: 6px; }
+.confirm-warning { color: #f59e0b; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.confirm-args {
+  font-family: var(--md-mono); font-size: 12px; background: var(--bg-primary);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 0 0 8px;
+  max-height: 160px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+}
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.confirm-btn {
+  flex: 1 1 auto; border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px;
+  font-size: 13px; font-weight: 600; cursor: pointer; background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+.confirm-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.confirm-btn:disabled { opacity: 0.55; }
+.confirm-note { font-size: 13px; font-weight: 600; }
+.confirm-note.ok { color: var(--success); }
+.confirm-note.no { color: var(--text-muted); }

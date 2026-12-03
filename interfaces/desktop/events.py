@@ -71,6 +71,12 @@ class RelayStatus(_Payload):
     access_locked: bool = False  # trop de codes erronés : plus aucun n'est accepté
 
 
+class McpStatus(_Payload):
+    """État des serveurs MCP (menu MCP) : MCPManager.servers_status()."""
+
+    servers: List[Dict[str, Any]] = Field(default_factory=list)
+
+
 class SchedulerResult(_Payload):
     """Fin d'une tâche planifiée."""
 
@@ -382,12 +388,22 @@ class ToolResult(_Payload):
 
 
 class ConfirmRequest(_Payload):
-    """Confirmation demandée à l'utilisateur (suppression d'un fichier)."""
+    """Confirmation demandée à l'utilisateur : suppression d'un fichier (delete_file),
+    ou appel d'un outil de serveur MCP qui peut modifier quelque chose (mcp_tool)."""
 
     confirm_id: str
-    kind: Literal["delete_file"]
-    path: str
-    name: str
+    kind: Literal["delete_file", "mcp_tool"]
+    path: Optional[str] = None
+    name: Optional[str] = None
+    # mcp_tool : serveur, outil (son titre, sa description), arguments de l'appel
+    server: Optional[str] = None
+    tool: Optional[str] = None
+    title: Optional[str] = None
+    description: Optional[str] = None
+    destructive: bool = False
+    arguments: Dict[str, Any] = Field(default_factory=dict)
+    # « mobile » : la demande vient du téléphone, qui peut aussi répondre
+    source: Optional[str] = None
 
 
 class ConfirmClosed(_Payload):
@@ -654,6 +670,7 @@ EVENT_PAYLOADS: Dict[str, Type[BaseModel]] = {
     "engine.status": EngineStatus,
     "notification": Notification,
     "relay.status": RelayStatus,
+    "mcp.status": McpStatus,
     "scheduler.result": SchedulerResult,
     "scheduler.changed": SchedulerChanged,
     "resources.sample": ResourcesSample,
@@ -768,11 +785,12 @@ class ChatCancel(_ClientMessage):
 
 
 class ConfirmResponse(_ClientMessage):
-    """Réponse à une demande de confirmation."""
+    """Réponse à une demande de confirmation ; remember : outil MCP « toujours autorisé »."""
 
     type: Literal["confirm.response"]
     confirm_id: str
     accepted: bool
+    remember: bool = False
 
 
 class Ping(_ClientMessage):
