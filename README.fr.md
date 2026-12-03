@@ -227,6 +227,7 @@ Si vous observez des comportements inattendus ou des erreurs après plusieurs la
 
 - **Connecteurs MCP (Model Context Protocol)** : des serveurs MCP externes (fichiers, git, pages web, recherche…) ajoutent leurs outils au chat, sur le PC et depuis le téléphone. Le menu **Connecteurs MCP** (icône de prise en bas de la barre latérale) les active ou les coupe sans relancer l'appli, montre l'état et les outils de chacun, et ajoute un serveur à partir de la configuration JSON donnée par sa documentation : local, ou distant (HTTP, SSE) avec un jeton ou une connexion à votre compte (OAuth). Avant un outil qui peut modifier quelque chose, le chat demande votre accord, dans la fenêtre ou sur le téléphone. Les prompts des serveurs deviennent des commandes `/serveur:prompt`, et leurs ressources se joignent à un message.
 - Outils locaux pour **lire, écrire, déplacer des fichiers** et **créer des dossiers**, avec vérification des **chemins complets** retournés par les outils : l'IA peut **organiser les espaces de travail** de manière autonome.
+- **Fichiers par date** : l'IA liste un dossier avec la taille et les dates de création et de modification de chaque élément, du plus récent au plus ancien, et ne garde qu'une période quand on la demande (« qu'est-ce que j'ai téléchargé aujourd'hui ? »).
 - Dialogue de **confirmation** avant toute **suppression de fichier**.
 
 ### 🦙 Intégration Ollama — LLM 100% local
