@@ -41,6 +41,7 @@ from uuid import uuid4
 
 from core.file_intent import is_code_file_request
 from core.i18n import tr
+from core.mcp_client import MCPPromptError
 from core.memory_documents import memory_links, unmentioned_near_folders
 from utils.logger import setup_logger
 from utils.path_links import IS_WINDOWS, find_existing_paths
@@ -96,7 +97,10 @@ SESSION_RENAME_MAX = 120
 MESSAGE_GONE = "chat.messageGone"
 
 # Résultat d'outil en échec (début du texte renvoyé par l'outil)
-_FAILED_TOOL_STARTS = ("❌", "⚠️", "Erreur", "[Erreur", "[Suppression annulée", "[Interrompu")
+_FAILED_TOOL_STARTS = ("❌", "⚠️", "Erreur", "[Erreur", "[Suppression annulée", "[Interrompu",
+                       "[Appel refusé")
+# Demande d'accord sans réponse : refusée au bout de ce délai (s)
+_CONFIRM_TIMEOUT = 300.0
 _URL_RE = re.compile(r"https?://[^\s)\]]+")
 
 # Un texte sans aucune de ces marques ne cite aucun chemin (cf. utils/path_links)
@@ -232,8 +236,20 @@ def session_name_for(text: str) -> str:
     return body or tr("chat.defaultSessionName")
 
 
-def tool_label(tool_name: str, args: Dict[str, Any]) -> str:
-    """Libellé d'un appel d'outil, repris de l'interface Tk (on_tool_call)."""
+def tool_label(tool_name: str, args: Dict[str, Any], mcp_manager: Any = None) -> str:
+    """Libellé d'un appel d'outil, repris de l'interface Tk (on_tool_call).
+
+    Un outil de serveur MCP externe (« serveur__outil ») est montré par son
+    serveur et son nom lisible (titre donné par le serveur, sinon son nom).
+    """
+    display = getattr(mcp_manager, "tool_display", None)
+    shown = display(tool_name) if callable(display) else None
+    if shown is None and "__" in tool_name:
+        server, _, tool = tool_name.partition("__")
+        shown = (server, tool) if server and tool else None
+    if shown is not None:
+        return tr("tool.mcp", server=shown[0], tool=shown[1])
+
     def base(key):
         return os.path.basename(args.get(key, "")) if key in args else ""
 
@@ -571,6 +587,12 @@ class ChatService:
         self._worker.start()
         self._prime_prompt()
 
+    def prime_prompt(self) -> None:
+        """Relit d'avance le prompt système du chat, ses outils ayant changé
+        (serveur MCP connecté ou arrêté depuis le menu MCP)."""
+        if not self._closed:
+            self._prime_prompt()
+
     def _prime_prompt(self) -> None:
         """Fait lire d'avance au modèle le prompt système du chat, en arrière-plan
         (AIEngine.prime_chat_prompt) : au démarrage et à chaque nouvelle conversation,
@@ -796,6 +818,8 @@ class ChatService:
     def _confirm_view(self) -> Optional[Dict[str, Any]]:
         if not self._confirm:
             return None
+        if self._confirm.get("view"):
+            return dict(self._confirm["view"])  # outil MCP (_confirm_tool)
         path = self._confirm["path"]
         return {"confirm_id": self._confirm["id"], "kind": "delete_file", "path": path,
                 "name": os.path.basename(path)}
@@ -981,7 +1005,14 @@ class ChatService:
         """Pipeline de quel_handle_message_with_id : mêmes appels, même ordre."""
         # Slash commands : « /commande arguments » → prompt détaillé ; le
         # message affiché garde la commande courte
-        user_text = self._expand_slash_command(request.text)
+        try:
+            user_text = self._expand_slash_command(request.text)
+        except MCPPromptError as exc:
+            command = (request.text or "").split()[0]
+            error = (tr("mcp.promptMissing", command=command, names=", ".join(exc.missing))
+                     if exc.missing else tr("mcp.promptFailed", command=command, error=str(exc)))
+            self._finish_turn(self._begin_turn(request, "chat"), error=error)
+            return
 
         # Documents injectés : ceux joints à la conversation affichée
         self._sync_visible_documents()
@@ -1005,17 +1036,29 @@ class ChatService:
         self._stream_answer(request, user_text)
 
     def _expand_slash_command(self, text: str) -> str:
-        """Étend « /commande arguments » via la bibliothèque de prompts."""
+        """Étend « /commande arguments » via la bibliothèque de prompts, puis les
+        prompts des serveurs MCP (« /serveur:prompt arguments »).
+
+        Raises:
+            MCPPromptError: prompt MCP impossible à dérouler (argument requis absent,
+                erreur du serveur).
+        """
         if not text or not text.lstrip().startswith("/"):
             return text
         lib = self._prompt_library()
-        if lib is None:
-            return text
-        try:
-            expanded = lib.expand(text)
-        except Exception:  # pylint: disable=broad-except
-            return text
-        return expanded if expanded else text
+        if lib is not None:
+            try:
+                expanded = lib.expand(text)
+            except Exception:  # pylint: disable=broad-except
+                expanded = None
+            if expanded:
+                return expanded
+        expand_prompt = getattr(getattr(self._engine, "mcp_manager", None), "expand_prompt", None)
+        if callable(expand_prompt):
+            expanded = expand_prompt(text)
+            if expanded:
+                return expanded
+        return text
 
     def _sync_visible_documents(self) -> None:
         """Déclare au moteur les pièces jointes de la conversation affichée.
@@ -1092,6 +1135,7 @@ class ChatService:
                 image_base64=image_b64,
                 is_interrupted_callback=lambda: self._is_stale(request),
                 on_delete_confirm=lambda path: self._confirm_delete(request, path),
+                on_tool_confirm=lambda info, args: self._confirm_tool(request, info, args),
                 on_document=lambda path: self._on_document(turn, path),
                 on_tool_result=lambda name, args, result: self._on_tool_result(
                     turn, name, args, result),
@@ -1129,7 +1173,7 @@ class ChatService:
         return True
 
     def _on_tool_call(self, turn: _Turn, tool_name: str, args: Dict[str, Any]) -> None:
-        label = tool_label(tool_name, args or {})
+        label = tool_label(tool_name, args or {}, getattr(self._engine, "mcp_manager", None))
         logger.info("[MCP] %s", label)
         with self._lock:
             if self._is_stale(turn.request):
@@ -1223,12 +1267,77 @@ class ChatService:
             self._emit("confirm.closed", {"confirm_id": confirm_id, "accepted": accepted})
         return accepted
 
-    def confirm(self, confirm_id: str, accepted: bool) -> bool:
-        """Réponse de la fenêtre à une demande de confirmation."""
+    def _confirm_tool(self, request: _Request, info: Dict[str, Any],
+                      arguments: Dict[str, Any]) -> str:
+        """Accord avant un outil de serveur MCP qui peut modifier quelque chose.
+
+        Demandé à la fenêtre et, pour un message du téléphone, au téléphone : la
+        première réponse l'emporte. Renvoie « once », « always » (outil toujours
+        autorisé) ou « deny » ; sans personne pour répondre, ou après
+        _CONFIRM_TIMEOUT s, c'est un refus.
+        """
+        confirm_id = uuid4().hex
+        done = threading.Event()
+        mobile = request.source == "mobile" and self._bridge_active()
+        view = {
+            "confirm_id": confirm_id,
+            "kind": "mcp_tool",
+            "server": str(info.get("server") or ""),
+            "tool": str(info.get("tool") or ""),
+            "title": info.get("title") or None,
+            "description": (info.get("description") or "")[:600] or None,
+            "destructive": bool(info.get("destructive")),
+            "arguments": _short_args(arguments),
+            "source": "mobile" if mobile else None,
+        }
+        with self._lock:
+            self._confirm = {"id": confirm_id, "event": done, "accepted": False,
+                             "remember": False, "view": view}
+            self._emit("confirm.request", view)
+        bridge = self._bridge
+        if mobile:
+            self._bridge_call(bridge, "submit_confirm", view, request.relay_message_id)
+        deadline = time.monotonic() + _CONFIRM_TIMEOUT
+        while not done.wait(0.2):
+            phone = mobile and self._bridge_active()
+            if (self._is_stale(request) or time.monotonic() > deadline
+                    or not (self._ui_connected() or phone)):
+                with self._lock:
+                    self._resolve_confirm(False)
+                break
+        with self._lock:
+            entry = self._confirm if self._confirm and self._confirm["id"] == confirm_id else None
+            accepted = bool(entry and entry["accepted"])
+            remember = bool(entry and entry.get("remember"))
+            if entry is not None:
+                self._confirm = None
+            self._emit("confirm.closed", {"confirm_id": confirm_id, "accepted": accepted})
+        if mobile:
+            self._bridge_call(bridge, "submit_confirm_closed", confirm_id, accepted)
+        if not accepted:
+            return "deny"
+        return "always" if remember else "once"
+
+    @staticmethod
+    def _bridge_call(bridge: Any, method: str, *args: Any) -> None:
+        """Appel au bridge du Relay, s'il connaît cette méthode (sans jamais lever)."""
+        call = getattr(bridge, method, None)
+        if callable(call):
+            try:
+                call(*args)
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning("Bridge du Relay (%s) : %s", method, exc)
+
+    def confirm(self, confirm_id: str, accepted: bool, remember: bool = False) -> bool:
+        """Réponse de la fenêtre (ou du téléphone) à une demande de confirmation.
+
+        remember : outil MCP « toujours autorisé » (avec accepted).
+        """
         with self._lock:
             if not self._confirm or self._confirm["id"] != confirm_id:
                 return False
             self._confirm["accepted"] = bool(accepted)
+            self._confirm["remember"] = bool(accepted and remember)
             self._confirm["event"].set()
             return True
 
@@ -2416,6 +2525,10 @@ class ChatService:
         self.detach_bridge()
         self._bridge = bridge
         bridge.on_gui_message(self._on_relay_message)
+        # Accord donné depuis le téléphone (outil MCP, _confirm_tool)
+        on_answer = getattr(bridge, "on_confirm_answer", None)
+        if callable(on_answer):
+            on_answer(self.confirm)
         self._bridge_watch = threading.Thread(
             target=self._watch_relay_interrupts, name="relay-interrupts", daemon=True
         )
@@ -2429,6 +2542,7 @@ class ChatService:
                 bridge.remove_gui_callback(self._on_relay_message)
             except Exception:  # pylint: disable=broad-except
                 pass
+            self._bridge_call(bridge, "remove_confirm_answer_callback", self.confirm)
 
     def _bridge_active(self) -> bool:
         bridge = self._bridge

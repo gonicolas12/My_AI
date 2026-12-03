@@ -122,6 +122,7 @@ def _document_tools(tools: List[Dict]) -> List[Dict]:
 # fichier introuvable (cf. AIEngine._setup_local_tools, models/internet_search.py)
 _FAILED_RESULT_STARTS = (
     "[Erreur", "Erreur", "❌", "Aucun ", "Recherche impossible", "Page illisible",
+    "[Appel refusé",
     "Fichier introuvable", "Impossible d'identifier",
 )
 # read_local_file rend le contenu du fichier, qui peut commencer par
@@ -715,6 +716,11 @@ class ChatOrchestrator:
     # Windows, time.time n'avance que toutes les 15,6 ms). Lecture seule pour
     # le service de chat (tokens/s) : les requêtes à Ollama n'en dépendent pas.
     last_stream_stats: Optional[Dict[str, Any]] = None
+    # Cause du dernier appel à Ollama refusé pendant run() : « context » pour un
+    # prompt plus long que le contexte du modèle (HTTP 400 « the prompt is longer
+    # than the context length »), « HTTP 500 »…, None sinon. AIEngine refait alors
+    # le tour sans les outils des gros serveurs MCP plutôt que de répondre sans outils
+    last_error: Optional[str] = None
 
     def _record_stream_stats(self, chunk: Dict[str, Any]) -> None:
         """Garde les statistiques du dernier fragment (done) d'un flux."""
@@ -779,6 +785,7 @@ class ChatOrchestrator:
         Returns:
             Réponse finale (str) ou None si interruption / aucun résultat
         """
+        self.last_error = None
         if not getattr(llm, "is_ollama_available", False):
             return None
 
@@ -2156,6 +2163,8 @@ class ChatOrchestrator:
                         f"⚠️  [ChatOrchestrator] smart_stream HTTP {resp.status_code} : "
                         f"{resp.text[:300]}"
                     )
+                    self.last_error = ("context" if "context length" in resp.text
+                                       else f"HTTP {resp.status_code}")
                     return None
 
                 for raw_line in resp.iter_lines():

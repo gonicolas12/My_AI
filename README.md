@@ -163,7 +163,7 @@ If you notice unexpected behavior or errors after several launches, this script 
 | 🎨 **Artifacts preview** | Side panel with a live rendering of HTML/CSS/SVG and of generated documents |
 | ⚡ **Slash commands** | Type `/` at the start of a message to autocomplete reusable prompts; a short command is expanded into a detailed prompt when sent, while the chat bubble keeps the short command |
 | 🎹 **Command palette** | Ctrl+K: every action of the app from the keyboard |
-| 🧭 **Sidebar** | Conversations, global semantic search across all conversations, project folders, history |
+| 🧭 **Sidebar** | Conversations, global semantic search across all conversations, project folders, "My requests" (past requests to send again) |
 | 💼 **Workspaces** | Isolated sessions saved automatically, export to Markdown, HTML and PDF in every language |
 | 🎓 **RLHF feedback** | 1-5 star rating under each answer, automatic learning from your feedback |
 
@@ -225,7 +225,7 @@ If you notice unexpected behavior or errors after several launches, this script 
 
 ### 🔌 MCP and full PC access
 
-- **MCP (Model Context Protocol) integration**: standardized connection to local tools and external servers (files, git, databases).
+- **MCP (Model Context Protocol) connectors**: external MCP servers (files, git, web pages, search…) add their tools to the chat, on the PC and from the phone. The **MCP connectors** menu (plug icon at the bottom of the sidebar) turns them on and off without restarting, shows each one's state and tools, and adds a server from the JSON configuration given in its documentation: local, or remote (HTTP, SSE) with a token or a sign-in to your account (OAuth). Before a tool that can change something, the chat asks for your approval, in the window or on the phone. The servers' prompts become `/server:prompt` commands, and their resources can be attached to a message.
 - Local tools to **read, write and move files** and **create folders**, with the **full paths** returned by the tools checked carefully, so the AI can **organize workspaces** on its own.
 - A **confirmation** dialog before any **file deletion**.
 
@@ -249,7 +249,7 @@ Talk to your AI from your phone (iOS/Android), wherever you are, as long as the 
 
 ### How it works
 
-1. Click **Relay** at the bottom of the sidebar (or Ctrl+R)
+1. Click **Relay** at the top of the sidebar, under **Code** (or Ctrl+R): its dot shows whether it is stopped, starting, active or in error
 2. My_AI Relay starts a WebSocket server and opens secure tunnels in parallel (cloudflared and localhost.run)
 3. Scan the QR code or copy the URL to your phone, then enter the **access code** shown under the QR code
 4. The mobile interface has two tabs at the top, **💬 Chat** and **🤖 Agents** (like the desktop app):
@@ -292,7 +292,7 @@ relay:
 
 ### How it works
 
-1. On the host PC: start the Relay (**Relay** at the bottom of the sidebar, or Ctrl+R) → as soon as a tunnel answers, click **Copy** in the panel: the connection string is the QR code link
+1. On the host PC: start the Relay (**Relay** at the top of the sidebar, or Ctrl+R) → as soon as a tunnel answers, click **Copy** in the panel: the connection string is the QR code link
 2. In VS Code: install the **My_AI Relay** extension from the Marketplace → open its view in the sidebar → **Paste the connection string** → enter the **access code** shown under the QR code
 3. Once connected, the extension identifies itself as a `vscode` client to the Relay and turns on the agentic mode. Ask for example *"scaffold a Vite + React project with a router and a Header component"*: you will see each `write_file` / `run_command` appear as an expandable card in the chat, with an approval request for destructive operations.
 

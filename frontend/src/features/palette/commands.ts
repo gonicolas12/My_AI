@@ -69,6 +69,12 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   },
   { label: 'palette.memory', hint: '', run: () => openPanel('memory') },
   { label: 'palette.prompts', hint: '', run: () => openPanel('prompts') },
+  {
+    label: 'palette.mcp',
+    hint: '',
+    keywords: 'mcp connecteurs connectors servers outils tools',
+    run: () => openPanel('mcp'),
+  },
   { label: 'palette.exportMarkdown', hint: '', run: () => void exportConversation('markdown') },
   { label: 'palette.exportHtml', hint: '', run: () => void exportConversation('html') },
   { label: 'palette.exportPdf', hint: '', run: () => void exportConversation('pdf') },

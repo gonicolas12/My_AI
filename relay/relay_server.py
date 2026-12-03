@@ -1031,6 +1031,20 @@ class RelayServer:
                     ]
                 except Exception as exc:  # pragma: no cover - dégradation gracieuse
                     logger.warning("Lecture prompts échouée: %s", exc)
+            # Prompts des serveurs MCP connectés (« /serveur:prompt ») : le PC les
+            # déroule à l'envoi, le téléphone n'en insère que la commande
+            prompt_commands = getattr(getattr(server.ai_engine, "mcp_manager", None),
+                                      "prompt_commands", None)
+            if callable(prompt_commands):
+                try:
+                    prompts += [
+                        {"id": f"mcp:{item['command']}", "command": item["command"],
+                         "title": item["title"], "description": item["description"],
+                         "content": "", "server": item["server"]}
+                        for item in prompt_commands()
+                    ]
+                except Exception as exc:  # pragma: no cover - dégradation gracieuse
+                    logger.warning("Prompts MCP non lus : %s", exc)
             # Chiffré E2EE comme l'historique (contenu utilisateur potentiel).
             return server.encrypt_json({"prompts": prompts})
 
@@ -1522,6 +1536,16 @@ class RelayServer:
                     # par le GUI desktop via le bridge ; on lui transmet la
                     # demande d'interruption, qu'il consomme dans sa boucle de
                     # polling (interrupt_ai → réponse partielle « interrompue »).
+                    # Accord du téléphone avant un outil MCP (carte du chat) :
+                    # rendu au chat du PC, qui attend la première réponse
+                    if msg_type == "confirm_response" and client_kind != "vscode":
+                        server.bridge.answer_confirm(
+                            str(msg_data.get("confirm_id") or ""),
+                            bool(msg_data.get("accepted")),
+                            bool(msg_data.get("remember")),
+                        )
+                        continue
+
                     if msg_type == "stop_generation":
                         if client_kind == "vscode":
                             # Conversation Code : la boucle agentique en cours
@@ -2019,6 +2043,31 @@ class RelayServer:
         except Exception as e:
             logger.debug("Broadcast chunk WS impossible : %s", e)
 
+    def _broadcast_confirm(self, kind: str, payload: Dict[str, Any],
+                           message_id: Optional[str]) -> None:
+        """Demande d'accord avant un outil MCP (ou sa fin) poussée aux téléphones du chat.
+
+        « request » : carte avec Autoriser, Toujours autoriser, Refuser ;
+        « closed » : répondue (ici ou dans la fenêtre), la carte se referme.
+        """
+        if not self._loop or not self._ws_clients:
+            return
+        message = {**payload, "type": "confirm_request" if kind == "request" else "confirm_closed",
+                   "message_id": message_id or "", "timestamp": datetime.now().isoformat()}
+        data = json.dumps(self.encrypt_json(message), separators=(",", ":"))
+
+        async def _push():
+            for ws in self._chat_clients():
+                try:
+                    await ws.send_text(data)
+                except Exception:  # pylint: disable=broad-except
+                    pass  # WS mort : retiré par son propre gestionnaire
+
+        try:
+            asyncio.run_coroutine_threadsafe(_push(), self._loop)
+        except Exception as e:  # pylint: disable=broad-except
+            logger.debug("Confirmation non envoyée aux WS : %s", e)
+
     def _broadcast_response(self, message_id: str, text: str) -> None:
         """Callback déclenché par le bridge à chaque réponse IA soumise.
 
@@ -2250,6 +2299,8 @@ class RelayServer:
         self._bridge.on_image(self._broadcast_image)
         self._bridge.remove_document_callback(self._broadcast_document)
         self._bridge.on_document(self._broadcast_document)
+        self._bridge.remove_confirm_callback(self._broadcast_confirm)
+        self._bridge.on_confirm(self._broadcast_confirm)
         # Conversation Code : le modèle du moteur de ce Relay
         self._code_hub.set_llm_resolver(lambda: _resolve_ollama_for_agentic(self))
 

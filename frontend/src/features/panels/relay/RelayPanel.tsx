@@ -29,6 +29,7 @@ import { api } from '../../../lib/api';
 import type { RelayStatus } from '../../../lib/events';
 import { notify, useApp } from '../../../stores/app';
 import { closePanel } from '../../../stores/panels';
+import { startRelay, stopRelay } from '../../../stores/relay';
 import { PanelDialog } from '../PanelDialog';
 import { accessNotice, formatAccessCode } from './accessCode';
 import { tunnelView } from './tunnels';
@@ -40,22 +41,6 @@ import { tunnelView } from './tunnels';
  */
 const QR_SETTLE_MS = 2000;
 const QR_SIZE = 280;
-
-/** Un seul démarrage à la fois (double effet du StrictMode, Ctrl+R répété) */
-let starting: Promise<RelayStatus> | null = null;
-
-function startRelay(): Promise<RelayStatus> {
-  starting ??= api
-    .startRelay()
-    .then((status) => {
-      useApp.setState({ relay: status });
-      return status;
-    })
-    .finally(() => {
-      starting = null;
-    });
-  return starting;
-}
 
 /** Adresse affichée : coupée comme dans Tk */
 const shortUrl = (url: string) => (url.length < 60 ? url : `${url.slice(0, 57)}...`);
@@ -277,10 +262,7 @@ export default function RelayPanel() {
   };
 
   const stop = () => {
-    api.stopRelay().then(
-      (status) => useApp.setState({ relay: status }),
-      () => undefined,
-    );
+    stopRelay().catch(() => undefined);
     closePanel();
   };
 

@@ -21,7 +21,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile, WebSocket
@@ -31,8 +31,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.websockets import WebSocketDisconnect
 
 from core.chat_service import ChatError
-from interfaces.desktop import (api_agents, api_code, api_files, api_memory, api_prompts,
-                                api_schedule, api_settings, api_sidebar, api_voice)
+from interfaces.desktop import (api_agents, api_code, api_files, api_mcp, api_memory,
+                                api_prompts, api_schedule, api_settings, api_sidebar,
+                                api_voice)
 from interfaces.desktop import files as local_files
 from interfaces.desktop.events import parse_client_message
 from interfaces.desktop.previews import PreviewStore
@@ -316,17 +317,30 @@ def create_app(app: "DesktopApp", server: DesktopServer) -> FastAPI:
     async def prompt_commands(prefix: str = ""):
         """Commandes « / » dont le nom commence par `prefix` (autocomplétion)."""
         library = getattr(app.engine, "prompt_library", None) if app.engine else None
-        if library is None or not hasattr(library, "search"):
-            return {"commands": []}
-        try:
-            matches = await run_in_threadpool(library.search, prefix)
-        except Exception:  # pylint: disable=broad-except
-            matches = []
-        return {"commands": [
+        matches: List[Dict[str, Any]] = []
+        if library is not None and hasattr(library, "search"):
+            try:
+                matches = await run_in_threadpool(library.search, prefix)
+            except Exception:  # pylint: disable=broad-except
+                matches = []
+        commands = [
             {"command": item.get("command") or "", "title": item.get("title") or "",
              "description": item.get("description") or ""}
             for item in matches if item.get("command")
-        ]}
+        ]
+        # Prompts des serveurs MCP connectés : « /serveur:prompt »
+        prompt_commands = getattr(getattr(app.engine, "mcp_manager", None), "prompt_commands",
+                                  None)
+        if callable(prompt_commands):
+            try:
+                commands += [
+                    {"command": item["command"], "title": item["title"],
+                     "description": item["description"], "server": item["server"]}
+                    for item in prompt_commands(prefix)
+                ]
+            except Exception:  # pylint: disable=broad-except
+                pass
+        return {"commands": commands}
 
     # ── Sessions ────────────────────────────────────────────────────────────
 
@@ -444,6 +458,7 @@ def create_app(app: "DesktopApp", server: DesktopServer) -> FastAPI:
     api_agents.register(api, app)
     api_schedule.register(api, app)
     api_code.register(api, app)
+    api_mcp.register(api, app)
 
     # ── Interface ───────────────────────────────────────────────────────────
 
@@ -531,7 +546,8 @@ async def _handle_client_message(app: "DesktopApp", raw: str) -> Optional[Dict[s
         elif message.type == "chat.cancel":
             data_out = {"cancelled": service.cancel(message.request_id)}
         elif message.type == "confirm.response":
-            data_out = {"done": service.confirm(message.confirm_id, message.accepted)}
+            data_out = {"done": service.confirm(message.confirm_id, message.accepted,
+                                                message.remember)}
         else:  # pragma: no cover - parse_client_message filtre les types
             data_out = {}
     except ChatError as exc:

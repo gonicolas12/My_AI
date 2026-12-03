@@ -3,6 +3,20 @@
 import pytest
 
 import core.chat_memory as chat_memory
+from core import mcp_client, mcp_oauth, mcp_servers
+
+
+@pytest.fixture(autouse=True)
+def _isolated_mcp_files(monkeypatch, tmp_path):
+    """Serveurs MCP choisis dans le menu (data/mcp_servers.json), jetons OAuth,
+    journaux des serveurs et fichiers rendus par leurs outils : dans le dossier
+    du test. Sans cela, chaque AIEngine des tests lancerait les serveurs MCP de
+    l'utilisateur ; aucun test n'ouvre de navigateur."""
+    monkeypatch.setattr(mcp_servers, "USER_FILE", tmp_path / "data" / "mcp_servers.json")
+    monkeypatch.setattr(mcp_oauth, "TOKENS_FILE", tmp_path / "data" / "mcp_oauth.json")
+    monkeypatch.setattr(mcp_oauth, "open_browser", lambda _url: None)
+    monkeypatch.setattr(mcp_client, "LOG_DIR", tmp_path / "logs" / "mcp")
+    monkeypatch.setattr(mcp_client, "OUTPUT_DIR", tmp_path / "outputs" / "mcp")
 
 
 @pytest.fixture(autouse=True)

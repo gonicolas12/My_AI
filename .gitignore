@@ -57,6 +57,13 @@ data/prompt_templates.json
 data/scheduled_tasks.json
 data/scheduler.lock
 
+# Serveurs MCP choisis dans le menu MCP (peut contenir des clés API)
+data/mcp_servers.json
+data/mcp_servers.json.tmp
+# Jetons des connexions par compte (OAuth) aux serveurs MCP distants
+data/mcp_oauth.json
+data/mcp_oauth.json.tmp
+
 # Marqueur d'onboarding (état local : empêche le wizard de se réafficher)
 data/.onboarding_done
 

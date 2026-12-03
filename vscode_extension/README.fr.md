@@ -88,8 +88,9 @@ exactement comme avant.
 
 - **VS Code** ≥ 1.85.
 - Un **PC hôte My_AI** où le Relay tourne (n'importe quelle machine
-  capable de lancer My_AI). Le bouton Relay est en bas de la barre
-  latérale du GUI.
+  capable de lancer My_AI). Le bouton Relay est en haut de la barre
+  latérale du GUI, sous Code (en bas dans les versions précédentes de
+  My_AI).
 - Une **connexion Internet** des deux côtés (le tunnel chiffré passe par
   Cloudflare ou localhost.run).
 
@@ -98,7 +99,7 @@ exactement comme avant.
 ### 1. Lancer le Relay sur le PC hôte
 
 1. Lancez My_AI sur le PC qui fait tourner le modèle.
-2. Cliquez sur **Relay** en bas de la barre latérale (ou Ctrl+R).
+2. Cliquez sur **Relay** en haut de la barre latérale, sous **Code** (ou Ctrl+R).
 3. Attendez qu'au moins un tunnel soit « actif » (statut vert).
 
 ### 2. Copier la chaîne de connexion

@@ -92,9 +92,14 @@ export async function cancelQueued(requestId: string): Promise<void> {
   );
 }
 
-export async function answerConfirm(confirmId: string, accepted: boolean): Promise<void> {
+/** Réponse à une demande de confirmation ; remember : outil MCP « toujours autorisé » */
+export async function answerConfirm(
+  confirmId: string,
+  accepted: boolean,
+  remember = false,
+): Promise<void> {
   await attempt(() =>
-    viaSocket({ type: 'confirm.response', confirm_id: confirmId, accepted }, () =>
+    viaSocket({ type: 'confirm.response', confirm_id: confirmId, accepted, remember }, () =>
       Promise.reject(new Error(t('connection.pending'))),
     ),
   );

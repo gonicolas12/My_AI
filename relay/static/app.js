@@ -441,6 +441,11 @@ function connect() {
     } else if (data.type === 'file_preview') {
       // Aperçu (ou fichier) demandé au PC : la demande en attente le reçoit
       settlePreview(data);
+    } else if (data.type === 'confirm_request') {
+      // Outil MCP qui peut modifier quelque chose : accord demandé ici aussi
+      showConfirmCard(data);
+    } else if (data.type === 'confirm_closed') {
+      closeConfirmCard(data);
     } else if (data.type === 'resume_empty') {
       // Le serveur n'a pas de réponse en attente pour notre dernier id.
       // Soit la réponse est déjà arrivée, soit elle n'a pas encore fini
@@ -997,6 +1002,87 @@ function addImageMessage(b64, mime, filename, timestamp) {
   msg.appendChild(bubble);
   messagesEl.appendChild(msg);
   scrollToBottom();
+}
+
+// ── ACCORD AVANT UN OUTIL MCP ───────────────────────
+// Un outil de serveur MCP qui peut modifier quelque chose attend l'accord de
+// l'utilisateur : la fenêtre du PC et ce téléphone le demandent, la première
+// réponse l'emporte (confirm_closed referme la carte des deux côtés).
+var confirmCards = {};
+
+function showConfirmCard(data) {
+  if (!data.confirm_id || confirmCards[data.confirm_id]) return;
+  removeTyping();
+  if (welcomeEl) welcomeEl.style.display = 'none';
+  var card = document.createElement('div');
+  card.className = 'message ai confirm-card';
+  var bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  var title = document.createElement('div');
+  title.className = 'confirm-title';
+  title.setAttribute('dir', 'auto');
+  title.textContent = T('confirm.title', { tool: data.title || data.tool || '?', server: data.server || '?' });
+  bubble.appendChild(title);
+  if (data.description) {
+    var description = document.createElement('div');
+    description.className = 'confirm-desc';
+    description.setAttribute('dir', 'auto');
+    description.textContent = data.description;
+    bubble.appendChild(description);
+  }
+  if (data.destructive) {
+    var warning = document.createElement('div');
+    warning.className = 'confirm-warning';
+    warning.textContent = T('confirm.destructive');
+    bubble.appendChild(warning);
+  }
+  var args = data.arguments || {};
+  if (Object.keys(args).length) {
+    var pre = document.createElement('pre');
+    pre.className = 'confirm-args';
+    pre.textContent = JSON.stringify(args, null, 2);
+    bubble.appendChild(pre);
+  }
+  var actions = document.createElement('div');
+  actions.className = 'confirm-actions';
+  function answer(label, kind, accepted, remember) {
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'confirm-btn ' + kind;
+    button.textContent = label;
+    button.addEventListener('click', function () {
+      var buttons = actions.querySelectorAll('button');
+      Array.prototype.forEach.call(buttons, function (b) { b.disabled = true; });
+      wsSendEncrypted({
+        type: 'confirm_response', confirm_id: data.confirm_id,
+        accepted: accepted, remember: remember
+      }).catch(function () {
+        Array.prototype.forEach.call(buttons, function (b) { b.disabled = false; });
+      });
+    });
+    actions.appendChild(button);
+  }
+  answer(T('confirm.deny'), 'secondary', false, false);
+  answer(T('confirm.always'), 'secondary', true, true);
+  answer(T('confirm.once'), 'primary', true, false);
+  bubble.appendChild(actions);
+  card.innerHTML = '<div class="ai-icon">&#x1F50C;</div>';
+  card.appendChild(bubble);
+  messagesEl.appendChild(card);
+  confirmCards[data.confirm_id] = card;
+  scrollToBottom();
+}
+
+function closeConfirmCard(data) {
+  var card = confirmCards[data.confirm_id];
+  if (!card) return;
+  delete confirmCards[data.confirm_id];
+  var actions = card.querySelector('.confirm-actions');
+  if (!actions) return;
+  var note = document.createElement('div');
+  note.className = 'confirm-note ' + (data.accepted ? 'ok' : 'no');
+  note.textContent = data.accepted ? T('confirm.accepted') : T('confirm.denied');
+  actions.replaceWith(note);
 }
 
 // ── STREAMING BUBBLE ────────────────────────────────

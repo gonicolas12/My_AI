@@ -5,7 +5,7 @@
  * qui fournit les siens (page Code).
  */
 
-import { FolderOpen, Plus } from 'lucide-react';
+import { FolderOpen, Plug, Plus } from 'lucide-react';
 import { useRef } from 'react';
 
 import { IconButton } from '../../components/ui/Button';
@@ -18,6 +18,8 @@ import { ATTACH_ENTRIES } from './attachKinds';
 interface AttachMenuProps {
   /** Entrée Dossier (codebase) ; sans elle, le menu n'en a pas */
   onAttachFolder?: (() => void) | undefined;
+  /** Entrée Ressource MCP (chat) ; sans elle, le menu n'en a pas */
+  onMcpResource?: (() => void) | undefined;
   /** Fichiers choisis dans le dialogue du système (défaut : pièces jointes du chat) */
   onPaths?: (paths: string[], kind: AttachKind) => void;
   /** Fichiers choisis dans un navigateur, sans chemin (défaut : pièces jointes du chat) */
@@ -26,6 +28,7 @@ interface AttachMenuProps {
 
 export function AttachMenu({
   onAttachFolder,
+  onMcpResource,
   onPaths = (paths, kind) => void attachPaths(paths, kind),
   onFiles = (files) => void uploadFiles(files),
 }: AttachMenuProps) {
@@ -59,13 +62,16 @@ export function AttachMenu({
               {t(label)}
             </MenuItem>
           ))}
+          {onAttachFolder || onMcpResource ? <MenuSeparator /> : null}
           {onAttachFolder ? (
-            <>
-              <MenuSeparator />
-              <MenuItem icon={<FolderOpen size={15} />} onSelect={onAttachFolder}>
-                {t('chat.attach.folder')}
-              </MenuItem>
-            </>
+            <MenuItem icon={<FolderOpen size={15} />} onSelect={onAttachFolder}>
+              {t('chat.attach.folder')}
+            </MenuItem>
+          ) : null}
+          {onMcpResource ? (
+            <MenuItem icon={<Plug size={15} />} onSelect={onMcpResource}>
+              {t('chat.attach.mcpResource')}
+            </MenuItem>
           ) : null}
         </MenuContent>
       </Menu>

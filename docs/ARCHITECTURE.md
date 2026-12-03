@@ -301,12 +301,32 @@ Responsabilités:
 ```python
 Capacités:
 ├─ Exposition outils locaux au format MCP
-├─ Connexion serveurs MCP externes (stdio), SDK mcp 1.30+ (<2) ; schéma des
-│  outils lu en 1.x (inputSchema) comme en 2.x (input_schema)
+├─ Connexion serveurs MCP externes : locaux (stdio) ou distants (Streamable HTTP,
+│  SSE) avec en-têtes ou OAuth (core/mcp_oauth.py : jetons dans
+│  data/mcp_oauth.json, retour navigateur sur 127.0.0.1:33418), SDK mcp 1.30+
+│  (<2) ; schéma des outils lu en 1.x (inputSchema) comme en 2.x (input_schema)
+├─ Accord avant un outil qui n'est pas en lecture seule (confirm auto/always/
+│  never, allowed_tools) : confirmation_for → AIEngine._mcp_tool_refused →
+│  ChatService._confirm_tool (fenêtre confirm.request, téléphone par le bridge)
+├─ Prompts → commandes « /serveur:prompt » (expand_prompt) ; ressources et
+│  modèles d'adresse → pièces jointes (api_mcp : /api/mcp/resources/attach)
+├─ Outils offerts par message (core/mcp_routing.py, tools_for_turn) : serveurs
+│  légers en entier, gros serveurs nommés ou actifs dans la conversation (outils
+│  search/fetch + les plus proches, Granite), budget = 25 % du num_ctx ;
+│  AIEngine._offered_tools, nouvel essai sans eux si le prompt déborde
 ├─ Sessions gardées dans une boucle asyncio dédiée (fil « mcp-servers ») : une
 │  tâche par serveur ouvre et referme sa session (exigence d'anyio) ; les
 │  wrappers synchrones y envoient les appels (run_coroutine_threadsafe)
 ├─ Serveurs arrêtés à la fermeture (ChatService.close → disconnect_all_sync)
+├─ État par serveur (disabled, connecting, connected, error + cause), on_change →
+│  événement mcp.status (DesktopApp._watch_mcp) ; menu MCP à chaud
+│  (interfaces/desktop/api_mcp.py) : activer, relancer, ajouter, supprimer
+├─ Serveurs de config.yaml (exemples) puis de data/mcp_servers.json (choix du
+│  menu, hors git) : core/mcp_servers.py ; ${VAR} lu dans l'environnement
+├─ Appel : délai par serveur (60 s), Stop (interruptible), isError → échec,
+│  image ou fichier enregistrés dans outputs/mcp/, texte coupé à 24 000 caractères
+├─ Serveur arrêté repéré (ping 15 s ou appel en échec) : outils retirés, une
+│  relance s'il avait tenu 30 s
 └─ Dégradation gracieuse si SDK mcp absent
 ```
 

@@ -178,6 +178,10 @@ class RelayBridge:
         # Callbacks déclenchés quand un document généré doit être poussé au
         # mobile (broadcast WS, chiffré). Signature : (message_id, file_path).
         self._document_callbacks: List[Callable[[str, str], None]] = []
+        # Accord avant un outil MCP (ChatService._confirm_tool) : demande poussée au
+        # téléphone, réponse du téléphone rendue au chat
+        self._confirm_callbacks: List[Callable[[str, Dict[str, Any], Optional[str]], None]] = []
+        self._confirm_answer_callbacks: List[Callable[[str, bool, bool], Any]] = []
 
         # Demande d'interruption émise par le mobile (bouton STOP du chat).
         # Le GUI desktop la consomme dans sa boucle de polling et appelle
@@ -300,6 +304,8 @@ class RelayBridge:
         self._gui_callbacks.clear()
         self._ws_callbacks.clear()
         self._response_callbacks.clear()
+        self._confirm_callbacks.clear()
+        self._confirm_answer_callbacks.clear()
         self._active = False
         self._connected_clients = 0
         self._response_event.clear()
@@ -431,6 +437,54 @@ class RelayBridge:
         """Supprime un callback document enregistré."""
         self._document_callbacks = [
             cb for cb in self._document_callbacks if cb != callback
+        ]
+
+    # ------------------------------------------------------------------
+    # Accord du téléphone avant un outil MCP qui peut modifier quelque chose
+    # ------------------------------------------------------------------
+
+    def submit_confirm(self, view: Dict[str, Any], message_id: Optional[str] = None) -> None:
+        """Demande d'accord à montrer au téléphone (carte dans le chat)."""
+        for cb in list(self._confirm_callbacks):
+            try:
+                cb("request", dict(view), message_id)
+            except Exception as e:  # pylint: disable=broad-except
+                logger.error("Erreur callback confirmation: %s", e)
+
+    def submit_confirm_closed(self, confirm_id: str, accepted: bool) -> None:
+        """Demande répondue (ici ou dans la fenêtre) : le téléphone retire sa carte."""
+        for cb in list(self._confirm_callbacks):
+            try:
+                cb("closed", {"confirm_id": confirm_id, "accepted": bool(accepted)}, None)
+            except Exception as e:  # pylint: disable=broad-except
+                logger.error("Erreur callback confirmation: %s", e)
+
+    def on_confirm(self, callback: Callable[[str, Dict[str, Any], Optional[str]], None]) -> None:
+        """Callback (« request » ou « closed », charge, message_id) : envoi au téléphone."""
+        self._confirm_callbacks.append(callback)
+
+    def remove_confirm_callback(self, callback) -> None:
+        """Supprime un callback de confirmation."""
+        self._confirm_callbacks = [cb for cb in self._confirm_callbacks if cb != callback]
+
+    def answer_confirm(self, confirm_id: str, accepted: bool, remember: bool = False) -> bool:
+        """Réponse du téléphone ; vrai si une demande en attente l'a reçue."""
+        done = False
+        for cb in list(self._confirm_answer_callbacks):
+            try:
+                done = bool(cb(confirm_id, accepted, remember)) or done
+            except Exception as e:  # pylint: disable=broad-except
+                logger.error("Erreur réponse de confirmation: %s", e)
+        return done
+
+    def on_confirm_answer(self, callback: Callable[[str, bool, bool], Any]) -> None:
+        """Callback (confirm_id, accepted, remember) : ChatService.confirm."""
+        self._confirm_answer_callbacks.append(callback)
+
+    def remove_confirm_answer_callback(self, callback) -> None:
+        """Supprime un callback de réponse de confirmation."""
+        self._confirm_answer_callbacks = [
+            cb for cb in self._confirm_answer_callbacks if cb != callback
         ]
 
     def submit_ai_response(self, text: str, message_id: Optional[str] = None,

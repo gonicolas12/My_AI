@@ -358,62 +358,68 @@ optimization:
 # MODEL CONTEXT PROTOCOL (MCP)
 # ====================================
 mcp:
-  # Outils locaux (toujours actifs, pas de dépendance externe)
-  local_tools:
-    web_search: true
-    search_memory: true
-    read_local_file: true
-    list_directory: true
-    generate_code: true
-    calculate: true
-
-  # Serveurs MCP externes (optionnels, nécessitent Node.js via npx ou Python via uvx)
-  # Mettre enabled: true pour activer, false pour ignorer
+  # Serveurs MCP externes, lancés en arrière-plan : leurs outils s'ajoutent à
+  # ceux du chat (fenêtre et téléphone) sous le nom « serveur__outil ».
+  # Les outils intégrés de My_AI (web_search, read_local_file…) sont toujours
+  # là, sans réglage.
+  #
+  # Le menu MCP de la fenêtre (bas de la barre latérale) active ces exemples,
+  # en ajoute d'autres et montre leur état ; ce qu'il change va dans
+  # data/mcp_servers.json, ignoré par git, qui l'emporte sur cette section.
+  #
+  # Champs d'un serveur :
+  #   command, args   programme lancé et ses arguments (npx pour Node.js, uvx pour
+  #                   Python : https://docs.astral.sh/uv/)
+  #   env             variables d'environnement ; "${NOM}" est lu dans celles de
+  #                   My_AI (une clé API n'a pas à être écrite ici)
+  #   cwd             dossier de lancement (sinon celui de My_AI)
+  #   url             serveur distant : son adresse, à la place de command
+  #   type            http (le défaut avec une url) ou sse pour les anciens serveurs
+  #   headers         en-têtes HTTP d'un serveur distant (jeton…) ; "${NOM}" lu
+  #                   comme dans env
+  #   auth            oauth : connexion à votre compte, depuis le menu MCP
+  #   confirm         accord demandé avant un outil : auto (s'il peut modifier
+  #                   quelque chose, le défaut), always ou never
+  #   timeout         secondes accordées à un appel d'outil (60 par défaut)
+  #   enabled         true pour le lancer
   servers:
 
-    # Accès au système de fichiers local
-    # Requiert: Node.js — npx @modelcontextprotocol/server-filesystem
+    # Fichiers d'un dossier (doublonne en partie les outils de fichiers intégrés)
+    # Requiert : Node.js
     filesystem:
       enabled: false
       command: "npx"
-      args: ["@modelcontextprotocol/server-filesystem", "./"]
+      args: ["-y", "@modelcontextprotocol/server-filesystem", "./"]
 
-    # Accès aux dépôts Git (lecture de code, commits, branches)
-    # Requiert: Node.js — npx @modelcontextprotocol/server-git
+    # Dépôt Git : état, historique, différences, commits
+    # Requiert : uv (uvx), le serveur est en Python
     git:
       enabled: false
-      command: "npx"
-      args: ["@modelcontextprotocol/server-git", "--repository", "."]
+      command: "uvx"
+      args: ["mcp-server-git", "--repository", "."]
 
-    # Accès aux bases SQLite (mémoire, conversations)
-    # Requiert: Node.js — npx @modelcontextprotocol/server-sqlite
-    sqlite:
+    # Page web lue et convertie en Markdown
+    # Requiert : uv (uvx), le serveur est en Python
+    fetch:
       enabled: false
-      command: "npx"
-      args: ["@modelcontextprotocol/server-sqlite", "memory/vector_store/chroma.db"]
+      command: "uvx"
+      args: ["mcp-server-fetch"]
 
     # Raisonnement structuré séquentiel (chaînes de pensée)
-    # Requiert: Node.js — npx @modelcontextprotocol/server-sequential-thinking
+    # Requiert : Node.js
     sequential_thinking:
       enabled: false
       command: "npx"
-      args: ["@modelcontextprotocol/server-sequential-thinking"]
+      args: ["-y", "@modelcontextprotocol/server-sequential-thinking"]
 
-    # Recherche Brave (alternative locale à DuckDuckGo)
-    # Requiert: clé API Brave + Node.js
+    # Recherche Brave (web, actualités, images)
+    # Requiert : Node.js et une clé API Brave dans la variable BRAVE_API_KEY
     brave_search:
       enabled: false
       command: "npx"
-      args: ["@modelcontextprotocol/server-brave-search"]
+      args: ["-y", "@brave/brave-search-mcp-server", "--transport", "stdio"]
       env:
         BRAVE_API_KEY: "${BRAVE_API_KEY}"
-
-    # Fetch HTTP (récupération de pages web)
-    # Requiert: Node.js — npx @modelcontextprotocol/server-fetch
-    fetch:
-      enabled: false
-      command: "npx"
-      args: ["@modelcontextprotocol/server-fetch"]
 
 # ====================================
 # CLÉS API

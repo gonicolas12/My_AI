@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '../../components/ui/Tooltip';
 import type { SessionSummary } from '../../lib/events';
 import { useApp } from '../../stores/app';
+import { usePanels } from '../../stores/panels';
+import { useRelayStart } from '../../stores/relay';
 import { Sidebar } from './Sidebar';
 
 const actions = vi.hoisted(() => ({
@@ -134,5 +136,61 @@ describe('renommer une conversation', () => {
     await user.keyboard('Tarte aux pommes{Enter}');
     expect(actions.renameSession).toHaveBeenCalledWith('s2', 'Tarte aux pommes');
     expect(actions.openSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('Relay sous Code, connecteurs MCP en bas', () => {
+  afterEach(() => {
+    usePanels.setState({ open: null });
+    useApp.setState({ relay: null });
+    useRelayStart.setState({ starting: false, failed: false });
+  });
+
+  it('le Relay suit le bouton Code, dans son style, avec sa pastille d’état', async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    const code = screen.getByRole('button', { name: /^Code/ });
+    const relay = screen.getByRole('button', { name: /^Relay/ });
+    // Juste après Code, en haut de la barre
+    expect(code.nextElementSibling).toBe(relay);
+    expect(relay.className).toBe(code.className);
+    expect(relay).toHaveAccessibleName('Relay Le Relay est arrêté.');
+    expect(relay.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'off');
+
+    act(() =>
+      useApp.setState({
+        relay: {
+          running: true,
+          port: 8765,
+          clients: 1,
+          tunnels: { cloudflared: 'https://a.trycloudflare.com' },
+          tunnel_states: { cloudflared: 'ok' },
+          url: 'https://router.example/#x',
+          local_url: 'http://192.0.2.10:8765',
+        },
+      }),
+    );
+    expect(relay.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'success');
+    expect(relay).toHaveAccessibleName('Relay Relay actif · 1 appareil connecté');
+
+    act(() => useRelayStart.setState({ starting: false, failed: true }));
+    act(() => useApp.setState({ relay: null }));
+    expect(relay.querySelector('[data-tone]')).toHaveAttribute('data-tone', 'error');
+
+    await user.click(relay);
+    expect(usePanels.getState().open).toBe('relay');
+    expect(relay).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('l’icône des connecteurs MCP a pris la place du Relay en bas', async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    const mcp = screen.getByRole('button', { name: 'Connecteurs MCP' });
+    // Première icône de la rangée du bas, où était le Relay
+    expect(mcp.parentElement?.firstElementChild).toBe(mcp);
+    expect(mcp.parentElement?.querySelectorAll('button[aria-label^="Relay"]')).toHaveLength(0);
+
+    await user.click(mcp);
+    expect(usePanels.getState().open).toBe('mcp');
   });
 });

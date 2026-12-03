@@ -48,7 +48,8 @@ from .memory_documents import (MAX_NAMED, document_label, documents_at,
                                memory_documents_block, resolve_documents, results_block)
 from .i18n import current_language, tr
 from .image_intent import is_image_request, strip_image_request
-from .mcp_client import MCPManager
+from . import mcp_routing, mcp_servers
+from .mcp_client import MCPManager, interruptible
 from .passage_embeddings import similarities as passage_similarities
 from .modelfile import drop_tools_section, with_modelfile
 from .platform_paths import PATH_EXAMPLES
@@ -164,11 +165,32 @@ _ATTACHMENT_REMINDER = (
 
 # Repli sans outils, quand la boucle d'outils n'a rien rendu : à « cherche sur
 # internet… », le modèle répondait alors de mémoire, chiffres périmés et
-# « Sources » inventées, sans aucun lien
+# « Sources » inventées, sans aucun lien ; à « Dans mon Notion, quelles pages
+# parlent de… » (requête refusée par Ollama, trop longue), il inventait trois
+# pages (03/12/2026)
 _NO_TOOLS_NOTE = (
-    "\n\nAucun outil n'a pu servir pour cette réponse. Si la demande portait sur "
-    "une recherche internet, dis en une phrase que la recherche n'a pas pu être "
-    "faite, puis réponds avec tes connaissances, sans citer ni inventer de sources."
+    "\n\nAucun outil n'a pu servir pour cette réponse : tu n'as rien consulté, ni "
+    "internet, ni fichier, ni service connecté (Notion…). Si la demande portait sur "
+    "une recherche ou sur l'un de ces services, dis en une phrase que tu n'as pas pu "
+    "le faire, puis réponds avec tes connaissances si c'est possible, sans inventer "
+    "de résultats ni citer de sources."
+)
+
+# Le message nomme un serveur du menu MCP qui n'est pas connecté : sans ses
+# outils, le modèle répondait à sa place
+_MCP_UNAVAILABLE_NOTE = (
+    "Le message parle de {names}, présent dans le menu MCP de My_AI mais pas "
+    "connecté pour le moment (désactivé, en erreur ou connexion au compte requise) : "
+    "tu n'y as pas accès. Dis-le à l'utilisateur sans inventer de contenu, et "
+    "indique-lui le menu MCP (icône de prise en bas de la barre latérale)."
+)
+
+# Nouvel essai sans les outils des gros serveurs MCP : le prompt dépassait le
+# contexte du modèle (ChatOrchestrator.last_error == « context »)
+_MCP_TOO_BIG_NOTE = (
+    "Les outils de {names} n'ont pas pu être proposés pour ce message (trop "
+    "volumineux pour le contexte du modèle) : si la demande les concernait, dis-le, "
+    "sans inventer de résultat."
 )
 
 # Fin des documents dans le message de contexte du tour (_turn_context) : leur texte
@@ -378,6 +400,14 @@ class AIEngine:
 
         # Initialiser le gestionnaire MCP et enregistrer les outils locaux
         self.mcp_manager = MCPManager()
+        # Place des définitions des outils externes dans le prompt : une part du
+        # contexte du modèle (mcp_routing.budget_for). Serveurs et outils dont la
+        # conversation vient de se servir : toujours offerts (_offered_tools)
+        self.mcp_manager.tool_budget = mcp_routing.budget_for(
+            getattr(getattr(self.local_ai, "local_llm", None), "gen_num_ctx", None))
+        self._mcp_turn = 0
+        self._mcp_servers_used: Dict[str, int] = {}
+        self._mcp_tools_used: Dict[str, int] = {}
         self._setup_mcp_tools()
 
         # Orchestrateur amélioré pour la page Chat (ReAct + scratchpad + sécurités)
@@ -1662,20 +1692,20 @@ class AIEngine:
         )
 
         # ----------------------------------------------------------------
-        # Serveurs MCP externes (depuis config.yaml)
+        # Serveurs MCP externes : config.yaml, puis les choix du menu MCP
+        # (data/mcp_servers.json). Tous sont enregistrés, pour que le menu les
+        # montre ; seuls les activés sont lancés.
         # ----------------------------------------------------------------
         try:
-            cfg = get_config()
-            mcp_config = cfg.get_section("mcp") or {}
-            servers = mcp_config.get("servers") or {}
+            servers = mcp_servers.effective_servers(get_config())
+            for server_name, server_conf in servers.items():
+                self.mcp_manager.register_mcp_server_from_dict(
+                    server_name, server_conf, source=server_conf.get("source", "config")
+                )
             enabled = [
                 name for name, server_conf in servers.items()
                 if server_conf.get("enabled", False)
             ]
-            for server_name in enabled:
-                self.mcp_manager.register_mcp_server_from_dict(
-                    server_name, servers[server_name]
-                )
             # Sans serveur activé (config.yaml par défaut), ni fil ni boucle :
             # chaque AIEngine en laissait une tourner jusqu'à la fin du processus
             if enabled:
@@ -1691,6 +1721,38 @@ class AIEngine:
         total_tools = len(self.mcp_manager.get_ollama_tools())
         self.logger.info(
             "✅ MCPManager initialisé — %d outil(s) disponible(s)", total_tools
+        )
+
+    def _mcp_tool_refused(self, tool_name: str, arguments: Dict[str, Any],
+                          on_tool_confirm) -> Optional[str]:
+        """Accord de l'utilisateur avant un outil MCP externe qui peut modifier quelque chose.
+
+        Renvoie le message rendu au modèle si l'appel est refusé, None s'il peut
+        partir. « Toujours autoriser » est gardé dans data/mcp_servers.json.
+        """
+        confirmation_for = getattr(self.mcp_manager, "confirmation_for", None)
+        info = confirmation_for(tool_name) if callable(confirmation_for) else None
+        if info is None:
+            return None
+        decision = "deny"
+        if on_tool_confirm is not None:
+            try:
+                decision = on_tool_confirm(info, arguments)
+            except Exception as exc:  # pylint: disable=broad-except
+                self.logger.warning("Confirmation d'outil MCP impossible : %s", exc)
+        if decision == "always":
+            try:
+                names = self.mcp_manager.allow_tool(info["server"], info["tool"])
+                mcp_servers.update_user_server(info["server"], {"allowed_tools": names})
+            except Exception as exc:  # pylint: disable=broad-except
+                self.logger.warning("Autorisation d'outil MCP non gardée : %s", exc)
+        if decision in ("once", "always"):
+            return None
+        return (
+            "[Appel refusé par l'utilisateur] L'utilisateur a répondu non à la demande "
+            f"d'accord pour l'outil « {info['tool']} » du serveur « {info['server']} » : "
+            "l'action n'a pas été faite. Ne rappelle pas cet outil. Dis-lui que tu ne l'as "
+            "pas fait parce qu'il l'a refusé, et propose une autre façon de l'aider."
         )
 
     def process_text(self, text: str, context: Optional[Dict[str, Any]] = None) -> str:
@@ -2037,6 +2099,10 @@ Que voulez-vous que je fasse pour vous ?""",
             "last_document_type": None,
             "current_document": None,
         }
+        # Nouvelle conversation : aucun serveur MCP n'y sert encore
+        self._mcp_turn = 0
+        self._mcp_servers_used = {}
+        self._mcp_tools_used = {}
 
         self.logger.info("Conversation cleared")
 
@@ -3544,7 +3610,7 @@ Que voulez-vous que je fasse pour vous ?""",
         """
         try:
             llm = self.local_ai.local_llm
-            tools = self.mcp_manager.get_ollama_tools()
+            tools, _mcp_note = self._offered_tools(query)
 
             if not tools:
                 return {"type": "mcp", "message": "", "success": False}
@@ -3577,7 +3643,12 @@ Que voulez-vous que je fasse pour vous ?""",
             def tool_executor(tool_name: str, arguments: dict) -> str:
                 if is_interrupted_callback and is_interrupted_callback():
                     return "[Interrompu par l'utilisateur]"
-                return self.mcp_manager.execute_tool_sync(tool_name, arguments)
+                # Sans fenêtre pour demander l'accord : refusé (API, ligne de commande)
+                refused = self._mcp_tool_refused(tool_name, arguments, None)
+                if refused:
+                    return refused
+                with interruptible(is_interrupted_callback):
+                    return self.mcp_manager.execute_tool_sync(tool_name, arguments)
 
             result = llm.generate_with_tools(
                 prompt=query,
@@ -3840,6 +3911,97 @@ Que voulez-vous que je fasse pour vous ?""",
             "Sois direct et précis. Pour les requêtes de code, génère toujours le code complet sans te limiter."
         )
 
+    # Messages pendant lesquels un serveur MCP dont la conversation vient de se
+    # servir reste offert comme s'il était nommé (« et la deuxième page ? »)
+    _MCP_STICKY_TURNS = 3
+
+    def _offered_tools(self, user_input: str) -> Tuple[List[Dict], str]:
+        """
+        Outils offerts au modèle pour ce message (MCPManager.tools_for_turn) : les
+        outils intégrés, les serveurs MCP légers en entier, et d'un gros serveur ce
+        qui sert ce message, dans une part du contexte (mcp_routing). Avant, tous
+        les outils de tous les serveurs : avec Notion (77 outils, ≈ 64 000 tokens),
+        Ollama refusait chaque requête, même sans rapport avec Notion.
+
+        Renvoie aussi la note du tour pour un service que le message nomme mais
+        qui n'est pas connecté (_MCP_UNAVAILABLE_NOTE), « » sinon.
+        """
+        manager = self.mcp_manager
+        choose = getattr(manager, "tools_for_turn", None)
+        if not callable(choose):
+            return manager.get_ollama_tools(), ""
+        turn = getattr(self, "_mcp_turn", 0) + 1
+        self._mcp_turn = turn
+        recent = lambda used: [name for name, last in used.items()  # noqa: E731
+                               if turn - last <= self._MCP_STICKY_TURNS]
+        try:
+            tools, routing = choose(user_input,
+                                    sticky=recent(getattr(self, "_mcp_servers_used", {})),
+                                    recent_tools=recent(getattr(self, "_mcp_tools_used", {})))
+        except Exception as exc:  # pylint: disable=broad-except
+            self.logger.warning("Sélection des outils MCP impossible : %s", exc)
+            base_tools = getattr(manager, "base_tools", None)
+            return (base_tools() if callable(base_tools) else []), ""
+        self._mcp_routing = routing
+        if routing.offered or routing.skipped:
+            print(f"🧭 [MCP] Outils externes {routing.summary()}")
+        note = ""
+        named_unavailable = getattr(manager, "named_unavailable", None)
+        unavailable = named_unavailable(user_input) if callable(named_unavailable) else []
+        if unavailable:
+            note = _MCP_UNAVAILABLE_NOTE.format(names=", ".join(f"« {name} »" for name in unavailable))
+        return tools, note
+
+    def _note_mcp_use(self, tool_name: str) -> None:
+        """Un outil de serveur MCP vient de servir : la conversation se sert de ce serveur."""
+        if "__" not in tool_name:
+            return
+        turn = getattr(self, "_mcp_turn", 0)
+        if not hasattr(self, "_mcp_servers_used"):
+            self._mcp_servers_used, self._mcp_tools_used = {}, {}
+        self._mcp_servers_used[tool_name.split("__", 1)[0]] = turn
+        self._mcp_tools_used[tool_name] = turn
+
+    def _retry_without_heavy_tools(self, *, user_input: str, tool_executor, llm,
+                                   system_prompt: str, blocks, doc_sections, mcp_note: str,
+                                   reply_code, answer_context: str, on_token=None,
+                                   on_thinking_token=None, on_thinking_complete=None,
+                                   is_interrupted_callback=None, on_tool_call=None,
+                                   memory_kept=None) -> Optional[str]:
+        """
+        Le tour avec les outils d'un gros serveur MCP a été refusé par Ollama, prompt
+        plus long que le contexte du modèle (estimation du poids des outils dépassée,
+        historique long) : refait avec les outils intégrés et les serveurs légers,
+        et une note pour le modèle. None si ce n'était pas le cas, ou sans réponse.
+        """
+        routing = getattr(self, "_mcp_routing", None)
+        orchestrator = self._chat_orchestrator
+        if getattr(orchestrator, "last_error", None) != "context" or not getattr(routing, "heavy", None):
+            return None
+        base_tools = getattr(self.mcp_manager, "base_tools", None)
+        tools = base_tools() if callable(base_tools) else []
+        if not tools:
+            return None
+        names = ", ".join(f"« {name} »" for name in routing.heavy)
+        print(f"📏 [MCP] Prompt trop long pour le modèle : nouvel essai sans les outils de {names}")
+        note = "\n\n".join(filter(None, (mcp_note, _MCP_TOO_BIG_NOTE.format(names=names))))
+        return orchestrator.run(
+            user_input=user_input,
+            tools=tools,
+            tool_executor=tool_executor,
+            llm=llm,
+            system_prompt=system_prompt,
+            on_token=on_token,
+            on_thinking_token=on_thinking_token,
+            on_thinking_complete=on_thinking_complete,
+            is_interrupted_callback=is_interrupted_callback,
+            on_tool_call=on_tool_call,
+            answer_context=answer_context,
+            turn_context=self._turn_context(blocks, doc_sections, note=note,
+                                            reply_code=reply_code, tools=True),
+            memory_kept=memory_kept,
+        )
+
     def prime_chat_prompt(self) -> int:
         """
         Fait lire d'avance à Ollama le prompt système du chat, pour un token :
@@ -3872,7 +4034,10 @@ Que voulez-vous que je fasse pour vous ?""",
         # Pas pendant le chargement du modèle : son préchauffage d'abord
         llm.wait_for_warmup()
         system_prompt = self._chat_system_prompt()
-        tools = self.mcp_manager.get_ollama_tools()
+        # Outils intégrés et serveurs MCP légers : ceux d'un gros serveur ne viennent
+        # qu'avec les messages qui s'en servent (_offered_tools), après eux
+        base_tools = getattr(self.mcp_manager, "base_tools", None)
+        tools = base_tools() if callable(base_tools) else self.mcp_manager.get_ollama_tools()
         prompts: List[Tuple[str, Optional[List[Dict]]]] = [(system_prompt, tools)] if tools else []
         prompts.append((drop_tools_section(system_prompt), None))
         read = 0
@@ -3899,6 +4064,7 @@ Que voulez-vous que je fasse pour vous ?""",
         on_document=None,
         on_tool_result=None,
         memory_text: Optional[str] = None,
+        on_tool_confirm=None,
     ) -> str:
         """
         Point d'entrée synchrone et streamé pour la GUI.
@@ -3906,6 +4072,11 @@ Que voulez-vous que je fasse pour vous ?""",
         on_tool_result(nom, arguments, résultat), facultatif, signale à
         l'interface le résultat de chaque appel d'outil : il ne change rien aux
         requêtes envoyées au modèle.
+
+        on_tool_confirm(info, arguments) → « once », « always » ou « deny » :
+        accord de l'utilisateur avant un outil de serveur MCP qui peut modifier
+        quelque chose (MCPManager.confirmation_for). Sans lui, un tel appel est
+        refusé.
 
         memory_text : ce que la mémoire lit du message quand ce n'est pas
         user_input, les mots de l'utilisateur ; « » pour rien (une commande
@@ -3944,7 +4115,7 @@ Que voulez-vous que je fasse pour vous ?""",
                 context=context, is_interrupted_callback=is_interrupted_callback,
                 on_delete_confirm=on_delete_confirm, on_image=on_image,
                 on_image_progress=on_image_progress, on_document=on_document,
-                on_tool_result=on_tool_result,
+                on_tool_result=on_tool_result, on_tool_confirm=on_tool_confirm,
                 memory_kept=(
                     (lambda: self._memory_kept(later, is_interrupted_callback))
                     if later is not None else None),
@@ -3968,6 +4139,7 @@ Que voulez-vous que je fasse pour vous ?""",
         on_document=None,
         on_tool_result=None,
         memory_kept=None,
+        on_tool_confirm=None,
     ) -> str:
         """La réponse de process_query_stream, la mémoire du tour déjà faite.
 
@@ -4057,7 +4229,9 @@ Que voulez-vous que je fasse pour vous ?""",
         # 2. Exécution via MCP Tool Calling (Ollama)
         # ----------------------------------------------------------------
         try:
-            tools = self.mcp_manager.get_ollama_tools()
+            # Outils intégrés, serveurs MCP légers, et d'un gros serveur ce qui sert
+            # ce message (mcp_routing) ; mcp_note : un service nommé indisponible
+            tools, mcp_note = self._offered_tools(user_input)
             if self._turn_alone():
                 # Rien d'autre à faire que confirmer : sans outils, une seule
                 # génération (le modèle « vérifiait » sinon la mémoire avec
@@ -4086,7 +4260,7 @@ Que voulez-vous que je fasse pour vous ?""",
                     tools = []
                     documents_injected = True
             turn_context = self._turn_context(
-                blocks, doc_sections, reply_code=reply_code,
+                blocks, doc_sections, note=mcp_note, reply_code=reply_code,
                 tools=bool(tools) and not self._is_conversational(user_input))
 
             # ----------------------------------------------------------------
@@ -4208,11 +4382,21 @@ Que voulez-vous que je fasse pour vous ?""",
                             "[Suppression annulée par l'utilisateur] "
                             f"L'utilisateur a refusé la suppression de : {file_path}"
                         )
+                # Outil de serveur MCP qui peut modifier quelque chose : l'accord
+                # de l'utilisateur d'abord, dans la fenêtre ou sur le téléphone
+                refused = self._mcp_tool_refused(tool_name, arguments, on_tool_confirm)
+                if refused:
+                    return refused
                 # Callback visuel GUI avec les arguments FINAUX (après optimisation)
                 if on_tool_call:
                     on_tool_call(tool_name, arguments)
                 known_documents = len(self._last_documents)
-                tool_result = self.mcp_manager.execute_tool_sync(tool_name, arguments)
+                # Stop abandonne aussi un appel en cours à un serveur MCP externe
+                with interruptible(is_interrupted_callback):
+                    tool_result = self.mcp_manager.execute_tool_sync(tool_name, arguments)
+                # Un outil de serveur MCP : la conversation s'en sert, ses
+                # prochains messages l'offriront encore (_offered_tools)
+                self._note_mcp_use(tool_name)
                 # Mémoriser ce qu'ont rapporté les outils de collecte : sans
                 # cela, un generate_document appelé APRÈS une recherche web
                 # rédigerait de mémoire et jetterait les résultats trouvés.
@@ -4267,6 +4451,23 @@ Que voulez-vous que je fasse pour vous ?""",
                     self.logger.info("Traitement interrompu. Pas de fallback.")
                     return "Opération annulée."
 
+                # Prompt plus long que le contexte du modèle, avec les outils d'un
+                # gros serveur MCP : nouvel essai avec les outils intégrés et les
+                # serveurs légers, plutôt qu'une réponse sans aucun outil
+                orch_result = self._retry_without_heavy_tools(
+                    user_input=effective_input, tool_executor=tool_executor, llm=llm,
+                    system_prompt=system_prompt, blocks=blocks, doc_sections=doc_sections,
+                    mcp_note=mcp_note, reply_code=reply_code, answer_context=answer_context,
+                    on_token=on_token, on_thinking_token=on_thinking_token,
+                    on_thinking_complete=on_thinking_complete,
+                    is_interrupted_callback=is_interrupted_callback,
+                    on_tool_call=on_tool_call, memory_kept=memory_kept,
+                )
+                if orch_result:
+                    return orch_result
+                if is_interrupted_callback and is_interrupted_callback():
+                    return "Opération annulée."
+
                 # Fallback : aucune réponse produite → stream direct sans outils
                 self.logger.warning(
                     "[ChatOrchestrator] aucune réponse — fallback generate_stream"
@@ -4274,7 +4475,9 @@ Que voulez-vous que je fasse pour vous ?""",
                 retry = llm.generate_stream(
                     prompt=effective_input,
                     system_prompt=drop_tools_section(system_prompt),
-                    context=self._turn_context(blocks, doc_sections, _NO_TOOLS_NOTE, reply_code),
+                    context=self._turn_context(blocks, doc_sections,
+                                               "\n\n".join(filter(None, (mcp_note, _NO_TOOLS_NOTE))),
+                                               reply_code),
                     on_token=on_token,
                     is_interrupted_callback=is_interrupted_callback,
                     on_thinking_token=on_thinking_token,

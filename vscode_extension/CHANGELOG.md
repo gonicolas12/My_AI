@@ -5,6 +5,16 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.7.5] — 2026-12-03
+
+Text only: the README follows the host's new sidebar. The code is the same
+as in 1.7.4.
+
+### Changed
+- **README.** The host's Relay button is now at the top of the sidebar,
+  under Code (at the bottom in earlier My_AI versions), in the requirements
+  and in "Start the Relay on the host PC".
+
 ## [1.7.4] — 2026-11-20
 
 My_AI's memory can forget, and keeps what you say in passing.

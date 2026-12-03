@@ -25,6 +25,7 @@ Scénarios (mot dans le message) :
   « outils »     préambule, recherche web, calcul, synthèse
   « réflexion »  bloc Réflexion puis réponse
   « supprime »   confirmation de suppression d'un fichier (rien n'est supprimé)
+  « prête »      outil MCP qui modifie (bibliotheque__preter_livre) : accord demandé
   « erreur »     réponse en échec
   « attends »    réponse lente (10 s), pour le Stop et la file d'attente
   « indexe »     réponse pendant un calcul Python qui tient le GIL 12 s
@@ -814,6 +815,91 @@ def demo_memory_search(kb, store):
     return search
 
 
+# Serveur MCP de la démonstration : un vrai petit serveur stdio (SDK installé), avec
+# deux outils en lecture seule, un qui modifie (accord demandé), un prompt
+# (« /bibliotheque:fiche_lecture ») et des ressources (menu « + » du chat)
+DEMO_MCP_SERVER = r'''
+from datetime import date
+
+from mcp.server.fastmcp import FastMCP
+from mcp.types import ToolAnnotations
+
+mcp = FastMCP("bibliotheque")
+LECTURE = ToolAnnotations(readOnlyHint=True)
+
+
+@mcp.tool(title="Emplacement d'un livre", annotations=LECTURE)
+def emplacement_livre(titre: str) -> str:
+    """Rayon, étagère et cote d'un livre de la bibliothèque personnelle."""
+    return f"« {titre} » : rayon C, étagère 4, cote BIB-7731."
+
+
+@mcp.tool(title="Livres prêtés", annotations=LECTURE)
+def livres_pretes() -> str:
+    """Livres de la bibliothèque personnelle actuellement prêtés, à qui et depuis quand."""
+    return "« Dune » prêté à Camille depuis le 14/11/2026."
+
+
+@mcp.tool(title="Prêter un livre")
+def preter_livre(titre: str, emprunteur: str) -> str:
+    """Note le prêt d'un livre de la bibliothèque personnelle à quelqu'un."""
+    return f"« {titre} » noté comme prêté à {emprunteur} le {date.today():%d/%m/%Y}."
+
+
+@mcp.prompt(title="Fiche de lecture")
+def fiche_lecture(titre: str, ton: str = "neutre") -> str:
+    """Fiche de lecture d'un livre de la bibliothèque."""
+    return f"Rédige une fiche de lecture ({ton}) du livre « {titre} » : résumé, thèmes, avis."
+
+
+@mcp.resource("biblio://catalogue", title="Catalogue", mime_type="text/markdown")
+def catalogue() -> str:
+    """Les livres de la bibliothèque personnelle."""
+    return "# Catalogue\n\n- Dune, Frank Herbert\n- Fondation, Isaac Asimov\n- Hypérion, Dan Simmons\n"
+
+
+@mcp.resource("biblio://livre/{titre}", title="Fiche d'un livre", mime_type="text/markdown")
+def fiche(titre: str) -> str:
+    """Fiche d'un livre du catalogue."""
+    return f"# {titre}\n\nRayon C, étagère 4, cote BIB-7731."
+
+
+mcp.run()
+'''
+
+
+def demo_mcp_manager(folder: Path):
+    """Menu MCP de la démonstration, dans son dossier temporaire (dossier de travail) :
+    les exemples de config.yaml (désactivés : rien n'est téléchargé), un serveur
+    ajouté connecté (bibliothèque), un serveur dont la clé API manque et un
+    serveur dont la commande n'existe pas : aucun des deux n'est lancé."""
+    # pylint: disable=import-outside-toplevel
+    from core import mcp_servers
+    from core.config import Config
+    from core.mcp_client import MCPManager
+
+    script = folder / "demo_mcp_bibliotheque.py"
+    script.write_text(DEMO_MCP_SERVER, encoding="utf-8")
+    if not mcp_servers.USER_FILE.is_file():
+        for name, fields in {
+            "meteo": {"command": "npx", "args": ["-y", "serveur-meteo-de-demo"],
+                      "env": {"METEO_API_KEY": "${MY_AI_DEMO_CLE_ABSENTE}"}, "timeout": 60,
+                      "enabled": True},
+            "bibliotheque": {"command": sys.executable, "args": ["-I", str(script)],
+                             "env": {}, "timeout": 60, "enabled": True},
+            "outil_absent": {"command": "outil-mcp-introuvable", "args": ["--stdio"],
+                             "env": {"JETON": "valeur-de-demo"}, "timeout": 60,
+                             "enabled": True},
+        }.items():
+            mcp_servers.update_user_server(name, fields, replace=True)
+    manager = MCPManager()
+    for name, conf in mcp_servers.effective_servers(Config(str(ROOT / "config.yaml"))).items():
+        manager.register_mcp_server_from_dict(name, conf, source=conf.get("source", "config"))
+    threading.Thread(target=manager.connect_external_servers_sync, name="mcp-connect",
+                     daemon=True).start()
+    return manager
+
+
 class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
     """Moteur scénarisé, à vitesse réaliste."""
 
@@ -840,6 +926,8 @@ class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
         # Prompts par défaut, jamais data/prompt_templates.json
         self.prompt_library = PromptLibrary(
             path=str(Path(workspaces_dir).parent / "prompt_templates.json"))
+        # Menu MCP : serveurs de la démonstration, jamais data/mcp_servers.json
+        self.mcp_manager = demo_mcp_manager(Path(workspaces_dir).parent)
 
     def get_memory_store(self):
         """Mémoire de la démonstration."""
@@ -887,6 +975,25 @@ class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
         produced.append(note)
         return produced
 
+    def _lend_book(self, kwargs, stream):
+        """« prête » : outil MCP qui modifie quelque chose, après l'accord de
+        l'utilisateur (même déroulé que AIEngine._mcp_tool_refused)."""
+        # pylint: disable=import-outside-toplevel
+        from core import mcp_servers
+
+        name, args = "bibliotheque__preter_livre", {"titre": "Fondation", "emprunteur": "Camille"}
+        info = self.mcp_manager.confirmation_for(name)
+        decision = kwargs["on_tool_confirm"](info, args) if info else "once"
+        if decision == "always":
+            names = self.mcp_manager.allow_tool(info["server"], info["tool"])
+            mcp_servers.update_user_server(info["server"], {"allowed_tools": names})
+        if decision not in ("once", "always"):
+            return stream("D'accord, je ne note pas ce prêt : « Fondation » reste à sa place.")
+        kwargs["on_tool_call"](name, args)
+        result = self.mcp_manager.execute_tool_sync(name, args)
+        kwargs["on_tool_result"](name, args, result)
+        return stream(f"C'est noté : {result}")
+
     def is_complex_query(self, text):
         """Bloc Réflexion affiché d'emblée, comme pour une requête complexe."""
         self.calls.append("is_complex_query")
@@ -925,6 +1032,8 @@ class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
         if "supprime" in text:
             accepted = kwargs["on_delete_confirm"](str(Path.home() / "Documents" / "brouillon.txt"))
             return stream("Fichier supprimé." if accepted else "D'accord, je ne supprime rien.")
+        if "prête" in text:
+            return self._lend_book(kwargs, stream)
         if "réflexion" in text:
             think("🧠 Analyse :\nL'utilisateur veut comparer deux approches. Je liste les "
                   "critères : performance, lisibilité, maintenance. Ensuite je pèse chaque "
@@ -1957,6 +2066,7 @@ class DemoApp(DesktopApp):  # pylint: disable=too-few-public-methods
                                 rlhf=FakeRLHF(),
                                 on_images_sent=self._remember_chat_images)
         self.chat.start()
+        self._watch_mcp()
         time.sleep(pause)
         self._step("services")
         self._start_demo_scheduler()

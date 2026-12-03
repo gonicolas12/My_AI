@@ -11,6 +11,7 @@ import { setLocale, useI18n } from '../i18n';
 import { applyAgentEvents, loadAgents, refreshAgentsPage, useAgents } from '../stores/agents';
 import { applyChatEvents, setChatSnapshot, useChat } from '../stores/chat';
 import { applyCodeEvents, loadCode, loadCodeState, useCode } from '../stores/code';
+import { loadMcp, setMcpServers } from '../stores/mcp';
 import { applyMemoryChanged, applyMemoryJobs } from '../stores/memory';
 import { applyModelDone, applyModelLog, applyModelProgress } from '../stores/models';
 import { notify, showScheduledResult, useApp } from '../stores/app';
@@ -122,6 +123,8 @@ export function startSync(): () => void {
       // l'état seul sinon (bouton Code de la barre latérale)
       void (useCode.getState().loaded ? loadCode() : loadCodeState());
       void loadVoiceStatus();
+      // Serveurs MCP : menu MCP, ressources du menu « + » (changés pendant la coupure)
+      void loadMcp().catch(() => undefined);
     } catch {
       // serveur injoignable : la reconnexion relancera la relecture
     } finally {
@@ -164,6 +167,11 @@ export function startSync(): () => void {
       case 'relay.status':
         if (event.seq > floor) {
           useApp.setState({ relay: (event as ServerEvent<'relay.status'>).payload });
+        }
+        return;
+      case 'mcp.status':
+        if (event.seq > floor) {
+          setMcpServers((event as ServerEvent<'mcp.status'>).payload.servers);
         }
         return;
       case 'i18n.language': {

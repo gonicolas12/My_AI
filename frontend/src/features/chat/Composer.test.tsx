@@ -1,11 +1,13 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '../../components/ui/Tooltip';
 import { dispatchDroppedPaths, noteDrop, onDroppedPaths } from '../../lib/drops';
+import type { McpServer } from '../../lib/events';
 import { useApp } from '../../stores/app';
 import { setDraft, useComposer } from '../../stores/composer';
+import { useMcp } from '../../stores/mcp';
 import { usePanels } from '../../stores/panels';
 import { Composer } from './Composer';
 import { commandText, slashPrefix } from './slash';
@@ -16,8 +18,10 @@ const api = vi.hoisted(() => ({
   addAttachment: vi.fn(),
   removeAttachment: vi.fn(),
   fileLinks: vi.fn(() => Promise.resolve({ links: {} })),
+  mcpResources: vi.fn(() => Promise.resolve({ resources: [], templates: [] })),
+  attachMcpResource: vi.fn(),
 }));
-vi.mock('../../lib/api', () => ({ api }));
+vi.mock('../../lib/api', () => ({ api, ApiError: class ApiError extends Error {} }));
 
 const COMMANDS = [
   { command: 'code', title: 'Génération de code', description: 'Génère un programme' },
@@ -39,6 +43,7 @@ beforeEach(() => {
   );
   api.uploadAttachment.mockResolvedValue({});
   setDraft('');
+  useMcp.setState({ servers: null, sdk: true });
   useApp.setState({
     status: {
       state: 'ready',
@@ -90,6 +95,26 @@ describe('slash commands', () => {
     expect(second).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('marquent les prompts des serveurs MCP, commandes « /serveur:prompt »', async () => {
+    const user = userEvent.setup();
+    api.slashCommands.mockResolvedValue({
+      commands: [
+        {
+          command: 'notes:resume',
+          title: 'Résumé',
+          description: 'Résume un texte',
+          server: 'notes',
+        },
+      ],
+    });
+    renderComposer();
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), '/no');
+    const option = await screen.findByRole('option');
+    expect(within(option).getByText('MCP')).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(useComposer.getState().draft).toBe('/notes:resume ');
+  });
+
   it('se ferment avec Échap, et Entrée ne choisit plus rien ensuite', async () => {
     const user = userEvent.setup();
     renderComposer();
@@ -103,6 +128,34 @@ describe('slash commands', () => {
 });
 
 describe('pièces jointes', () => {
+  it('le menu « + » propose une ressource MCP quand un serveur connecté en a', async () => {
+    const user = userEvent.setup();
+    renderComposer();
+    await user.click(screen.getByRole('button', { name: 'Joindre un fichier' }));
+    expect(await screen.findByRole('menuitem', { name: 'PDF' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Ressource MCP…' })).toBeNull();
+    await user.keyboard('{Escape}');
+
+    act(() =>
+      useMcp.setState({
+        servers: [
+          {
+            name: 'notes',
+            state: 'connected',
+            resources: [],
+            templates: [{ uri_template: 'note://{nom}', variables: ['nom'] }],
+          } as unknown as McpServer,
+        ],
+      }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Joindre un fichier' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Ressource MCP…' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'Joindre une ressource MCP' }),
+    ).toBeInTheDocument();
+    expect(api.mcpResources).toHaveBeenCalledTimes(1);
+  });
+
   it('colle une image du presse-papiers sous le nom de Tk', () => {
     renderComposer();
     const box = screen.getByRole('textbox', { name: 'Message' });
