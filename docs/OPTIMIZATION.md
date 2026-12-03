@@ -1208,6 +1208,5 @@ Le `LanguageDetector` utilise un cache LRU de 128 entrées pour éviter de re-d�
 
 ---
 
-**Version:** 9.2.0
-**Dernière mise à jour:** 10 Novembre 2026
+**Dernière mise à jour:** 1er Décembre 2026
 **Performance target:** < 1s réponse, < 2GB RAM, 10M tokens context

@@ -233,8 +233,7 @@ La vue Code du téléphone reçoit les mêmes liens, calculés par le Relay
 de `code_snapshot`) ; il montre alors l'aperçu de ces fichiers, comme ceux des
 résultats d'agents. S'y ouvrent aussi, dans la fenêtre par-dessus la vue, les
 pièces jointes avant et après l'envoi (d'où que vienne le message : leurs
-chemins sur le PC) et les blocs HTML ou SVG (bouton « Aperçu »). Une pièce
-jointe d'un message d'avant la 9.2.0, gardée par son seul nom, reste grisée.
+chemins sur le PC) et les blocs HTML ou SVG (bouton « Aperçu »).
 Comme sur le PC, rien ne s'y ouvre tout seul. Dans VS Code, l'extension
 trouve elle-même les fichiers cités dans son workspace.
 

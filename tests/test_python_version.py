@@ -9,7 +9,7 @@ message qui dit quoi installer.
 
 Le code lui-même doit se lire sous Python 3.11 : une f-string que seul Python
 3.12 accepte (PEP 701) empêchait l'appli de démarrer en 3.11
-(core/document_memory.py, dans la 9.2.0).
+(core/document_memory.py).
 """
 
 import io
@@ -279,7 +279,7 @@ def _refused_by_python_311(source):
 
 
 @pytest.mark.parametrize("source", [
-    "x = f\"folder_{digest(b'\\0')[:24]}\"",  # core/document_memory.py, 9.2.0
+    "x = f\"folder_{digest(b'\\0')[:24]}\"",  # core/document_memory.py
     "x = f\"{data[\"key\"]}\"",
     "x = f'{data['key']}'",
     "x = f'{\nvalue}'",
