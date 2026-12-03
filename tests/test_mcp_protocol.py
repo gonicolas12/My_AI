@@ -141,6 +141,49 @@ def test_window_answers_once_then_always(chat):
     assert [event["payload"]["accepted"] for event in closed] == [True, True]
 
 
+NOTION_DESCRIPTION = (
+    "Creates one or more Notion pages with the specified properties and content.\n\n"
+    "## Core rules\n\n**IMPORTANT**: Before writing page content, read the MCP resource "
+    "`notion://docs/notion-flavored-markdown-spec`.")
+
+
+def test_nested_arguments_stay_json_and_the_description_is_short(chat):
+    # Les pages de l'outil de Notion : une liste d'objets, montrée en JSON par la fenêtre
+    # et le téléphone, et non en chaîne Python ; la description s'arrête aux consignes
+    info = dict(INFO, server="notion", tool="notion-create-pages", title="Create Notion pages",
+                description=NOTION_DESCRIPTION)
+    pages = [{"properties": {"title": "Lancement Contoso T4"}, "icon": "🚀",
+              "content": "- [ ] Relire le rapport du T3"}]
+    chat.engine.script = [("mcp_confirm", info, {"pages": pages}), ("token", "Fait.")]
+    chat.service.send("Crée la page dans mon Notion")
+
+    request = wait_for(chat.events, "confirm.request")[0]
+    validate_event(request)
+    view = request["payload"]
+    assert view["arguments"] == {"pages": pages}
+    assert view["description"] == ("Creates one or more Notion pages with the specified "
+                                   "properties and content.")
+    assert chat.service.confirm(view["confirm_id"], True) is True
+    wait_for(chat.events, "assistant.done")
+
+
+def test_short_arguments_and_tool_descriptions():
+    # pylint: disable=protected-access
+    short = chat_service._short_args({"texte": "x" * 500, "liste": list(range(25)),
+                                      "profond": {"a": {"b": {"c": {"d": 1}}}}, "n": 3})
+    assert short["texte"] == "x" * 400 + "…"
+    assert short["liste"] == list(range(20)) + ["…"]
+    assert short["profond"] == {"a": {"b": {"c": '{"d": 1}'}}}
+    assert short["n"] == 3
+
+    describe = chat_service._tool_description
+    assert describe(None) is None and describe("  ") is None
+    assert describe("## Outil\n\nNote le **prêt** d'un livre.\n# Règles\nNe pas…") == (
+        "Note le prêt d'un livre.")
+    sentences = "Une phrase assez longue pour compter. " * 12
+    assert describe(sentences).endswith("compter.") and len(describe(sentences)) <= 300
+
+
 def test_nobody_to_answer_means_refused(chat):
     chat.ui["connected"] = False
     chat.engine.script = [("mcp_confirm", INFO, {}), ("token", "Non fait.")]
