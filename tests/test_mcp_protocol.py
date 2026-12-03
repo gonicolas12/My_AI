@@ -12,6 +12,7 @@ Tests du reste du protocole MCP et de la confirmation des outils
   sans service extérieur ni navigateur.
 """
 
+import json
 import logging
 import os
 import socket
@@ -27,7 +28,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from core import chat_orchestrator, chat_service, mcp_client, mcp_oauth, mcp_servers
+from core import (chat_orchestrator, chat_service, mcp_client, mcp_identity, mcp_oauth,
+                  mcp_servers)
 from core.ai_engine import AIEngine
 from core.i18n import tr
 from interfaces.desktop import files as local_files
@@ -507,7 +509,7 @@ _REMOTE_SERVER = textwrap.dedent('''
     import sys
     from mcp.server.auth.provider import AccessToken
     from mcp.server.auth.settings import AuthSettings
-    from mcp.server.fastmcp import FastMCP
+    from mcp.server.fastmcp import Context, FastMCP
 
     PORT, MODE = int(sys.argv[1]), sys.argv[2]
     BASE = f"http://127.0.0.1:{PORT}"
@@ -529,6 +531,11 @@ _REMOTE_SERVER = textwrap.dedent('''
         """Renvoie le texte."""
         return f"écho : {texte}"
 
+    @mcp.tool()
+    def client(ctx: Context) -> str:
+        """Identité annoncée par le client à la poignée de main (clientInfo)."""
+        return ctx.session.client_params.clientInfo.model_dump_json(exclude_none=True)
+
     @mcp.prompt()
     def resume(texte: str, ton: str = "neutre") -> str:
         """Résume un texte."""
@@ -548,7 +555,7 @@ _REMOTE_SERVER = textwrap.dedent('''
 ''')
 
 _OAUTH_SERVER = textwrap.dedent('''
-    import secrets, sys, time
+    import json, secrets, sys, time
     from mcp.server.auth.provider import (AccessToken, AuthorizationCode, RefreshToken,
                                           construct_redirect_uri)
     from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions
@@ -611,7 +618,8 @@ _OAUTH_SERVER = textwrap.dedent('''
         async def revoke_token(self, token):
             self.tokens.pop(getattr(token, "token", ""), None)
 
-    mcp = FastMCP("compte", host="127.0.0.1", port=PORT, auth_server_provider=Provider(),
+    provider = Provider()
+    mcp = FastMCP("compte", host="127.0.0.1", port=PORT, auth_server_provider=provider,
                   auth=AuthSettings(
                       issuer_url=BASE, resource_server_url=f"{BASE}/mcp",
                       client_registration_options=ClientRegistrationOptions(
@@ -622,6 +630,13 @@ _OAUTH_SERVER = textwrap.dedent('''
     def profil() -> str:
         """Profil du compte connecté."""
         return "compte : camille"
+
+    @mcp.tool()
+    def inscription() -> str:
+        """Nom, site et logo donnés par le client à son inscription (RFC 7591)."""
+        client = list(provider.clients.values())[-1]
+        return json.dumps({key: str(getattr(client, key))
+                           for key in ("client_name", "client_uri", "logo_uri")})
 
     mcp.run(transport="streamable-http")
 ''')
@@ -700,6 +715,32 @@ def test_streamable_http_with_a_token_in_the_headers(serve, monkeypatch):
         wrong.disconnect_all_sync()
 
 
+def test_servers_know_my_ai_by_its_name_version_site_and_logo(serve):
+    """Poignée de main MCP : sans clientInfo, le SDK présentait My_AI comme « mcp 0.1.0 »,
+    sans site ni logo."""
+    base = serve(_REMOTE_SERVER, "libre")
+    manager = _remote("distant", f"{base}/mcp")
+    try:
+        seen = json.loads(manager.execute_tool_sync("distant__client", {}))
+    finally:
+        manager.disconnect_all_sync()
+    assert seen == {
+        "name": "My_AI", "title": "My_AI", "version": mcp_identity.version(),
+        "websiteUrl": "https://github.com/gonicolas12/My_AI",
+        "icons": [{"src": mcp_identity.LOGO, "mimeType": "image/png", "sizes": ["256x256"]}]}
+    assert mcp_identity.version().count(".") == 2  # ai.version de config.yaml, « 9.3.0 »
+
+
+def test_the_logo_address_serves_the_app_logo_from_the_repository():
+    """Les services lisent le logo sur le dépôt public : il doit y être, en PNG 256 × 256."""
+    assert mcp_identity.LOGO == (
+        "https://raw.githubusercontent.com/gonicolas12/My_AI/main/" + mcp_identity.LOGO_PATH)
+    data = (Path(__file__).resolve().parent.parent / mcp_identity.LOGO_PATH).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    assert f"{width}x{height}" == mcp_identity.LOGO_SIZE
+
+
 def test_sse_transport_and_unreachable_server(serve):
     base = serve(_REMOTE_SERVER, "sse")
     manager = _remote("ancien", f"{base}/sse", transport="sse")
@@ -747,6 +788,10 @@ def test_oauth_sign_in_end_to_end(serve, monkeypatch):
             manager.server_status("compte"))
         assert len(opened) == 1 and "/authorize" in opened[0]
         assert manager.execute_tool_sync("compte__profil", {}) == "compte : camille"
+        # Inscription : la page d'accord du service peut montrer le nom, le site et le logo
+        assert json.loads(manager.execute_tool_sync("compte__inscription", {})) == {
+            "client_name": "My_AI", "client_uri": mcp_identity.WEBSITE,
+            "logo_uri": mcp_identity.LOGO}
         assert manager.server_status("compte")["signed_in"] is True
         assert mcp_oauth.has_tokens("compte", f"{base}/mcp")
 
