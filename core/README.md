@@ -17,7 +17,17 @@ Contenu principal
 - `modelfile.py` — Lit le bloc SYSTEM du `Modelfile` (identité, format, règles de My_AI). `with_modelfile(consignes, tools=True)` construit le prompt système d'une réponse : le Modelfile d'abord, puis les consignes de l'appel ; `tools=False` retire la section « ## Outils » quand l'appel n'offre aucun outil, et `drop_tools_section()` fait de même sur un prompt déjà construit.
 - `agent_orchestrator.py` — `AgentOrchestrator` : coordonne les agents IA spécialisés (page Agents). Gère la création à la demande des agents (`get_or_create_agent`), l'historique des tâches et l'exécution de workflows multi-agents. **Distinct** de `ChatOrchestrator` (usage exclusif page Agents).
 - `file_intent.py` — « génère/crée un fichier… » : fichier de code ou document. Un fichier dans un format de document (« un fichier PDF », « rapport.docx », « au format Excel ») part vers la génération de documents ; « calcul.py » ou « un fichier python » restent du code. Utilisé par `chat_service.py` et `ai_engine.py`.
-- `mcp_client.py` — Client MCP (Model Context Protocol). Expose les outils locaux au format MCP standardisé et permet la connexion à des serveurs MCP externes via le transport `stdio`. Utilisé par `AIEngine` pour étendre les capacités d'Ollama.
+- `agentic_executor.py` — Boucle agentique de la conversation Code (extension VS Code, page Code de la fenêtre, vue Code du téléphone, par `relay/code_hub.py`) : le modèle lit, modifie et crée des fichiers, lance des commandes et cherche dans le workspace, avec des outils qui s'exécutent dans l'extension. Sans effet sur le chat.
+- `directory_listing.py` — Outil `list_directory` : le contenu d'un dossier avec les tailles et les dates de création et de modification, le plus récent d'abord, filtré par période (`period`) au besoin.
+- `platform_paths.py` — Exemples de chemins absolus selon le système (Windows, macOS, Linux), pour les descriptions d'outils et les prompts.
+
+### Connecteurs MCP
+
+- `mcp_client.py` — Client MCP (Model Context Protocol). Expose les outils locaux au format MCP et connecte les serveurs externes, locaux (`stdio`) ou distants (Streamable HTTP, SSE) avec un jeton ou une connexion OAuth : état de chaque serveur, menu MCP à chaud, accord avant un outil qui peut modifier quelque chose, prompts et ressources. Utilisé par `AIEngine` pour étendre les capacités d'Ollama.
+- `mcp_servers.py` — Serveurs MCP du chat : les exemples de `config.yaml`, puis les choix du menu dans `data/mcp_servers.json`, ignoré par git (clés et jetons compris).
+- `mcp_oauth.py` — Connexion OAuth des serveurs distants : inscription de My_AI, page de connexion dans le navigateur, retour sur `127.0.0.1:33418`, jetons dans `data/mcp_oauth.json`, page de retour aux couleurs de My_AI.
+- `mcp_routing.py` — Outils MCP offerts au modèle, message par message : un serveur léger en entier, un gros serveur (Notion) quand le message le nomme ou que la conversation s'en sert, le tout dans un quart du contexte.
+- `mcp_identity.py` — Identité de My_AI auprès des services : son nom, sa version, son site et son logo, à la connexion (`clientInfo`) comme à l'inscription OAuth.
 
 ### Langue
 
@@ -31,11 +41,35 @@ Contenu principal
 - `shared.py` — Module anti-import-circulaire. Contient le **moteur d'embeddings partagé** (voir `embedding_engine.py`) chargé une seule fois au démarrage (stratégie offline-first puis online) pour éviter de l'instancier plusieurs fois dans les différents modules.
 - `embedding_engine.py` — Moteur d'embeddings de la mémoire et du RAG : modèle de `optimization.rag.embedding_model` (Granite Embedding 107M multilingue par défaut, même instance que `passage_embeddings.py`), repli sur `all-MiniLM-L6-v2` tant qu'il manque, `encode()` plus `encode_query()` / `encode_document()`, et nom de la collection ChromaDB de chaque modèle (`collection_name`).
 - `reranker.py` — Choix du CrossEncoder de la mémoire (`optimization.rag.reranker_model`) : `mmarco-mMiniLMv2` multilingue avec Granite (version figée, téléchargé une fois en arrière-plan, fichier par fichier), `ms-marco-MiniLM-L-6-v2` avec MiniLM, ou aucun.
+- `network.py` — Réseau au lancement : proxys standards et interception TLS d'entreprise (bundle CA personnalisé), sans couper la vérification SSL.
+- `web_cache.py` — Cache disque des recherches web, avec durée de vie et nettoyage (`data/web_cache/`).
 - `validation.py` — Validation Pydantic de toutes les entrées utilisateur. `UserQueryInput` vérifie longueur, caractères dangereux (injections `eval`, `exec`, `os.system`, etc.) et contexte additionnel. `ToolArgumentsInput` valide les arguments des appels d'outils.
+
+### Mémoire
+
+- `knowledge_base_manager.py` — Faits retenus et éditables (noms, décisions, préférences, procédures), dans `data/knowledge_base/facts.db`. Chaque fait a une portée (chat, code, projet) : la conversation de cette portée le reçoit dans son prompt, les autres le trouvent avec l'outil `search_memory`. Lit les demandes de mémoire en français et en anglais.
+- `memory_languages.py` — Demandes de mémoire (retenir, oublier) dans les dix autres langues de My_AI.
+- `chat_memory.py` — Mémoire dans le chat (fenêtre et téléphone) : ce qu'un message demande de retenir, de remplacer ou d'oublier, ou ce qu'il dit de durable, que la réponse confirme.
+- `code_memory.py` — Mémoire de la conversation Code : les faits du code et du projet ouvert vont dans le prompt système, ceux du chat restent à la demande.
+- `memory_store.py` — Accès unifié à la mémoire (lire, modifier, supprimer) : les faits et la mémoire vectorielle ChromaDB (documents et conversations).
+- `memory_documents.py` — Documents de l'onglet Documents pour le modèle : lequel lire selon la demande, sans confondre deux fichiers du même nom.
+- `document_memory.py` — Lecture d'un fichier ajouté à l'onglet Documents, par les mêmes processeurs qu'une pièce jointe ; une image est décrite par le modèle de vision.
+- `document_passages.py` — Passages d'un long document les plus proches de la question (BM25 insensible aux accents), quand le document ne tient pas dans le prompt.
 
 ### Gestion du Contexte & Conversation
 
 - `conversation.py` — `ConversationManager` : historique des échanges, sessions, sérialisation, et formatage du contexte pour les LLM.
+- `session_manager.py` — Workspaces (`data/workspaces/`) : la conversation, les documents, les agents et les réglages d'une session, sauvegardés sous un nom.
+- `conversation_search.py` — Recherche globale dans toutes les conversations sauvegardées, sémantique, sur l'index ChromaDB « conversations » mis à jour au fil de l'eau.
+- `conversation_exporter.py` — Export d'une conversation en Markdown, HTML ou PDF (`outputs/exports/`).
+- `command_history.py` — Historique des requêtes (`data/command_history.db`) : suivi, recherche et rejeu ; section « Mes requêtes » de la barre latérale.
+- `folder_indexer.py` — Dossier entier (code ou documents) rattaché à un workspace et indexé au fil de ses changements : l'IA le garde sous la main pour toutes les questions du workspace.
+- `prompt_library.py` — Bibliothèque de prompts réutilisables et de commandes `/`, avec leurs champs `{nom}` (`data/prompt_templates.json`).
+
+### Tâches planifiées
+
+- `scheduler.py` — Exécution récurrente d'un agent, d'un workflow ou d'un débat (« chaque matin à 8 h », « tous les lundis »…), tâches définies dans `data/scheduled_tasks.json`.
+- `scheduler_runner.py` — Un passage du scheduler, lancé par le Planificateur de tâches Windows pour les tâches dues quand l'appli est fermée ; il ne fait rien quand l'appli tient le verrou `data/scheduler.lock`.
 
 ### Apprentissage & RLHF
 

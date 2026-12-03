@@ -11,3 +11,4 @@ Les résultats des différentes exécutions et expérimentations sont stockés i
 | `outputs/artifacts/` | Pages HTML temporaires du volet d'aperçu |
 | `outputs/exports/` | Conversations exportées (Markdown, HTML, PDF) |
 | `outputs/scheduled/` | Rapports des tâches planifiées |
+| `outputs/mcp/` | Images et fichiers renvoyés par les outils des serveurs MCP |

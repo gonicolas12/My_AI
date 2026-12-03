@@ -216,7 +216,7 @@ pip install "mcp>=1.30.0,<2"
 
 ## ✋ Accord avant un outil
 
-Un serveur MCP peut déclarer qu'un outil ne fait que lire (`readOnlyHint`) ou qu'il peut détruire (`destructiveHint`). Avant d'appeler un outil qui n'est pas déclaré en lecture seule, le chat attend votre accord : la fenêtre ouvre une demande avec le nom de l'outil, son serveur, sa description, les arguments de l'appel, et un avertissement s'il peut supprimer ou écraser des données.
+Un serveur MCP peut déclarer qu'un outil ne fait que lire (`readOnlyHint`) ou qu'il peut détruire (`destructiveHint`). Avant d'appeler un outil qui n'est pas déclaré en lecture seule, le chat attend votre accord : la fenêtre ouvre une demande avec le nom de l'outil, son serveur, le premier paragraphe de sa description (300 caractères au plus), les arguments de l'appel en JSON (les longues chaînes coupées), et un avertissement s'il peut supprimer ou écraser des données.
 
 - **Autoriser** : cet appel seulement ;
 - **Toujours autoriser** : cet outil ne demande plus rien (champ `allowed_tools` ; « retirer », dans le menu MCP, annule) ;

@@ -578,6 +578,7 @@ Le **Model Context Protocol (MCP)** permet à l'IA d'interagir avec des outils l
 - ✅ Serveurs MCP externes sur le PC (`stdio`) ou distants (Streamable HTTP, SSE), avec un jeton ou une connexion à votre compte (OAuth)
 - ✅ Menu **Connecteurs MCP** (icône de prise, en bas de la barre latérale) : activer, couper ou ajouter un serveur en collant sa configuration JSON, sans relancer l'appli
 - ✅ Accord demandé avant un outil qui peut modifier quelque chose, dans la fenêtre ou sur le téléphone
+- ✅ My_AI se présente aux services sous son nom, avec sa version, son site et son logo (`core/mcp_identity.py`)
 - ✅ Prompts des serveurs en commandes `/serveur:prompt`, ressources jointes à un message
 - ✅ Découverte automatique des outils ; d'un gros serveur (Notion), seulement ceux qui servent le message
 - ✅ Dégradation gracieuse si le SDK n'est pas installé

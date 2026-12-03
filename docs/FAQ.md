@@ -309,6 +309,9 @@ Non, pas avec le lien seul. Le lien peut fuiter sans que personne voie votre éc
 ### L'IA conserve-t-elle mes données après fermeture ?
 Avec les **Workspaces v7.0.0**, oui ! Vos conversations sont sauvegardées automatiquement dans des espaces de travail isolés (`data/workspaces/`). Vous pouvez les charger à tout moment. Sans workspace, la mémoire de session est effacée à la fermeture.
 
+### Quand My_AI agit dans Notion ou Jira, voit-on que c'est lui ?
+En partie. My_AI agit avec **votre compte** : la page ou le ticket porte votre nom. Il se présente aux services sous son nom, avec sa version, son site et son logo, mais chaque service décide de ce qu'il en montre. **Notion** marque la modification d'un badge « IA » et note « MCP » dans l'historique de la page : il ne nomme que les outils qu'il reconnaît, comme Claude. **Jira et Confluence** ne marquent rien dans le ticket ou la page ; l'appel entre dans le journal d'audit de l'organisation, que voient les administrateurs. Une lecture ne laisse pas de trace visible. Détails dans [MCP_INTEGRATION.md](MCP_INTEGRATION.md).
+
 ## 🆕 Questions v7.0.0
 
 ### Comment utiliser l'API REST ?
