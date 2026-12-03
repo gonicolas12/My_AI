@@ -277,16 +277,60 @@ def tool_label(tool_name: str, args: Dict[str, Any], mcp_manager: Any = None) ->
     return tr(f"tool.{tool_name}", **params[tool_name]).rstrip()
 
 
+def _short_value(value: Any, limit: int, depth: int = 0) -> Any:
+    """Valeur d'argument allégée : chaîne coupée, liste ou objet gardés tels quels (20
+    éléments et 3 niveaux au plus), que la fenêtre et le téléphone montrent en JSON."""
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[:limit] + "…"
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, dict) and depth < 3:
+        items = list(value.items())
+        short = {str(key): _short_value(item, limit, depth + 1) for key, item in items[:20]}
+        if len(items) > 20:
+            short["…"] = "…"
+        return short
+    if isinstance(value, (list, tuple)) and depth < 3:
+        short = [_short_value(item, limit, depth + 1) for item in list(value)[:20]]
+        return short + ["…"] if len(value) > 20 else short
+    if isinstance(value, (dict, list, tuple)):
+        text = json.dumps(value, ensure_ascii=False, default=str)
+    else:
+        text = str(value)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
 def _short_args(args: Dict[str, Any], limit: int = 400) -> Dict[str, Any]:
-    """Arguments d'outil allégés pour l'affichage (contenu d'un fichier écrit…)."""
-    short = {}
-    for key, value in (args or {}).items():
-        if isinstance(value, str) and len(value) > limit:
-            value = value[:limit] + "…"
-        elif not isinstance(value, (str, int, float, bool, type(None))):
-            value = str(value)[:limit]
-        short[key] = value
-    return short
+    """Arguments d'outil allégés pour l'affichage (contenu d'un fichier écrit…).
+
+    Une liste ou un objet reste une liste ou un objet : str() en faisait une chaîne
+    Python que la demande d'accord montrait telle quelle (« [{'properties': … »), pour
+    les pages que crée l'outil de Notion par exemple."""
+    return {str(key): _short_value(value, limit) for key, value in (args or {}).items()}
+
+
+def _tool_description(text: Optional[str], limit: int = 300) -> Optional[str]:
+    """Début de la description d'un outil, pour la demande d'accord : son premier
+    paragraphe, sans titre ni gras Markdown. Celle d'un outil de Notion fait plusieurs
+    milliers de caractères, consignes pour le modèle comprises (« ## Core rules »), qui
+    n'aident pas à décider."""
+    first = ""
+    for block in re.split(r"\n\s*\n", (text or "").strip()):
+        lines: List[str] = []
+        for line in block.splitlines():
+            if line.lstrip().startswith("#"):
+                if lines:
+                    break
+                continue
+            lines.append(line)
+        first = " ".join(re.sub(r"\*\*|`", "", " ".join(lines)).split())
+        if first:
+            break
+    if len(first) > limit:
+        cut = first[:limit]
+        end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+        first = cut[:end + 1] if end >= limit // 2 else cut.rstrip() + "…"
+    return first or None
 
 
 def _tool_summary(tool_name: str, result: Any) -> Dict[str, Any]:
@@ -1285,7 +1329,7 @@ class ChatService:
             "server": str(info.get("server") or ""),
             "tool": str(info.get("tool") or ""),
             "title": info.get("title") or None,
-            "description": (info.get("description") or "")[:600] or None,
+            "description": _tool_description(info.get("description")),
             "destructive": bool(info.get("destructive")),
             "arguments": _short_args(arguments),
             "source": "mobile" if mobile else None,
