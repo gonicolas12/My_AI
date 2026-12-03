@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
+from . import mcp_identity
 from .i18n import current_language, tr
 
 logger = logging.getLogger(__name__)
@@ -339,8 +340,10 @@ def make_provider(server: str, url: str, *, interactive: Callable[[], bool],
             pending["callback"] = None
             on_auth_url(None)
 
+    # Nom, site et logo de My_AI : la page d'accord du service peut les montrer. Une
+    # inscription déjà gardée (data/mcp_oauth.json) les prend à la prochaine connexion.
     metadata = OAuthClientMetadata(
-        client_name="My_AI",
+        **mcp_identity.oauth_metadata(),
         redirect_uris=[AnyUrl(redirect_uri())],
         grant_types=["authorization_code", "refresh_token"],
         response_types=["code"],

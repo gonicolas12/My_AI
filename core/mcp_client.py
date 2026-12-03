@@ -63,7 +63,7 @@ except ImportError:  # pragma: no cover
     anyio = None  # type: ignore[assignment]
     httpx = None  # type: ignore[assignment]
 
-from . import mcp_oauth, mcp_routing
+from . import mcp_identity, mcp_oauth, mcp_routing
 
 
 # Délai d'un appel d'outil, sauf « timeout » dans la configuration du serveur (s)
@@ -689,8 +689,10 @@ class _MCPServerConnection:  # pylint: disable=too-many-instance-attributes
         try:
             async with AsyncExitStack() as stack:
                 transport = await self._open_transport(stack)
+                # clientInfo : le serveur sait que c'est My_AI (nom, version, site, logo)
                 self.session = await stack.enter_async_context(
-                    ClientSession(transport[0], transport[1], message_handler=self._on_message)
+                    ClientSession(transport[0], transport[1], message_handler=self._on_message,
+                                  client_info=mcp_identity.client_info())
                 )
                 # Connexion au compte (OAuth) : le temps de se connecter dans le navigateur
                 limit = CONNECT_TIMEOUT + (mcp_oauth.LOGIN_TIMEOUT if self.interactive else 0)

@@ -305,6 +305,9 @@ Capacités:
 │  SSE) avec en-têtes ou OAuth (core/mcp_oauth.py : jetons dans
 │  data/mcp_oauth.json, retour navigateur sur 127.0.0.1:33418), SDK mcp 1.30+
 │  (<2) ; schéma des outils lu en 1.x (inputSchema) comme en 2.x (input_schema)
+├─ Identité de My_AI (core/mcp_identity.py) : clientInfo à chaque connexion (nom,
+│  version de config.yaml, site, logo) ; client_name, client_uri et logo_uri à
+│  l'inscription OAuth
 ├─ Accord avant un outil qui n'est pas en lecture seule (confirm auto/always/
 │  never, allowed_tools) : confirmation_for → AIEngine._mcp_tool_refused →
 │  ChatService._confirm_tool (fenêtre confirm.request, téléphone par le bridge)
