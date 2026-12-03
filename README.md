@@ -227,6 +227,7 @@ If you notice unexpected behavior or errors after several launches, this script 
 
 - **MCP (Model Context Protocol) connectors**: external MCP servers (files, git, web pages, search…) add their tools to the chat, on the PC and from the phone. The **MCP connectors** menu (plug icon at the bottom of the sidebar) turns them on and off without restarting, shows each one's state and tools, and adds a server from the JSON configuration given in its documentation: local, or remote (HTTP, SSE) with a token or a sign-in to your account (OAuth). Before a tool that can change something, the chat asks for your approval, in the window or on the phone. The servers' prompts become `/server:prompt` commands, and their resources can be attached to a message.
 - Local tools to **read, write and move files** and **create folders**, with the **full paths** returned by the tools checked carefully, so the AI can **organize workspaces** on its own.
+- **Files by date**: the AI lists a folder with each item's size, creation and modification dates, newest first, and keeps only a period when asked ("what did I download today?").
 - A **confirmation** dialog before any **file deletion**.
 
 ### 🦙 Ollama integration: 100% local LLM

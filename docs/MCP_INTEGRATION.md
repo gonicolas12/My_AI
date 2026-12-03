@@ -20,10 +20,11 @@ L'IA a un accès direct encadré à votre PC pour travailler selon ses plans :
 - `write_local_file` : Crée ou écrit dans un fichier sur votre ordinateur.
 - `move_local_file` : Renomme ou déplace un fichier (conserve les dossiers parents grâce à Mkdir intégré).
 - `create_directory` : Crée de nouveaux dossiers de travail.
-- `search_local_files` : Explore la racine de votre PC par glob pattern (ex: `*.py`).
+- `list_directory` : Liste un dossier, avec la taille et les dates de création et de modification de chaque élément, du plus récent au plus ancien. Son paramètre `period` ne garde que ce qui a été créé ou modifié pendant une période (`today`, `yesterday`, `week`, `last_week`, `month`, `3d`, un mois, un jour, `since 20/11`, une plage…) : « Qu'est-ce que j'ai téléchargé aujourd'hui ? ».
+- `search_local_files` : Explore la racine de votre PC par glob pattern (ex: `*.py`) ; chaque fichier trouvé vient avec sa taille et ses dates.
 - `read_local_file` : Analyse et relit le contenu de n'importe quel de vos fichiers locaux.
 - `delete_local_file` : Supprime un fichier **avec confirmation utilisateur**.
-- `remember_fact` / `search_memory` : enregistre ce que l'utilisateur demande de retenir (onglet Faits du panneau Mémoire) et y recherche, avec les documents indexés.
+- `search_memory` : cherche dans la mémoire de My_AI (faits retenus, documents du panneau Mémoire). Retenir ne passe par aucun outil : My_AI lit dans vos messages ce qu'il faut retenir (voir [MEMORY.md](MEMORY.md#-mémoriser-depuis-le-chat)).
 - Et bien d'autres outils (recherche web, génération de documents, calcul…).
 
 ### 2. Serveurs MCP externes

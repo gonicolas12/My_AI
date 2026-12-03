@@ -76,6 +76,7 @@ pendant que le moteur calcule.
 - ✕ **Retirer une pièce jointe** avant l'envoi l'oublie : mémoire de session, mémoire vectorielle (base ChromaDB comprise) et analyse. Si sa lecture est en cours, elle s'arrête à la fin de la page en cours d'OCR. Le document reste en mémoire s'il sert encore : joint à un message de la conversation (ou d'une de ses variantes), à une autre pièce jointe, ou déjà chargé avant cette pièce jointe ; et il reste dans l'onglet Documents du panneau Mémoire s'il y était déjà (conversation précédente, ajout à la main)
 - 📝 **Génération de documents** Word/PDF/PowerPoint/Excel, avec aperçu au format natif — voir *Génération de Documents* plus bas
 - 🔗 **Chemins cliquables** — un fichier cité dans une réponse s'ouvre dans l'aperçu (clic droit : **Afficher dans l'Explorateur**), un dossier dans l'Explorateur ; un document ou un dossier de la Mémoire cité ouvre l'onglet Documents sur lui (voir [MEMORY.md](MEMORY.md#-documents))
+- 📂 **Fichiers du PC par date** — « Qu'est-ce que j'ai téléchargé aujourd'hui ? » : l'IA liste un dossier avec la taille et les dates de création et de modification de chaque élément, du plus récent au plus ancien, et ne garde que la période demandée (aujourd'hui, hier, la semaine dernière, depuis le 20/11…)
 - 🖼️ **Analyse d'images** par le modèle lui-même (qwen3.5 voit les images), ou par un modèle vision dédié (minicpm-v, llava…) si le `Modelfile` part d'un modèle qui ne les voit pas ; une fois la réponse finie, l'image est décrite et rangée dans l'onglet Documents du panneau Mémoire, comme les documents joints
 - 📋 **Copier-coller** images depuis presse-papiers (Ctrl+V)
 - 🎙️ **Saisie vocale locale** (faster-whisper) — voir section *Voice Mode* plus bas
@@ -1357,7 +1358,7 @@ Les workspaces sont sauvegardés dans `data/workspaces/`.
 
 ### 📜 Historique des Commandes
 
-Toutes vos requêtes sont enregistrées avec :
+Toutes vos requêtes sont enregistrées ; la section **Mes requêtes** de la barre latérale les montre, pour en renvoyer une (champ « Filtrer mes requêtes… »). L'historique offre :
 - **Recherche plein texte** dans les requêtes et réponses
 - **Système de favoris** pour marquer les requêtes importantes
 - **Statistiques** : total, répartition par agent, plage de dates
