@@ -166,6 +166,19 @@ Les exemples `git` et `fetch` demandent [uv](https://docs.astral.sh/uv/) (`uvx`)
 - **Connexion proposée par le serveur** : un serveur ajouté sans OAuth qui refuse l'accès en annonçant sa connexion par compte (en-tête `WWW-Authenticate` avec `resource_metadata`, comme le prévoit la spécification MCP) affiche directement « Se connecter », qui active OAuth pour lui.
 - **Serveur injoignable** : adresse fausse, service arrêté ou réseau coupé ; « Relancer » réessaie.
 
+## 🪪 Comment My_AI se présente aux services
+
+My_AI donne son identité à chaque serveur (`core/mcp_identity.py`) :
+
+- **À la connexion** (poignée de main MCP, `clientInfo`) : le nom **My_AI**, sa version (`ai.version` de `config.yaml`), l'adresse du dépôt GitHub et son logo (`interfaces/desktop/assets/my_ai.png`, PNG 256 × 256, servi par le dépôt public). Avant le 03/12/2026, le SDK le présentait comme « mcp 0.1.0 », sans site ni logo.
+- **À l'inscription OAuth** d'un serveur distant : `client_name`, `client_uri` et `logo_uri`, que la page d'accord du service peut montrer. Notion les accepte et les garde. Une inscription déjà gardée dans `data/mcp_oauth.json` les prend à la prochaine connexion (« Se déconnecter » puis « Se connecter »).
+
+Chaque service décide ensuite de ce qu'il montre :
+
+- **Notion** : la modification est faite avec votre compte, et Notion la marque d'un badge « IA » à côté de « Dernière modification ». Son historique (outil `notion-get-version-changes`) note `source: "mcp"` et, pour un outil qu'il ne reconnaît pas, `source_name: "MCP"`, quelle que soit l'identité envoyée : vérifié le 03/12/2026 sur une page test, avec l'ancienne puis la nouvelle identité. Claude, qu'il reconnaît, y est nommé « Claude ».
+- **Jira et Confluence** (serveur MCP d'Atlassian) : d'après la documentation d'Atlassian, l'action est faite avec le compte de l'utilisateur, et chaque appel d'outil entre dans le journal d'audit de l'organisation, que voient les administrateurs ; le ticket ou la page n'en porte pas de marque.
+- **Lecture** : elle ne laisse pas de trace visible pour les autres utilisateurs.
+
 ## 💬 Prompts et ressources
 
 **Prompts** : chaque prompt d'un serveur connecté devient une commande du chat, `/serveur:prompt`, proposée avec celles de la bibliothèque de prompts quand vous tapez « / » (marquée MCP), dans la fenêtre comme sur le téléphone. Ses arguments se donnent en `nom=valeur` (entre guillemets s'il y a des espaces) ; le reste du texte va au premier argument requis encore vide :
