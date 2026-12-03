@@ -78,7 +78,8 @@ exactly as before.
 
 - **VS Code** ≥ 1.85.
 - A **My_AI host PC** running the Relay (any machine where you can launch
-  My_AI). The Relay button is in the GUI's left sidebar.
+  My_AI). The Relay button is at the top of the GUI's left sidebar, under Code
+  (at the bottom in earlier My_AI versions).
 - An **Internet connection** on both ends (the encrypted tunnel goes
   through Cloudflare or localhost.run).
 
@@ -87,7 +88,7 @@ exactly as before.
 ### 1. Start the Relay on the host PC
 
 1. Launch My_AI on the PC where the model runs.
-2. Click **Relay** at the bottom of the sidebar (or press Ctrl+R).
+2. Click **Relay** at the top of the sidebar, under **Code** (or press Ctrl+R).
 3. Wait until at least one tunnel is "active" (status turns green).
 
 ### 2. Copy the connection string
