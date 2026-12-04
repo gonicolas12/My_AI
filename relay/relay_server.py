@@ -43,6 +43,8 @@ from core import i18n
 from core.code_memory import code_memory_for
 from core.config import get_config
 from core.i18n import tr
+from core.skill_tools import commands as skill_commands
+from core.skills import library as skill_library
 from utils.logger import setup_logger
 
 from .relay_bridge import RelayBridge, RelayMessage
@@ -1031,6 +1033,20 @@ class RelayServer:
                     ]
                 except Exception as exc:  # pragma: no cover - dégradation gracieuse
                     logger.warning("Lecture prompts échouée: %s", exc)
+            # Skills activés (« /nom-du-skill demande ») : le PC les déroule à l'envoi
+            # (core/skill_tools.expand_command) ; une commande de la bibliothèque du
+            # même nom passe devant
+            taken = {item["command"] for item in prompts}
+            try:
+                prompts += [
+                    {"id": f"skill:{item['command']}", "command": item["command"],
+                     "title": item["title"], "description": item["description"],
+                     "content": "", "skill": True}
+                    for item in skill_commands(skill_library())
+                    if item["command"] not in taken
+                ]
+            except Exception as exc:  # pragma: no cover - dégradation gracieuse
+                logger.warning("Skills non lus : %s", exc)
             # Prompts des serveurs MCP connectés (« /serveur:prompt ») : le PC les
             # déroule à l'envoi, le téléphone n'en insère que la commande
             prompt_commands = getattr(getattr(server.ai_engine, "mcp_manager", None),
@@ -3062,9 +3078,11 @@ def _resolve_ollama_for_agentic(server: "RelayServer") -> Optional[Dict[str, Any
     """Extrait l'URL Ollama, le modèle et la fenêtre de contexte de l'AIEngine du server.
 
     Retourne ``{"chat_url": str, "model": str, "num_ctx": int, "describe_image":
-    callable | None, "memory": CodeMemory | None}`` (images jointes décrites par
-    le modèle vision ; mémoire de My_AI, core/code_memory.py) ou ``None`` si
-    rien d'utilisable n'est dispo (ex: moteur pas encore initialisé).
+    callable | None, "memory": CodeMemory | None, "prompts": PromptLibrary | None,
+    "expand_prompt": callable | None}`` (images jointes décrites par le modèle
+    vision ; mémoire de My_AI, core/code_memory.py ; « /commande » de la
+    bibliothèque de prompts et des serveurs MCP, déroulées comme dans le chat) ou
+    ``None`` si rien d'utilisable n'est dispo (ex: moteur pas encore initialisé).
     """
     engine = server.ai_engine
     if engine is None:
@@ -3089,7 +3107,10 @@ def _resolve_ollama_for_agentic(server: "RelayServer") -> Optional[Dict[str, Any
         num_ctx = int(getattr(local_llm, "gen_num_ctx", 32768))
         return {"chat_url": str(chat_url), "model": str(model), "num_ctx": num_ctx,
                 "describe_image": getattr(local_llm, "describe_image", None),
-                "memory": code_memory_for(engine)}
+                "memory": code_memory_for(engine),
+                "prompts": getattr(engine, "prompt_library", None),
+                "expand_prompt": getattr(getattr(engine, "mcp_manager", None),
+                                         "expand_prompt", None)}
     except Exception as exc:
         logger.warning("Impossible de résoudre la config Ollama agentique : %s", exc)
         return None

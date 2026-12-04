@@ -4,7 +4,7 @@ import { memo, useCallback, useMemo } from 'react';
 import { RobotLogo } from '../../components/ui/RobotLogo';
 import { type Translate, useLocale, useT } from '../../i18n';
 import { baseName, messageArtifacts } from '../../lib/artifacts';
-import type { MessageView, NearFolder, ToolCallView } from '../../lib/events';
+import type { MessageView, NearFolder, SkillCardView, ToolCallView } from '../../lib/events';
 import { formatDecimal, formatDuration, formatTime } from '../../lib/format';
 import type { LiveTurn } from '../../stores/chatReducer';
 import { showInMemory } from '../../stores/memory';
@@ -18,12 +18,14 @@ import { CopyButton, MessageActions } from './MessageActions';
 import { RegenerateButton, SpeakButton, StarRating } from './MessageControls';
 import { buildParts, textIndex } from './parts';
 import { Reasoning } from './Reasoning';
+import { SkillCards } from './SkillCard';
 import { SourcesButton } from './SourcesButton';
 import { ToolRow } from './ToolRow';
 import { toolText } from './tools';
 
 const NO_TOOLS: ToolCallView[] = [];
 const NO_DOCUMENTS: string[] = [];
+const NO_SKILLS: SkillCardView[] = [];
 
 /**
  * Bloc « Réflexion » en attente : requête complexe (comme Tk, affiché dès
@@ -143,6 +145,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   const tools = live ? live.tools : (message?.tool_calls ?? NO_TOOLS);
   const thinking = live ? live.thinking : (message?.thinking ?? '');
   const documents = live ? live.documents : (message?.documents ?? NO_DOCUMENTS);
+  // Skills créés ou modifiés par la réponse : leurs cartes, sous elle
+  const skills = live ? live.skills : (message?.skills ?? NO_SKILLS);
   // Bloc « 📚 Sources » final : hors du texte affiché, sous le bouton Sources
   const { body, sources } = useMemo(() => splitSources(text), [text]);
   const parts = useMemo(() => buildParts(body, tools), [body, tools]);
@@ -271,6 +275,8 @@ export const AssistantMessage = memo(function AssistantMessage({
           />
         );
       })}
+
+      <SkillCards skills={skills} />
 
       {message?.interrupted ? (
         <div className="mt-1 inline-flex items-center gap-1.5 text-xs text-warning">

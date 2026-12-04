@@ -35,6 +35,7 @@ from interfaces.desktop.memory import MemoryService
 from interfaces.desktop.model_setup import FirstLaunch, ModelJobs, OllamaSetup
 from interfaces.desktop.prompts import PromptsService
 from interfaces.desktop.resources import ResourcesService
+from interfaces.desktop.skills import SkillsService
 from interfaces.desktop.schedule import ScheduleService
 from interfaces.desktop.server import DesktopServer
 from interfaces.desktop.settings import SettingsService
@@ -161,6 +162,10 @@ class DesktopApp:
         self._settings: Optional[SettingsService] = None
         self._memory: Optional[MemoryService] = None
         self._prompts: Optional[PromptsService] = None
+        self._skills: Optional[SkillsService] = None
+        # Des skills existent : les outils skills sont offerts au modèle du chat
+        # (relu d'avance quand cela change, _skills_changed)
+        self._has_skills: Optional[bool] = None
         self._services_lock = threading.RLock()
 
         self._lock = threading.Lock()
@@ -384,6 +389,8 @@ class DesktopApp:
         # Chat mobile : traité ici, fenêtre ouverte ou non
         self.chat.attach_bridge(RelayBridge())
         self._watch_mcp()
+        # Skills changés par le chat ou la conversation Code : publiés dès le lancement
+        _ = self.skills
 
     def _watch_mcp(self) -> None:
         """État des serveurs MCP publié à chaque changement (événement mcp.status,
@@ -492,6 +499,34 @@ class DesktopApp:
             if self._prompts is None:
                 self._prompts = PromptsService(lambda: self.engine)
             return self._prompts
+
+    @property
+    def skills(self) -> SkillsService:
+        """Skills du panneau ; chaque changement (panneau, chat, conversation Code,
+        import) est publié à la fenêtre (skills.changed)."""
+        with self._services_lock:
+            if self._skills is None:
+                self._skills = SkillsService()
+                library = self._skills.library()
+                library.add_listener(self._skills_changed)
+                try:
+                    self._has_skills = bool(library.list())
+                except Exception:  # pylint: disable=broad-except
+                    self._has_skills = None
+            return self._skills
+
+    def _skills_changed(self, action: str, skill: Dict[str, Any]) -> None:
+        """Un skill a changé : le panneau ouvert se relit. Le premier skill créé, ou
+        le dernier supprimé, change les outils offerts au modèle du chat : son
+        prompt est relu d'avance (AIEngine.prime_chat_prompt)."""
+        self.bus.publish("skills.changed", {"action": action, "skill": skill})
+        try:
+            has_skills = bool(self.skills.library().list())
+        except Exception:  # pylint: disable=broad-except
+            return
+        previous, self._has_skills = self._has_skills, has_skills
+        if previous is not None and previous != has_skills and self.chat is not None:
+            self.chat.prime_prompt()
 
     def notify(self, level: str, message: str) -> None:
         """Notification brève dans la fenêtre (show_notification de Tk)."""

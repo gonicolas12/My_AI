@@ -34,13 +34,13 @@ from core.code_memory import (
 from core.knowledge_base_manager import (
     SCOPE_CHAT,
     SCOPE_PROJECT,
-    asks_to_forget,
-    asks_to_remember,
+    asks_memory,
     content_words,
     extract_remember_request,
     fact_scope,
     is_assistant_fact,
     message_language,
+    names_a_skill,
     project_name,
 )
 from core.memory_languages import Part, message_parts, word_count
@@ -530,8 +530,9 @@ class ChatMemory:
     @staticmethod
     def asks(message: str) -> bool:
         """Le message demande-t-il de retenir ou d'oublier quelque chose ? La mémoire
-        change alors avant la réponse, qui le confirme."""
-        return bool(message) and (asks_to_remember(message) or asks_to_forget(message))
+        change alors avant la réponse, qui le confirme. Pas une demande qui vise un skill
+        (« oublie le skill pdf-outils ») : elle va au skill (asks_memory)."""
+        return asks_memory(message)
 
     def update(self, message: str, context: Sequence[Tuple[str, str]] = (),
                llm: Optional[Dict[str, Any]] = None, asked: Optional[bool] = None,
@@ -553,6 +554,14 @@ class ChatMemory:
         elsewhere = not asked and bool(message_language(message))
         if not asked and word_count(message) < (
                 _MIN_SPONTANEOUS_WORDS_ELSEWHERE if elsewhere else _MIN_SPONTANEOUS_WORDS):
+            return None
+        if not asked and names_a_skill(message):
+            # Ce qu'on demande à un skill va dans le skill (core/skill_tools.py). Lu, le
+            # vrai modèle en tirait des consignes pour toutes les réponses : « tu veux
+            # que je t'aide à rédiger des comptes rendus de réunion » (5 fois sur 5),
+            # « crée des objets d'emails courts et sans jargon » (3 sur 3) ; et de ce
+            # qu'il y dit de lui, « je ne m'en sers plus » (« Supprime le skill
+            # pdf-outils, je ne m'en sers plus », 3 sur 3). « Retiens que… » le garde
             return None
         reader = self._reader(llm) if self._reader is not None and llm else None
         if not asked and reader is None:

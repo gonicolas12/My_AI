@@ -778,6 +778,89 @@ def test_phone_code_view_links_the_files_a_reply_cites(hub, loop, tmp_path):
     assert failed["status"] == "error" and "links" not in failed
 
 
+# ── Commandes « / » dans la conversation Code ─────────────────────────────────
+
+
+def _commands_hub(hub, tmp_path, **extra):
+    """Le hub avec la bibliothèque de prompts de l'appli et un serveur MCP « notion »
+    joué par le test (« /notion:resume page »)."""
+    from core.mcp_client import MCPPromptError  # pylint: disable=import-outside-toplevel
+    from core.prompt_library import PromptLibrary  # pylint: disable=import-outside-toplevel
+
+    prompts = PromptLibrary(str(tmp_path / "prompts.json"))
+    prompts.add("Relance", "Écris une relance polie à {arguments}.", command="relance")
+
+    def expand_prompt(text):
+        if not text.startswith("/notion:resume"):
+            return None
+        page = text[len("/notion:resume"):].strip()
+        if not page:
+            raise MCPPromptError(missing=["page"])
+        return f"Résume la page Notion {page}."
+
+    hub.set_llm_resolver(lambda: {**LLM, "prompts": prompts, "expand_prompt": expand_prompt,
+                                  **extra})
+    seen = []
+
+    async def remember(run):
+        seen.append(run["user_message"])
+        return "Ok."
+
+    FakeExecutor.script = remember
+    return seen
+
+
+def test_code_conversation_expands_library_and_mcp_commands(hub, loop, tmp_path):
+    """Le menu « / » de VS Code propose les prompts de la bibliothèque et des serveurs
+    MCP, mais seuls les skills étaient déroulés : le modèle recevait « /relance Paul »
+    tel quel. Même ordre que le chat (core/chat_service.py) : la bibliothèque passe
+    devant un skill du même nom, puis MCP ; la conversation garde ce qui a été tapé."""
+    from core import skills as skills_module  # pylint: disable=import-outside-toplevel
+
+    skills_module.library().create("relance", "Relances. À utiliser pour relancer.",
+                                   "# Relance\n\n- Sois bref")
+    seen = _commands_hub(hub, tmp_path)
+    _link, vscode = connect_vscode(hub, loop)
+    typed = ["/relance Paul", "/notion:resume Roadmap", "/inconnu texte", "/notion:resume"]
+    for index, message in enumerate(typed, 1):
+        hub.send(message, "vscode")
+        wait_until(lambda count=index: len(vscode.of("response")) == count)
+
+    assert seen == ["Écris une relance polie à Paul.", "Résume la page Notion Roadmap.",
+                    "/inconnu texte"]
+    # Un argument requis manque : dit dans la réponse, sans appeler le modèle
+    missing = vscode.of("response")[-1]
+    assert missing["status"] == "error"
+    assert missing["message"] == tr("mcp.promptMissing", command="/notion:resume", names="page")
+    users = [m["text"] for m in hub.snapshot()["messages"] if m["role"] == "user"]
+    assert users == typed
+
+
+def test_a_command_expanded_in_the_code_conversation_is_not_read_by_memory(hub, loop, tmp_path):
+    """Comme dans le chat (memory_text) : le prompt déroulé n'est pas ce qu'il a écrit, la
+    mémoire ne le lit pas ; un message tapé reste lu."""
+    calls = []
+
+    def reader(message, _context, _known, _project, asked):
+        calls.append((message, asked))
+        return Reading([], [])
+
+    kb = KnowledgeBaseManager(db_path=str(tmp_path / "facts.db"))
+    try:
+        memory = CodeMemory(kb, reader=lambda _llm: reader)
+        seen = _commands_hub(hub, tmp_path, memory=memory)
+        _link, vscode = connect_vscode(hub, loop)
+        hub.send("/relance Paul pour le devis de la cuisine", "vscode")
+        wait_until(lambda: len(vscode.of("response")) == 1)
+        hub.send("Dans ce projet, les tests sont toujours écrits avec pytest.", "vscode")
+        wait_until(lambda: len(vscode.of("response")) == 2)
+        wait_until(lambda: len(calls) == 1)
+    finally:
+        kb.close()
+    assert seen[0] == "Écris une relance polie à Paul pour le devis de la cuisine."
+    assert calls == [("Dans ce projet, les tests sont toujours écrits avec pytest.", False)]
+
+
 # ── Mémoire de My_AI dans la conversation Code ───────────────────────────────
 
 

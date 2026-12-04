@@ -38,6 +38,7 @@ import requests
 from core.knowledge_base_manager import (
     SCOPE_CODE,
     SCOPE_PROJECT,
+    asks_memory,
     asks_to_forget,
     asks_to_remember,
     content_words,
@@ -48,6 +49,7 @@ from core.knowledge_base_manager import (
     is_only_remember_request,
     is_rememberable,
     memorization_confirmation,
+    names_a_skill,
     only_asks_to_forget,
     only_asks_to_remember,
     project_name,
@@ -1017,8 +1019,10 @@ class CodeMemory:
     @staticmethod
     def asks(message: str) -> bool:
         """Le message demande-t-il de retenir ou d'oublier quelque chose ? La mémoire
-        change alors avant la réponse, qui le confirme (update, asked)."""
-        return bool(message) and (asks_to_remember(message) or asks_to_forget(message))
+        change alors avant la réponse, qui le confirme (update, asked). Pas une demande
+        qui vise un skill (« oublie le skill pdf-outils ») : elle va au skill
+        (asks_memory)."""
+        return asks_memory(message)
 
     def update(self, message: str, roots: Sequence[str],
                context: Sequence[Tuple[str, str]] = (),
@@ -1054,6 +1058,10 @@ class CodeMemory:
         if asked is None:
             asked = self.asks(message)
         if not asked and word_count(message) < _MIN_SPONTANEOUS_WORDS:
+            return None
+        if not asked and names_a_skill(message):
+            # Ce qu'on demande à un skill va dans le skill (core/skill_tools.py), comme
+            # dans le chat (core/chat_memory.py) : « retiens que… » le garde
             return None
         reader = self._reader(llm) if self._reader is not None and llm else None
         if not asked and reader is None:

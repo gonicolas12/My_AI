@@ -1,11 +1,11 @@
 /*
- * Panneaux de la fenêtre : Réglages, Mémoire, Prompts, Relay, MCP, Aide. Ce sont
- * des dialogues internes (jamais une seconde fenêtre), un seul à la fois.
+ * Panneaux de la fenêtre : Réglages, Mémoire, Prompts, Skills, Relay, MCP, Aide.
+ * Ce sont des dialogues internes (jamais une seconde fenêtre), un seul à la fois.
  */
 
 import { create } from 'zustand';
 
-export type PanelId = 'settings' | 'memory' | 'prompts' | 'relay' | 'mcp' | 'help';
+export type PanelId = 'settings' | 'memory' | 'prompts' | 'skills' | 'relay' | 'mcp' | 'help';
 
 interface PanelsState {
   open: PanelId | null;

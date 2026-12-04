@@ -161,10 +161,11 @@ Si vous observez des comportements inattendus ou des erreurs après plusieurs la
 | 🧠 **Mode Thinking** | Pour les requêtes complexes, l'IA réfléchit étape par étape avant de répondre : bloc « Réflexion » repliable, texte animé pendant la génération |
 | 🔍 **Recherche Internet** | Informations en temps réel via DuckDuckGo (Yahoo et Wikipédia en secours), sources numérotées `[n]` cliquables |
 | 🎨 **Aperçu Artifacts** | Volet de rendu live HTML/CSS/SVG et des documents générés |
-| ⚡ **Slash commands** | Tapez `/` en début de saisie : autocomplétion de prompts réutilisables (`/code`, `/résume`, `/traduis`…), expansés à l'envoi en un prompt détaillé, la bulle gardant la commande courte |
+| ⚡ **Slash commands** | Tapez `/` en début de saisie : autocomplétion de prompts réutilisables (`/code`, `/résume`, `/traduis`…) et des skills, expansés à l'envoi en un prompt détaillé, la bulle gardant la commande courte |
+| 🧩 **Skills** | Savoir-faire réutilisables au format **SKILL.md** de Claude et ChatGPT (nom, description qui dit quand s'en servir, instructions en Markdown, fichiers éventuels). My_AI applique un skill de lui-même quand une demande y correspond, quand vous le nommez, ou par `/nom-du-skill`. Un panneau **Skills** les crée, les modifie, les active ou les coupe, les supprime, les **importe** (`.md`, `.zip`, `.skill`, aussi par glisser-déposer) et les **exporte** ; dans le chat et la conversation Code, My_AI crée, modifie et supprime des skills quand vous le demandez (il demande votre accord avant de supprimer), et la fenêtre en montre une carte cliquable sous la réponse |
 | 🎹 **Palette de commandes** | Ctrl+K : toutes les actions de l'appli au clavier |
-| 🧭 **Barre latérale** | Conversations, recherche sémantique globale sur toutes les conversations, dossiers du projet, « Mes requêtes » (celles déjà tapées, à renvoyer) |
-| 💼 **Multi-workspaces** | Sessions isolées avec sauvegarde automatique, export Markdown, HTML et PDF dans toutes les langues |
+| 🧭 **Barre latérale** | Conversations, recherche sémantique globale sur toutes les conversations, dossiers du projet, « Mes requêtes » (celles déjà tapées, à renvoyer) ; en bas, Réglages, lecture automatique, connecteurs MCP, Mémoire, Prompts et Skills |
+| 💼 **Multi-workspaces** | Sessions isolées avec sauvegarde automatique, export Markdown, HTML et PDF dans toutes les langues (bouton **Exporter** en haut à droite de la conversation, à gauche de l'Aide) |
 | 🎓 **Feedback RLHF** | Notation 1-5 étoiles sous chaque réponse, apprentissage automatique depuis vos retours |
 
 ### 🤖 Agents IA
@@ -225,7 +226,7 @@ Si vous observez des comportements inattendus ou des erreurs après plusieurs la
 
 ### 🔌 MCP et accès à tout le PC
 
-- **Connecteurs MCP (Model Context Protocol)** : des serveurs MCP externes (fichiers, git, pages web, recherche…) ajoutent leurs outils au chat, sur le PC et depuis le téléphone. Le menu **Connecteurs MCP** (icône de prise en bas de la barre latérale) les active ou les coupe sans relancer l'appli, montre l'état et les outils de chacun, et ajoute un serveur à partir de la configuration JSON donnée par sa documentation : local, ou distant (HTTP, SSE) avec un jeton ou une connexion à votre compte (OAuth). Avant un outil qui peut modifier quelque chose, le chat demande votre accord, dans la fenêtre ou sur le téléphone. Les prompts des serveurs deviennent des commandes `/serveur:prompt`, et leurs ressources se joignent à un message.
+- **Connecteurs MCP (Model Context Protocol)** : des serveurs MCP externes (fichiers, git, pages web, recherche…) ajoutent leurs outils au chat, sur le PC et depuis le téléphone. Le menu **Connecteurs MCP** (icône de prise en bas de la barre latérale, après Réglages et la lecture automatique) les active ou les coupe sans relancer l'appli, montre l'état et les outils de chacun, et ajoute un serveur à partir de la configuration JSON donnée par sa documentation : local, ou distant (HTTP, SSE) avec un jeton ou une connexion à votre compte (OAuth). Avant un outil qui peut modifier quelque chose, le chat demande votre accord, dans la fenêtre ou sur le téléphone. Les prompts des serveurs deviennent des commandes `/serveur:prompt`, et leurs ressources se joignent à un message.
 - Outils locaux pour **lire, écrire, déplacer des fichiers** et **créer des dossiers**, avec vérification des **chemins complets** retournés par les outils : l'IA peut **organiser les espaces de travail** de manière autonome.
 - **Fichiers par date** : l'IA liste un dossier avec la taille et les dates de création et de modification de chaque élément, du plus récent au plus ancien, et ne garde qu'une période quand on la demande (« qu'est-ce que j'ai téléchargé aujourd'hui ? »).
 - Dialogue de **confirmation** avant toute **suppression de fichier**.
@@ -297,15 +298,15 @@ relay:
 2. Dans VS Code : installez l'extension **My_AI Relay** depuis le Marketplace → ouvrez la vue dans la sidebar → **Coller la chaîne de connexion** → saisissez le **code d'accès** affiché sous le QR code
 3. À la connexion, l'extension s'identifie comme client `vscode` auprès du Relay et active le mode agentique. Demandez par exemple *« scaffold un projet Vite + React avec un router et un composant Header »* : vous verrez chaque `write_file` / `run_command` apparaître comme une carte dépliable dans le chat, avec demande d'approbation pour les opérations destructives.
 
-> **Une conversation Code, trois endroits.** La conversation de VS Code s'affiche aussi sur la page **Code** de l'application desktop (bouton **Code** en haut de la barre latérale) et dans la vue **Code** du téléphone (bouton `</>` à gauche de **Chat**) : un message tapé là part à l'extension, qui agit dans son workspace, et la réponse arrive en streaming partout. Sur la page du PC, un message peut porter les pièces jointes du chat (documents, code, images décrites par le modèle vision) et se dicter avec la saisie vocale locale. Comme le chat, la page a son volet d'aperçu à droite : les pièces jointes d'un message envoyé, les fichiers qu'une réponse cite ou nomme (chemins relatifs au workspace de VS Code compris) et ses blocs HTML ou SVG s'y ouvrent. Une écriture ou une commande shell demandée depuis le PC ou le téléphone attend une approbation, donnée depuis n'importe lequel des trois. Le chat classique (téléphone + desktop) reste séparé : rien de lui n'arrive dans VS Code, et inversement. Il garde le pipeline classique avec les MCP locaux complets : le mode agentique est réservé à la conversation Code.
+> **Une conversation Code, trois endroits.** La conversation de VS Code s'affiche aussi sur la page **Code** de l'application desktop (bouton **Code** en haut de la barre latérale) et dans la vue **Code** du téléphone (bouton `</>` à gauche de **Chat**) : un message tapé là part à l'extension, qui agit dans son workspace, et la réponse arrive en streaming partout. Sur la page du PC, un message peut porter les pièces jointes du chat (documents, code, images décrites par le modèle vision) et se dicter avec la saisie vocale locale. Comme le chat, la page a son volet d'aperçu à droite : les pièces jointes d'un message envoyé, les fichiers qu'une réponse cite ou nomme (chemins relatifs au workspace de VS Code compris) et ses blocs HTML ou SVG s'y ouvrent. Une écriture ou une commande shell demandée depuis le PC ou le téléphone attend une approbation, donnée depuis n'importe lequel des trois, comme la suppression d'un skill. Un skill créé ou modifié dans la conversation a sa carte cliquable sur la page Code du PC seulement. Le chat classique (téléphone + desktop) reste séparé : rien de lui n'arrive dans VS Code, et inversement. Il garde le pipeline classique avec les MCP locaux complets : le mode agentique est réservé à la conversation Code.
 
 ### Caractéristiques
 
 | Fonctionnalité | Détail |
 |---|---|
-| 🤖 **Mode agentique** | 10 outils exposés au LLM (`read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep`, `run_command`, `get_active_editor`, `open_file`, et `search_memory` exécuté sur le PC) avec boucle de raisonnement multi-étapes ; « retiens que… » enregistre un fait pour le projet ouvert |
+| 🤖 **Mode agentique** | 10 outils exposés au LLM (`read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep`, `run_command`, `get_active_editor`, `open_file`, et `search_memory` exécuté sur le PC), plus les 4 outils des skills (sur le PC aussi, offerts dès que des skills existent ou que le message en parle), avec boucle de raisonnement multi-étapes ; « retiens que… » enregistre un fait pour le projet ouvert |
 | 📎 **Menu `@`** | Taper `@` attache un fichier au message, ou un **dossier** comme contexte **@codebase** persistant (indexé côté hôte, un seul contexte par projet) |
-| ⚡ **Slash commands** | Autocomplétion `/` des prompts My_AI, expansés en prompt détaillé à l'envoi (la bulle garde la commande courte) |
+| ⚡ **Slash commands** | Autocomplétion `/` des prompts My_AI, des skills et des prompts des serveurs MCP, déroulés sur le PC à l'envoi, dans le même ordre que le chat (la bulle garde la commande courte) |
 | ⏹️ **Bouton STOP** | Interrompt en un clic toute la génération du tour : LLM **et** boucle d'outils agentique (appels en attente compris). **Clear** (« Effacer ») pendant une génération l'arrête aussi |
 | 🛟 **Garde-fou anti-boucle** | Détection des réécritures répétées du même fichier pour éviter qu'un agent ne tourne en rond |
 | 🛡️ **Sandbox workspace** | Tous les chemins sont résolus à partir du workspace VS Code ouvert. Toute sortie hors workspace nécessite une approbation modale par chemin |
@@ -342,6 +343,7 @@ code --install-extension gonicolas12.my-ai
 | [🧠 Mémoire (contrôle)](docs/MEMORY.md) | Voir / éditer / supprimer ce que l'IA sait (faits + vecteurs) |
 | [🔎 Recherche globale](docs/CONVERSATION_SEARCH.md) | Recherche sémantique sur toutes les conversations |
 | [⚡ Bibliothèque de prompts](docs/PROMPT_LIBRARY.md) | Slash commands |
+| [🧩 Skills](docs/SKILLS.md) | Savoir-faire SKILL.md : panneau, import/export, usage et modification depuis le chat et la conversation Code |
 | [📁 Contexte @codebase](docs/CODEBASE.md) | Attacher un dossier projet entier en RAG persistant |
 | [📋 Usage](docs/USAGE.md) | Exemples d'utilisation et workflows |
 | [📝 Changelog](docs/CHANGELOG.md) | Historique des mises à jour |
@@ -362,7 +364,7 @@ code --install-extension gonicolas12.my-ai
 
 ```
 My_AI/
-├── core/              # Moteur IA, orchestration du chat et des agents, mémoire, scheduler, API REST
+├── core/              # Moteur IA, orchestration du chat et des agents, mémoire, skills, scheduler, API REST
 ├── frontend/          # Interface web (React + TypeScript, Vite), build versionné dans frontend/dist
 ├── interfaces/        # Fenêtre native (pywebview) et son serveur local, CLI
 ├── models/            # Agents, gestionnaire Ollama, recherche internet, génération d'images

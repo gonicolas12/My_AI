@@ -977,6 +977,36 @@ def test_forgetting_what_is_not_in_memory_removes_nothing(kb, ollama, monkeypatc
         {"role": "assistant", "content": answer}]
 
 
+def test_a_request_about_a_skill_goes_to_the_model_not_to_memory(kb, ollama, monkeypatch):
+    """« Oublie le skill pdf-outils » et « Retiens dans le skill revue-code que… » visent
+    un skill : la mémoire n'y lit rien, ne répond pas « rien à oublier » à la place du
+    modèle, qui reçoit la demande (ses outils de skills la font). Une demande à la
+    mémoire qui parle d'un skill, même pas de lui, est retenue."""
+    remembered = "Retiens que le skill pdf-outils ne marche pas avec les PDF scannés."
+    reader = _reading(monkeypatch, {
+        remembered: (["le skill pdf-outils ne marche pas avec les PDF scannés"], [])})
+    skills = ("Oublie le skill pdf-outils.",
+              "Retiens dans le skill revue-code que les noms doivent être explicites.")
+    ollama.replies += [f"D'accord, c'est fait pour ta demande : {message}" for message in skills]
+    engine, calls = _engine(kb), []
+
+    answers = [engine.process_query_stream(message, on_token=lambda _token: None,
+                                           on_tool_call=lambda name, args: calls.append(name))
+               for message in skills]
+
+    assert [_question(request) for request in ollama.requests] == list(skills)
+    assert all("rien à oublier" not in answer for answer in answers)
+    assert calls == [] and not reader.calls and not kb.get_all_facts()
+
+    engine.process_query_stream(remembered, on_token=lambda _token: None,
+                                on_tool_call=lambda name, args: calls.append(name))
+
+    assert [call["asked"] for call in reader.calls] == [True]
+    assert [fact["value"] for fact in kb.get_all_facts()] == [
+        "le skill pdf-outils ne marche pas avec les PDF scannés"]
+    assert calls == ["remember_fact"]
+
+
 def test_forgetting_what_is_not_in_memory_with_another_request(kb, ollama, monkeypatch):
     """Rien à oublier, et autre chose à faire : le modèle répond, et le bloc
     MÉMORISATION lui donne la phrase attendue au lieu de « j'ai oublié… »."""
@@ -1448,6 +1478,42 @@ def test_a_question_is_not_kept_as_an_instruction(kb):
 
     assert sorted(fact["value"] for fact in kb.get_all_facts()) == [
         "tu dois me tutoyer", "tu dois toujours faire des réponses courtes"]
+
+
+def test_a_message_about_a_skill_is_read_only_when_asked(kb):
+    """Sans demande, ce qu'on demande à un skill va dans le skill : de « Crée un skill
+    qui m'aide à rédiger des comptes rendus de réunion. », le vrai modèle retenait « tu
+    veux que je t'aide à rédiger des comptes rendus de réunion », de « …toujours un objet
+    court, jamais de jargon. », « crée des objets d'emails courts et sans jargon », et de
+    « Supprime le skill pdf-outils, je ne m'en sers plus », « je ne m'en sers plus ».
+    « Retiens que… » est lu ; « compétences » n'est pas « skill »."""
+    asked = "Retiens que je suis infirmière de nuit, et crée un skill pour mes transmissions."
+    reader = _Reader({
+        asked: (["je suis infirmière de nuit"], []),
+        "Tu dois toujours mettre en avant mes compétences en gestion dans mes lettres.": (
+            ["tu dois toujours mettre en avant mes compétences en gestion dans mes lettres"],
+            []),
+    })
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+    llm = {"chat_url": "http://127.0.0.1:9/api/chat", "model": "my_ai", "num_ctx": 2048}
+
+    for message in (
+            "Crée un skill qui m'aide à rédiger des comptes rendus de réunion.",
+            "Je suis développeur Python, modifie le skill revue-code pour qu'il vérifie les "
+            "noms.",
+            "Crée un skill pour mes mails : toujours un objet court, jamais de jargon.",
+            "Supprime le skill pdf-outils, je ne m'en sers plus.",
+            "Elimina el skill pdf-outils, ya no lo uso.",
+            "Tu dois toujours mettre en avant mes compétences en gestion dans mes lettres."):
+        memory.update(message, (), llm, False)
+    memory.update(asked, (), llm)
+
+    assert [(call["message"], call["asked"]) for call in reader.calls] == [
+        ("Tu dois toujours mettre en avant mes compétences en gestion dans mes lettres.", False),
+        (asked, True)]
+    assert sorted(fact["value"] for fact in kb.get_all_facts()) == [
+        "je suis infirmière de nuit",
+        "tu dois toujours mettre en avant mes compétences en gestion dans mes lettres"]
 
 
 def test_a_fact_about_the_user_keeps_the_user_words(kb):

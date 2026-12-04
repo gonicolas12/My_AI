@@ -1207,6 +1207,33 @@ def forget_object(message: str) -> Optional[str]:
     return None
 
 
+def request_targets(message: str) -> List[Tuple[str, bool]]:
+    """
+    Ce que vise chaque demande de retenir ou d'oublier du message, dans ces langues,
+    verbe en tête et avec des espaces : ce qui suit le verbe jusqu'à ce qui introduit le
+    fait (« que », « dass ») ou une autre proposition (« Olvida el skill pdf-outils »
+    → « el skill pdf-outils » ; « Olvida que uso el skill pdf-outils » → ""), et s'il
+    parle de la mémoire (« borra de tu memoria… »). Rien quand le verbe vient en
+    dernier (japonais, coréen) ou sans espaces (chinois) : ce qui l'entoure est le
+    fait lui-même (knowledge_base_manager.asks_memory).
+    """
+    targets: List[Tuple[str, bool]] = []
+    for kind in (REMEMBER, FORGET):
+        for request in _requests(message, kind):
+            language = request.language
+            if request.verb_last or not language.words.spaced:
+                continue
+            rest = message[_after_adverbs(message, request):request.sentence_end]
+            cut = len(rest)
+            for pattern in (language.connector, language.joins, _PART_SPLIT_RE):
+                found = pattern.search(rest) if pattern is not None else None
+                if found is not None:
+                    cut = min(cut, found.start())
+            target = rest[:cut]
+            targets.append((target, bool(language.memory.search(target))))
+    return targets
+
+
 def is_request(text: str) -> bool:
     """
     Le texte demande-t-il quelque chose (une question, une autre demande) plutôt qu'il ne

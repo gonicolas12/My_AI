@@ -57,7 +57,11 @@ lancement dans temp/demo_server/PORT/fichiers/ (avec un classeur Excel et une
 présentation PowerPoint, pour les aperçus Office) ; le dossier site_vitrine
 n'en a pas, son aperçu montre le texte en mémoire.
 Les Prompts sont ceux par défaut de la vraie bibliothèque, dans
-temp/demo_server/PORT/prompt_templates.json.
+temp/demo_server/PORT/prompt_templates.json. Les Skills sont la vraie
+bibliothèque (core/skills.py), vide au lancement, dans
+temp/demo_server/PORT/data/skills/ (dossier de travail du serveur) : le mot
+« skill » dans le chat en crée un, avec sa carte sous la réponse (« modifie le
+skill », « supprime le skill » : le premier, la suppression après accord).
 
 Page Agents : le vrai AgentRelayService (plan d'exécution, événements, une
 exécution à la fois), avec un orchestrateur et un modèle scénarisés, qui ne
@@ -90,7 +94,9 @@ et une écriture ou une commande demandée par la page attend son approbation.
 Son workspace est un vrai dossier (temp/demo_server/PORT/demo-api) : les
 fichiers que citent les réponses s'ouvrent dans le volet d'aperçu de la page.
 Le mot « aperçu » donne une réponse qui cite des fichiers du workspace, nomme
-les pièces jointes et montre une page HTML (bouton « Aperçu »).
+les pièces jointes et montre une page HTML (bouton « Aperçu »). Le mot
+« skill » crée un skill par l'outil du PC (carte sous la réponse) ;
+« supprime le skill » supprime le premier, après accord sur la carte.
 """
 
 import argparse
@@ -117,6 +123,8 @@ sys.path.insert(0, str(ROOT / "tests"))
 from fastapi import Request  # noqa: E402
 from core.chat_service import ChatService  # noqa: E402
 from core.code_memory import CodeMemory  # noqa: E402
+from core.skill_tools import run_for_chat as run_skill_for_chat  # noqa: E402
+from core.skills import library as skill_library  # noqa: E402
 from core.i18n import tr  # noqa: E402
 from core.knowledge_base_manager import (  # noqa: E402
     SCOPE_CHAT, SCOPE_CODE, SCOPE_PROJECT, KnowledgeBaseManager, fact_scope, same_project)
@@ -405,6 +413,16 @@ DEMO_DOCUMENTS = [
 ]
 
 # Dossier déposé sur l'onglet Documents : ses fichiers, rangés sous son nom
+# Skill que crée le scénario « skill » (chat et page Code) : nom, description, instructions
+DEMO_SKILL = (
+    "redaction-mail-pro",
+    "Rédige des e-mails professionnels clairs. À utiliser quand l'utilisateur demande "
+    "d'écrire, de reformuler ou de relire un mail.",
+    "# Rédaction d'un mail professionnel\n\n- Un objet court et précis\n"
+    "- Salue la personne par son nom\n- Une idée par paragraphe, la demande en premier\n"
+    "- Termine par une formule de politesse et ta signature",
+)
+
 DEMO_FOLDER = ("site_vitrine", [
     ("README.md", "Site vitrine de l'association : pages statiques servies par un simple "
                   "serveur, formulaire de contact relayé par courriel."),
@@ -994,6 +1012,35 @@ class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
         kwargs["on_tool_result"](name, args, result)
         return stream(f"C'est noté : {result}")
 
+    @staticmethod
+    def _skill_scenario(text, kwargs, stream):
+        """« skill » : crée un skill (sa carte sous la réponse) ; « modifie » : modifie le
+        premier ; « supprime » : supprime le premier, après l'accord de l'utilisateur.
+        Vrais outils du chat (skill_tools.run_for_chat), sur les skills de la
+        démonstration (data/skills/ du dossier temporaire, dossier de travail du serveur)."""
+        names = [skill.name for skill in skill_library().list()]
+
+        def run(name, arguments):
+            return run_skill_for_chat(skill_library(), name, arguments, kwargs["on_tool_call"],
+                                      kwargs["on_tool_result"], kwargs["on_tool_confirm"],
+                                      kwargs["on_skill"])
+
+        if "supprime" in text and names:
+            result = run("delete_skill", {"name": names[0]})
+            if result.startswith("[Appel refusé"):
+                return stream(f"D'accord, je garde le skill « {names[0]} ».")
+            return stream(f"Le skill « {names[0]} » est supprimé.")
+        if "modifie" in text and names:
+            run("update_skill", {"name": names[0],
+                                 "description": DEMO_SKILL[1] + " Ton chaleureux.",
+                                 "instructions": DEMO_SKILL[2] + "\n- Reste chaleureux"})
+            return stream(f"J'ai modifié le skill **{names[0]}** : il garde un ton chaleureux.")
+        name = DEMO_SKILL[0] if DEMO_SKILL[0] not in names else f"{DEMO_SKILL[0]}-{len(names) + 1}"
+        run("create_skill", {"name": name, "description": DEMO_SKILL[1],
+                             "instructions": DEMO_SKILL[2]})
+        return stream(f"C'est fait : le skill **{name}** est prêt. Utilise-le avec « /{name} », "
+                      "ou demande-moi simplement d'écrire un mail.")
+
     def is_complex_query(self, text):
         """Bloc Réflexion affiché d'emblée, comme pour une requête complexe."""
         self.calls.append("is_complex_query")
@@ -1029,6 +1076,8 @@ class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
         time.sleep(0.6)  # lecture du prompt
         if "erreur" in text:
             raise ConnectionError("Ollama ne répond pas (simulation)")
+        if "skill" in text:
+            return self._skill_scenario(text, kwargs, stream)
         if "supprime" in text:
             accepted = kwargs["on_delete_confirm"](str(Path.home() / "Documents" / "brouillon.txt"))
             return stream("Fichier supprimé." if accepted else "D'accord, je ne supprime rien.")
@@ -1478,6 +1527,22 @@ class DemoCodeExecutor:
             example = re.search(r"par exemple : « (.+?) »\)", run["user_message"])
             final = example.group(1) if example else "C'est noté."
             await self._stream(final, 0, run["on_chunk"])
+            run["history"].append({"role": "assistant", "content": final})
+            return final
+        if "skill" in message:
+            # Outils skills, exécutés sur le PC par le hub : carte sur la page Code,
+            # accord sur la carte avant une suppression
+            names = [skill.name for skill in skill_library().list()]
+            if "supprime" in message and names:
+                result = await self._tool(run, "delete_skill", {"name": names[0]})
+                final = (f"D'accord, je garde le skill « {names[0]} »."
+                         if result.get("is_error") else f"Le skill « {names[0]} » est supprimé.")
+            else:
+                name = DEMO_SKILL[0] if DEMO_SKILL[0] not in names else f"{DEMO_SKILL[0]}-code"
+                await self._tool(run, "create_skill", {"name": name, "description": DEMO_SKILL[1],
+                                                       "instructions": DEMO_SKILL[2]})
+                final = f"C'est fait : le skill **{name}** est prêt."
+            await self._stream(final, 1, run["on_chunk"])
             run["history"].append({"role": "assistant", "content": final})
             return final
         if "mémoire" in message:

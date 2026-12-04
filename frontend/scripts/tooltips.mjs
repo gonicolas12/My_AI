@@ -63,9 +63,9 @@ await hoverThenLeave(
   page.getByRole('button', { name: 'Masquer la barre latérale' }),
 );
 
-// 2. Balayage rapide de la barre du bas, puis départ
-const first = await center(page.getByRole('button', { name: /^Relay/ }));
-const last = await center(page.getByRole('button', { name: /^Exporter/ }));
+// 2. Balayage rapide de la barre du bas (Réglages … Skills), puis départ
+const first = await center(page.getByRole('button', { name: /^Réglages/ }));
+const last = await center(page.getByRole('button', { name: 'Skills', exact: true }));
 if (first && last) {
   await page.mouse.move(first.box.x + 5, first.y, { steps: 4 });
   await page.waitForTimeout(700);

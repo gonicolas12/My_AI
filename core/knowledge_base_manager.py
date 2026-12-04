@@ -928,6 +928,70 @@ _OTHER_SCRIPT_STOPWORDS = {
 _NORMALIZED_STOPWORDS |= {_normalize(word) for word in _OTHER_SCRIPT_STOPWORDS}
 
 
+# Ce que vise une demande de retenir ou d'oublier (asks_memory) : ce qui suit son
+# verbe jusqu'à ce qui introduit l'information (« que », « : ») ou une autre
+# proposition
+_TARGET_END_RE = re.compile(
+    r"(?<![\w'’])(?:que|that|et|and|puis|then|mais|but)(?![\w'’])|(?<![\w'’])qu['’]"
+    r"|[:.!?;,\n]",
+    re.IGNORECASE,
+)
+# Un skill (core/skills.py) : le mot de l'interface dans ses douze langues (« Skills »,
+# « Skill », « Навыки », « المهارات », « スキル », « 스킬 », « 技能 »)
+_SKILL_WORD_RE = re.compile(r"(?<![\w'’-])skills?(?![\w'’-])|навык|مهار|スキル|스킬|技能",
+                            re.IGNORECASE)
+_MEMORY_WORD_RE = re.compile(r"(?<![\w'’-])(?:m[ée]moire|memory)(?![\w'’-])", re.IGNORECASE)
+
+
+# Une demande qui en suit une autre dans sa phrase (« Oublie le skill pdf-outils et
+# retiens que… »)
+_JOINED_REQUEST_RE = re.compile(r"(?:(?<![\w'’])(?:et|puis|ensuite|and|then)|[,;])\s*$",
+                                re.IGNORECASE)
+
+
+def names_a_skill(text: str) -> bool:
+    """Le texte parle-t-il d'un skill (« crée un skill… », « Olvida el skill… »,
+    « スキル »), du mot de l'interface dans ses douze langues ?"""
+    return bool(text) and _SKILL_WORD_RE.search(text) is not None
+
+
+def _request_targets(message: str) -> List[Tuple[str, bool]]:
+    """Ce que vise chaque demande du message, et s'il nomme la mémoire (asks_memory) :
+    celles qui ouvrent leur phrase, et celles qui en suivent une autre."""
+    targets: List[Tuple[str, bool]] = []
+    for pattern in (_REMEMBER_ASK_RE, _FORGET_ASK_RE):
+        for match in pattern.finditer(message):
+            if not (_opens_sentence(message, match.start())
+                    or _JOINED_REQUEST_RE.search(message[:match.start()])):
+                continue
+            if pattern is _REMEMBER_ASK_RE and _recalls(message, match):
+                continue
+            rest = message[match.end():]
+            end = _TARGET_END_RE.search(rest)
+            target = rest[:end.start()] if end else rest
+            targets.append((target, bool(_MEMORY_WORD_RE.search(target))))
+    return targets or memory_languages.request_targets(message)
+
+
+def asks_memory(message: str) -> bool:
+    """
+    Le message demande-t-il de retenir ou d'oublier quelque chose dans la mémoire
+    (asks_to_remember, asks_to_forget) ? Pas quand chacune de ses demandes vise un
+    skill : « Oublie le skill pdf-outils », « Retiens dans le skill revue-code que les
+    noms doivent être explicites », « Mémorise ce skill : … », « Forget the pdf-outils
+    skill » vont au skill (core/skill_tools.py). La mémoire les prenait pour elle : « Je
+    n'avais rien retenu là-dessus », et le skill restait. Restent à la mémoire ce qu'on
+    lui demande de retenir ou d'oublier (« retiens que j'utilise le skill revue-code »,
+    « oublie que j'utilise le skill pdf-outils »), ce qui la nomme (« supprime de ta
+    mémoire le skill pdf-outils »), et un message dont une autre demande la vise.
+    """
+    if not message or not (asks_to_remember(message) or asks_to_forget(message)):
+        return False
+    targets = _request_targets(message)
+    return not targets or not all(_SKILL_WORD_RE.search(target) and not memory
+                                  for target, memory in targets)
+
+
 def forget_object(message: str) -> Optional[str]:
     """
     Ce que la demande d'oubli désigne, sa première proposition (« Oublie que j'ai un

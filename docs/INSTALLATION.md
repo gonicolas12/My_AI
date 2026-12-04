@@ -368,7 +368,7 @@ python-multipart>=0.0.9  # Parsing multipart pour POST /api/upload (pièces join
 
 ### Extension VS Code (Optionnel — assistant agentique pour développeurs)
 
-L'extension **My_AI Relay** est publiée sur le **Marketplace VS Code** sous l'identifiant `gonicolas12.my-ai`. Depuis sa **v1.1.0**, elle expose un mode **agentique** : le LLM local côté hôte peut lire, modifier, créer des fichiers, lancer des commandes shell et chercher dans le workspace VS Code, via 9 outils délégués au client, et consulter la mémoire de My_AI (`search_memory`, exécuté sur le PC). Les opérations destructives demandent l'approbation de l'utilisateur, et les chemins sont sandboxés au workspace ouvert par défaut. Depuis la **v1.7.2**, les cartes de la mémoire (« Retenu », « Recherche dans la mémoire ») s'affichent aussi dans la vue de l'extension.
+L'extension **My_AI Relay** est publiée sur le **Marketplace VS Code** sous l'identifiant `gonicolas12.my-ai`. Depuis sa **v1.1.0**, elle expose un mode **agentique** : le LLM local côté hôte peut lire, modifier, créer des fichiers, lancer des commandes shell et chercher dans le workspace VS Code, via 9 outils délégués au client, consulter la mémoire de My_AI (`search_memory`, exécuté sur le PC) et lire, créer, modifier ou supprimer des skills (outils exécutés sur le PC aussi). Les opérations destructives demandent l'approbation de l'utilisateur, et les chemins sont sandboxés au workspace ouvert par défaut. Depuis la **v1.7.2**, les cartes de la mémoire (« Retenu », « Recherche dans la mémoire ») s'affichent aussi dans la vue de l'extension.
 
 **Installation côté utilisateur** (aucune dépendance Python supplémentaire) :
 
@@ -611,7 +611,8 @@ python launch_unified.py --dev
 - Markdown complet, code coloré avec bouton Copier, formules
 - Glisser-déposer de fichiers et de dossiers, collage d'images
 - Page Agents : canvas de workflow, fils d'exécution, débat, tâches planifiées
-- Palette de commandes (Ctrl+K), aide (F1), panneaux Réglages, Mémoire, Prompts, Relay
+- Palette de commandes (Ctrl+K), aide (F1), panneaux Réglages, Mémoire, Prompts, Skills, Relay
+- Export de la conversation (Markdown, HTML, PDF) en haut à droite de celle-ci
 
 ### 2. CLI Enhanced
 

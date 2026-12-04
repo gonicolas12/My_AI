@@ -47,11 +47,12 @@ L'interface s'affiche dans une fenêtre native ; elle reste fluide
 pendant que le moteur calcule.
 
 **Éléments Interface:**
-- **Onglets Chat et Agents** en haut de la fenêtre
+- **Onglets Chat et Agents** en haut de la fenêtre ; à droite, dans une conversation, l'**export**
+  de cette conversation (Markdown, HTML, PDF) juste à gauche de l'**Aide**
 - **Barre latérale** (Ctrl+B) : nouvelle conversation, page Code et Relay (chacun avec sa pastille
   d'état), recherche globale dans les conversations, conversations, dossiers du projet, « Mes
-  requêtes » (celles déjà tapées, à renvoyer d'un clic, favoris compris) ; en bas, connecteurs
-  MCP, lecture automatique, Réglages, Mémoire, Prompts et export
+  requêtes » (celles déjà tapées, à renvoyer d'un clic, favoris compris) ; en bas, de gauche à
+  droite : Réglages, lecture automatique, connecteurs MCP, Mémoire, Prompts et Skills
 - **Fil de messages** : colonne de lecture centrée ; vos messages en bulle, les réponses de l'IA
   directement sur le fond
 - **Zone de saisie** en forme de carte : pièces jointes en puces au-dessus du texte, menu
@@ -59,6 +60,8 @@ pendant que le moteur calcule.
   (Entrée envoie, Maj+Entrée va à la ligne, Échap arrête la réponse)
 - **Actions au survol** sous chaque message : copier, lire à voix haute, régénérer, modifier,
   noter (toujours visibles sous le dernier)
+- **Cartes sous les réponses** : fichier ou document produit, image générée, et skill créé ou
+  modifié par la réponse (un clic ouvre le panneau Skills sur lui ; fenêtre seulement)
 - **Volet Aperçu** : à droite du chat — pages HTML générées, documents produits et fichiers
   cliqués (pièce jointe d'un message envoyé, fichier cité dans une réponse), ouvert
   automatiquement en fin de réponse, à largeur réglable (une visionneuse Office suit la
@@ -256,6 +259,27 @@ Vous> /code un jeu de morpion en Python
 
 > Disponible aussi sur **mobile** (Relay) et dans l'**extension VS Code**. Détails : [PROMPT_LIBRARY.md](PROMPT_LIBRARY.md).
 
+### 🧩 Skills
+
+Des **savoir-faire réutilisables** au format **SKILL.md** de Claude et ChatGPT : un nom, une
+description qui dit quand s'en servir, des instructions en Markdown, et parfois des fichiers.
+
+- **Panneau Skills** (dernier bouton en bas de la barre latérale) : créer, modifier, activer ou
+  désactiver, supprimer ; **importer** des fichiers `.md`, `.zip` ou `.skill` (ceux de Claude,
+  ChatGPT, Mistral…), aussi par glisser-déposer ; **exporter** en `.zip`, `.skill` ou SKILL.md seul,
+  ou tous d'un coup.
+- **En parlant à My_AI**, dans le chat comme dans la conversation Code : « crée un skill qui… »,
+  « dans le skill revue-code, ajoute… », « supprime le skill pdf-outils » (il demande votre accord
+  avant).
+- **Pour s'en servir** : My_AI l'applique de lui-même quand votre demande correspond à sa
+  description ; ou nommez-le (« avec le skill redaction-mail-pro… ») ; ou tapez
+  `/redaction-mail-pro votre demande`.
+- **Carte** : un skill créé ou modifié par une réponse a sa carte sous elle (fenêtre desktop, chat et
+  page Code) ; un clic ouvre le panneau sur lui.
+
+> Skills et prompts s'appellent tous deux par `/`, mais un prompt réécrit votre message alors qu'un
+> skill est un savoir-faire que My_AI applique. Détails : [SKILLS.md](SKILLS.md).
+
 ### 📁 Contexte projet « @codebase »
 
 Attachez un **dossier entier** à votre workspace pour que l'IA le garde en contexte sur **toutes** vos questions :
@@ -269,7 +293,7 @@ Attachez un **dossier entier** à votre workspace pour que l'IA le garde en cont
 
 ### 🎹 Command palette (Ctrl+K) & raccourcis clavier
 
-- **`Ctrl+K`** ouvre une palette de commandes avec recherche filtrante (nouveau chat, export, Relay, Réglages, Mémoire, Prompts, Aide…).
+- **`Ctrl+K`** ouvre une palette de commandes avec recherche filtrante (nouveau chat, export, Relay, Réglages, Mémoire, Prompts, Skills, Aide…).
 - **Raccourcis globaux** : `Ctrl+N` (nouvelle conversation), `Ctrl+L` (nouvelle conversation ; l'ancienne reste enregistrée), `Ctrl+S` (enregistrer la session), `Ctrl+B` (barre latérale), `Ctrl+R` (Relay), `Ctrl+,` (Réglages), `F1` (Aide), `Échap` (arrêter la réponse, ou fermer un dialogue ou un menu).
 - Les raccourcis du navigateur (Ctrl+R qui recharge la page, Ctrl+P, F5…) sont neutralisés dans la fenêtre.
 
@@ -1214,6 +1238,7 @@ context_manager:
 - `ARCHITECTURE.md` - Détails techniques
 - `OPTIMIZATION.md` - Performance tuning
 - `FAQ.md` - Questions fréquentes
+- `SKILLS.md` - Skills : savoir-faire SKILL.md, import, export, usage dans le chat et le Code
 
 **Exemples:**
 - `examples/basic_usage.py` - Usage basique
@@ -1310,7 +1335,9 @@ curl http://localhost:8000/api/stats
 
 ### 📤 Export de Conversations
 
-Exportez vos conversations en 3 formats :
+Exportez vos conversations en 3 formats. Dans la fenêtre : le bouton **Exporter** en haut à
+droite de la conversation affichée, juste à gauche de l'Aide (c'est elle qui s'exporte), ou la
+palette **Ctrl+K**. Par le code :
 
 ```python
 # Markdown
@@ -1533,6 +1560,11 @@ L'extension officielle **My_AI Relay** est publiée sur le **Marketplace VS Code
 | `edit_file` | Remplacement par correspondance exacte (`replace_all` optionnel) | **Modal** |
 | `run_command` | Commande shell exécutée dans le workspace, sortie capturée | **Modal** |
 | `search_memory` | Recherche dans la mémoire de My_AI (faits, documents du panneau Mémoire), exécutée sur le PC | Auto |
+| `use_skill` | Lit les instructions d'un skill (ou un de ses fichiers), sur le PC | Auto |
+| `create_skill` / `update_skill` | Crée ou modifie un skill, sur le PC | Auto |
+| `delete_skill` | Supprime un skill, sur le PC | **Carte** |
+
+Les outils skills ne sont offerts au modèle que quand des skills existent ou que le message en parle ; une suppression attend l'accord sur la carte de l'outil (**Autoriser une fois** / **Refuser**), dans VS Code, sur le PC et sur le téléphone. Sur la page Code du PC, un skill créé ou modifié a sa carte cliquable sous la réponse ; dans VS Code et sur le téléphone, seulement la ligne de l'outil. Voir [SKILLS.md](SKILLS.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
 
 « Retiens que… », tapé dans la conversation Code, est enregistré pour le dossier ouvert dans VS Code (« retiens pour tous mes projets que… » : pour tous) et montré par une carte « Retenu » ; ces faits du code reviennent d'office dans la conversation Code, pas dans le chat. « Retiens-le », « garde ça en tête » retiennent ce qui précède : c'est le modèle qui lit quoi retenir. « Oublie que… » retire un fait (carte « Oublié »), « retiens plutôt que… » le remplace, et une préférence durable donnée sans « retiens » est retenue d'elle-même, montrée à la fin de la réponse. Voir [MEMORY.md](MEMORY.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
 
@@ -1554,7 +1586,7 @@ Une réponse est **une seule bulle** : le texte de chaque passe du modèle et, e
 #### Sandbox & isolation
 
 - **Limité au workspace par défaut.** Tous les chemins sont résolus relativement au premier dossier workspace ouvert. Toute tentative de sortie déclenche un modal d'approbation par chemin (jamais auto-approuvable).
-- **Aucun accès aux MCP du PC hôte** depuis l'extension. Le mode agentique est **isolé** du pipeline de la fenêtre et du mobile : l'utilisateur côté VS Code ne voit que son workspace.
+- **Aucun accès aux MCP du PC hôte** depuis l'extension. Le mode agentique est **isolé** du pipeline de la fenêtre et du mobile : l'utilisateur côté VS Code ne voit que son workspace. Seules exceptions, exécutées sur le PC : la mémoire de My_AI (`search_memory`) et les skills.
 - **Mémoire partagée.** Le contexte agentique est celui de la conversation Code, gardé d'une reconnexion et d'un redémarrage à l'autre — *« édite le fichier que tu viens de lire »* fonctionne. **Effacer** repart de zéro ; au-delà de la fenêtre de contexte du modèle, les plus anciens échanges sont retirés.
 
 #### Exemples typiques
@@ -1598,6 +1630,8 @@ Quand l'IA utilise l'outil MCP `delete_local_file` pour supprimer un fichier :
 - La suppression est **bloquée** tant que l'utilisateur n'a pas confirmé ; sans fenêtre ouverte (message du téléphone), elle est refusée
 
 Un outil d'un **serveur MCP externe** qui peut modifier quelque chose (il n'est pas déclaré en lecture seule par son serveur) demande lui aussi votre accord : **Refuser**, **Toujours autoriser** ou **Autoriser**, dans la fenêtre et, pour un message du téléphone, sur le téléphone. Voir [MCP_INTEGRATION.md](MCP_INTEGRATION.md#-accord-avant-un-outil).
+
+La **suppression d'un skill** par le modèle (`delete_skill`) demande aussi votre accord : « Supprimer le skill « … » ? » dans la fenêtre et, pour un message du téléphone, sur le téléphone (la première réponse compte ; sans réponse, rien n'est supprimé). Voir [SKILLS.md](SKILLS.md).
 
 ### ⭐ Feedback RLHF — Notation 1-5 Étoiles
 

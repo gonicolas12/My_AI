@@ -182,15 +182,28 @@ describe('Relay sous Code, connecteurs MCP en bas', () => {
     expect(relay).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('l’icône des connecteurs MCP a pris la place du Relay en bas', async () => {
+  it('range le bas de la barre : Réglages, lecture, MCP, Mémoire, Prompts, Skills', async () => {
     const user = userEvent.setup();
     renderSidebar();
     const mcp = screen.getByRole('button', { name: 'Connecteurs MCP' });
-    // Première icône de la rangée du bas, où était le Relay
-    expect(mcp.parentElement?.firstElementChild).toBe(mcp);
-    expect(mcp.parentElement?.querySelectorAll('button[aria-label^="Relay"]')).toHaveLength(0);
+    const row = mcp.parentElement!;
+    expect(
+      Array.from(row.querySelectorAll('button')).map((b) => b.getAttribute('aria-label')),
+    ).toEqual([
+      'Réglages',
+      'Lecture automatique : désactivée',
+      'Connecteurs MCP',
+      'Mémoire',
+      'Prompts',
+      'Skills',
+    ]);
+    expect(row.querySelectorAll('button[aria-label^="Relay"]')).toHaveLength(0);
+    // L'export n'est plus là : en haut de la conversation affichée (Header.tsx)
+    expect(screen.queryByRole('button', { name: 'Exporter la conversation' })).toBeNull();
 
     await user.click(mcp);
     expect(usePanels.getState().open).toBe('mcp');
+    await user.click(screen.getByRole('button', { name: 'Skills' }));
+    expect(usePanels.getState().open).toBe('skills');
   });
 });

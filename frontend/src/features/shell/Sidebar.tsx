@@ -2,9 +2,11 @@
  * Barre latérale, consacrée à la navigation : nouvelle conversation, page
  * Code (conversation de l'extension VS Code), Relay (accès du téléphone et de
  * VS Code), recherche, conversations, dossiers projet, historique. Code et
- * Relay ont chacun leur pastille d'état. Connecteurs MCP, Réglages, Mémoire,
- * Prompts, lecture automatique et Export sont des boutons discrets en bas.
- * Fermée au lancement la première fois, puis retenue (Ctrl+B).
+ * Relay ont chacun leur pastille d'état. En bas, des boutons discrets, de
+ * gauche à droite : Réglages, lecture automatique, Connecteurs MCP, Mémoire,
+ * Prompts et Skills. L'export de la conversation est en haut à droite de
+ * celle-ci (Header.tsx). Fermée au lancement la première fois, puis retenue
+ * (Ctrl+B).
  */
 
 import {
@@ -15,6 +17,7 @@ import {
   PanelLeftClose,
   Pencil,
   Plug,
+  Puzzle,
   Radio,
   Settings,
   SquarePen,
@@ -46,7 +49,6 @@ import { openPanel, type PanelId, usePanels } from '../../stores/panels';
 import { useRelayStart } from '../../stores/relay';
 import { refreshFolders, useSidebar } from '../../stores/sidebar';
 import { setAutoread, useVoice } from '../../stores/voice';
-import { ExportMenu } from './sidebar/ExportMenu';
 import { RELAY_DOT, relayIndicator } from './sidebar/relayIndicator';
 import { SearchBox, SearchResults } from './sidebar/SearchPanel';
 import { FoldersSection, HistorySection } from './sidebar/Sections';
@@ -188,12 +190,16 @@ function SessionItem({
   );
 }
 
-/** Panneaux ouverts depuis le bas de la barre latérale (aussi par la palette Ctrl+K) */
+/**
+ * Panneaux ouverts depuis le bas de la barre latérale (aussi par la palette
+ * Ctrl+K), dans l'ordre des boutons ; la lecture automatique suit les Réglages
+ */
 const PANEL_BUTTONS: { id: PanelId; icon: LucideIcon; label: MessageKey; shortcut?: string }[] = [
-  { id: 'mcp', icon: Plug, label: 'sidebar.panel.mcp' },
   { id: 'settings', icon: Settings, label: 'sidebar.panel.settings', shortcut: 'Ctrl+,' },
+  { id: 'mcp', icon: Plug, label: 'sidebar.panel.mcp' },
   { id: 'memory', icon: Brain, label: 'sidebar.panel.memory' },
   { id: 'prompts', icon: BookText, label: 'sidebar.panel.prompts' },
+  { id: 'skills', icon: Puzzle, label: 'sidebar.panel.skills' },
 ];
 
 function PanelButton({ id, icon: Icon, label, shortcut }: (typeof PANEL_BUTTONS)[number]) {
@@ -397,7 +403,6 @@ export function Sidebar() {
           {PANEL_BUTTONS.slice(1).map((button) => (
             <PanelButton key={button.id} {...button} />
           ))}
-          <ExportMenu />
         </div>
       </div>
 

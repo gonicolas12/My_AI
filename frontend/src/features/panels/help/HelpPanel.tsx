@@ -53,6 +53,7 @@ const SECTIONS: { icon: LucideIcon; title: MessageKey; lines: MessageKey[] }[] =
     lines: [
       'help.other.1',
       'help.other.2',
+      'help.other.skills',
       'help.other.3',
       'help.other.4',
       'help.other.5',

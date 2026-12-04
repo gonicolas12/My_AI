@@ -1018,10 +1018,14 @@ function showConfirmCard(data) {
   card.className = 'message ai confirm-card';
   var bubble = document.createElement('div');
   bubble.className = 'bubble';
+  // Suppression d'un skill par le modèle : ni serveur, ni arguments, ni « toujours »
+  var skill = data.kind === 'delete_skill';
   var title = document.createElement('div');
   title.className = 'confirm-title';
   title.setAttribute('dir', 'auto');
-  title.textContent = T('confirm.title', { tool: data.title || data.tool || '?', server: data.server || '?' });
+  title.textContent = skill
+    ? T('confirm.deleteSkill', { name: data.name || data.title || '?' })
+    : T('confirm.title', { tool: data.title || data.tool || '?', server: data.server || '?' });
   bubble.appendChild(title);
   if (data.description) {
     var description = document.createElement('div');
@@ -1033,10 +1037,10 @@ function showConfirmCard(data) {
   if (data.destructive) {
     var warning = document.createElement('div');
     warning.className = 'confirm-warning';
-    warning.textContent = T('confirm.destructive');
+    warning.textContent = T(skill ? 'confirm.deleteSkillWarning' : 'confirm.destructive');
     bubble.appendChild(warning);
   }
-  var args = data.arguments || {};
+  var args = skill ? {} : (data.arguments || {});
   if (Object.keys(args).length) {
     var pre = document.createElement('pre');
     pre.className = 'confirm-args';
@@ -1063,10 +1067,15 @@ function showConfirmCard(data) {
     actions.appendChild(button);
   }
   answer(T('confirm.deny'), 'secondary', false, false);
-  answer(T('confirm.always'), 'secondary', true, true);
-  answer(T('confirm.once'), 'primary', true, false);
+  if (skill) {
+    answer(T('confirm.deleteSkillYes'), 'primary', true, false);
+  } else {
+    answer(T('confirm.always'), 'secondary', true, true);
+    answer(T('confirm.once'), 'primary', true, false);
+  }
   bubble.appendChild(actions);
-  card.innerHTML = '<div class="ai-icon">&#x1F50C;</div>';
+  card.innerHTML = skill ? '<div class="ai-icon">&#x1F9E9;</div>'
+    : '<div class="ai-icon">&#x1F50C;</div>';
   card.appendChild(bubble);
   messagesEl.appendChild(card);
   confirmCards[data.confirm_id] = card;
@@ -1680,7 +1689,9 @@ function renderSlashMenu() {
     cmd.textContent = '/' + (item.command || '');
     row.appendChild(cmd);
 
-    var sub = (item.title || '') + (item.description ? ' — ' + item.description : '');
+    // Skill : sa description seule, marquée de sa pièce de puzzle
+    var sub = item.skill ? '🧩 ' + (item.description || '')
+      : (item.title || '') + (item.description ? ' — ' + item.description : '');
     if (sub.trim()) {
       var desc = document.createElement('div');
       desc.className = 'slash-desc';

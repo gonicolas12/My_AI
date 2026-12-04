@@ -52,6 +52,8 @@ _IMAGE_EXTENSIONS = "*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.tiff;*.tif"
 ATTACH_KINDS = ("PDF", "DOCX", "Excel", "PowerPoint", "Code", "Image")
 # Bouton Ajouter de la Mémoire (onglet Documents) : tous les types à la fois
 ALL_KINDS = "All"
+# Bouton Importer du panneau Skills : SKILL.md, archives .zip et .skill
+SKILL_KINDS = "Skill"
 
 
 def attach_filters(kind: str) -> Tuple[Tuple[str, ...], bool]:
@@ -83,14 +85,18 @@ def attach_filters(kind: str) -> Tuple[Tuple[str, ...], bool]:
         "Image": ((images, "PNG (*.png)", "JPEG (*.jpg;*.jpeg)", "GIF (*.gif)", "BMP (*.bmp)",
                    "WebP (*.webp)", every), False),
         ALL_KINDS: ((supported, pdf, word, excel, powerpoint, code, images, every), True),
+        SKILL_KINDS: ((_filter("dialog.skills", "*.md;*.zip;*.skill"), "SKILL.md (*.md)",
+                       "ZIP (*.zip)", "Skill (*.skill)", every), True),
     }
     return filters.get(kind, ((every,), True))
 
 
 def export_filters(fmt: str) -> Tuple[str, ...]:
-    """Filtres du dialogue d'export, par format ; json : workflow de la page Agents."""
+    """Filtres du dialogue d'export, par format ; json : workflow de la page Agents ;
+    zip, skill : export d'un skill (md : son SKILL.md seul, comme markdown)."""
     first = {"markdown": "Markdown (*.md)", "html": "HTML (*.html)", "pdf": "PDF (*.pdf)",
-             "json": _filter("dialog.json", "*.json")}.get(fmt)
+             "json": _filter("dialog.json", "*.json"), "zip": "ZIP (*.zip)",
+             "skill": "Skill (*.skill)", "md": "Markdown (*.md)"}.get(fmt)
     return (first, _filter("dialog.all", "*.*")) if first else (_filter("dialog.all", "*.*"),)
 
 

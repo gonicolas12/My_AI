@@ -131,6 +131,8 @@ export interface PromptTemplate {
   title?: string;
   description?: string;
   content: string;
+  /** Skill de My_AI (« /nom-du-skill demande ») : déroulé par le PC, comme un prompt */
+  skill?: boolean;
 }
 
 // =============================================================================

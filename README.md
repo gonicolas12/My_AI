@@ -161,10 +161,11 @@ If you notice unexpected behavior or errors after several launches, this script 
 | 🧠 **Thinking mode** | For complex requests, the AI reasons step by step before answering: collapsible "Reasoning" block, animated while it generates |
 | 🔍 **Web search** | Real-time information through DuckDuckGo (Yahoo and Wikipedia as fallbacks), with numbered, clickable sources `[n]` |
 | 🎨 **Artifacts preview** | Side panel with a live rendering of HTML/CSS/SVG and of generated documents |
-| ⚡ **Slash commands** | Type `/` at the start of a message to autocomplete reusable prompts; a short command is expanded into a detailed prompt when sent, while the chat bubble keeps the short command |
+| ⚡ **Slash commands** | Type `/` at the start of a message to autocomplete reusable prompts and skills; a short command is expanded into a detailed prompt when sent, while the chat bubble keeps the short command |
+| 🧩 **Skills** | Reusable know-how in the **SKILL.md** format of Claude and ChatGPT (name, description saying when to use it, Markdown instructions, optional files). My_AI applies a skill on its own when a request matches it, when you name it, or with `/skill-name`. A **Skills** panel creates, edits, turns on and off, deletes, **imports** (`.md`, `.zip`, `.skill`, also by drag and drop) and **exports** them; in the chat and the Code conversation, My_AI creates, updates and deletes skills when you ask (it asks for your approval before deleting), and the desktop app shows a clickable card under the answer |
 | 🎹 **Command palette** | Ctrl+K: every action of the app from the keyboard |
-| 🧭 **Sidebar** | Conversations, global semantic search across all conversations, project folders, "My requests" (past requests to send again) |
-| 💼 **Workspaces** | Isolated sessions saved automatically, export to Markdown, HTML and PDF in every language |
+| 🧭 **Sidebar** | Conversations, global semantic search across all conversations, project folders, "My requests" (past requests to send again); at the bottom, Settings, auto-read, MCP connectors, Memory, Prompts and Skills |
+| 💼 **Workspaces** | Isolated sessions saved automatically, export to Markdown, HTML and PDF in every language (the **Export** button at the top right of the conversation, left of Help) |
 | 🎓 **RLHF feedback** | 1-5 star rating under each answer, automatic learning from your feedback |
 
 ### 🤖 AI agents
@@ -225,7 +226,7 @@ If you notice unexpected behavior or errors after several launches, this script 
 
 ### 🔌 MCP and full PC access
 
-- **MCP (Model Context Protocol) connectors**: external MCP servers (files, git, web pages, search…) add their tools to the chat, on the PC and from the phone. The **MCP connectors** menu (plug icon at the bottom of the sidebar) turns them on and off without restarting, shows each one's state and tools, and adds a server from the JSON configuration given in its documentation: local, or remote (HTTP, SSE) with a token or a sign-in to your account (OAuth). Before a tool that can change something, the chat asks for your approval, in the window or on the phone. The servers' prompts become `/server:prompt` commands, and their resources can be attached to a message.
+- **MCP (Model Context Protocol) connectors**: external MCP servers (files, git, web pages, search…) add their tools to the chat, on the PC and from the phone. The **MCP connectors** menu (plug icon at the bottom of the sidebar, after Settings and auto-read) turns them on and off without restarting, shows each one's state and tools, and adds a server from the JSON configuration given in its documentation: local, or remote (HTTP, SSE) with a token or a sign-in to your account (OAuth). Before a tool that can change something, the chat asks for your approval, in the window or on the phone. The servers' prompts become `/server:prompt` commands, and their resources can be attached to a message.
 - Local tools to **read, write and move files** and **create folders**, with the **full paths** returned by the tools checked carefully, so the AI can **organize workspaces** on its own.
 - **Files by date**: the AI lists a folder with each item's size, creation and modification dates, newest first, and keeps only a period when asked ("what did I download today?").
 - A **confirmation** dialog before any **file deletion**.
@@ -297,15 +298,15 @@ relay:
 2. In VS Code: install the **My_AI Relay** extension from the Marketplace → open its view in the sidebar → **Paste the connection string** → enter the **access code** shown under the QR code
 3. Once connected, the extension identifies itself as a `vscode` client to the Relay and turns on the agentic mode. Ask for example *"scaffold a Vite + React project with a router and a Header component"*: you will see each `write_file` / `run_command` appear as an expandable card in the chat, with an approval request for destructive operations.
 
-> **One Code conversation, three places.** The VS Code conversation also shows on the **Code** page of the desktop app (**Code** button at the top of the sidebar) and in the **Code** view of the phone (`</>` button left of **Chat**): messages typed there go to the extension, which acts in its workspace, and the reply streams everywhere. On the desktop page, messages can carry the chat's attachments (documents, code, images described by the vision model) and be dictated with the local voice input. Like the chat, the page has its preview pane on the right: the attachments of a sent message, the files a reply cites or names (paths relative to the VS Code workspace included) and its HTML or SVG blocks open there. A write or a shell command asked from the PC or the phone waits for an approval that can be given from any of the three. The regular chat (phone + desktop) stays separate: nothing of it reaches VS Code, and the other way round. The regular chat keeps the classic pipeline with the full local MCP tools: the agentic mode is exclusive to the Code conversation.
+> **One Code conversation, three places.** The VS Code conversation also shows on the **Code** page of the desktop app (**Code** button at the top of the sidebar) and in the **Code** view of the phone (`</>` button left of **Chat**): messages typed there go to the extension, which acts in its workspace, and the reply streams everywhere. On the desktop page, messages can carry the chat's attachments (documents, code, images described by the vision model) and be dictated with the local voice input. Like the chat, the page has its preview pane on the right: the attachments of a sent message, the files a reply cites or names (paths relative to the VS Code workspace included) and its HTML or SVG blocks open there. A write or a shell command asked from the PC or the phone waits for an approval that can be given from any of the three, and so does deleting a skill. A skill created or updated in the conversation gets its clickable card on the desktop Code page only. The regular chat (phone + desktop) stays separate: nothing of it reaches VS Code, and the other way round. The regular chat keeps the classic pipeline with the full local MCP tools: the agentic mode is exclusive to the Code conversation.
 
 ### Features
 
 | Feature | Details |
 |---|---|
-| 🤖 **Agentic mode** | 10 tools exposed to the LLM (`read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep`, `run_command`, `get_active_editor`, `open_file`, and `search_memory` run on the PC) with a multi-step reasoning loop; "remember that…" saves a fact for the open project |
+| 🤖 **Agentic mode** | 10 tools exposed to the LLM (`read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep`, `run_command`, `get_active_editor`, `open_file`, and `search_memory` run on the PC), plus the 4 skill tools (run on the PC too, offered once skills exist or the message talks about them), with a multi-step reasoning loop; "remember that…" saves a fact for the open project |
 | 📎 **`@` menu** | Typing `@` attaches a file to the message, or a **folder** as a persistent **@codebase** context (indexed on the host, one context per project) |
-| ⚡ **Slash commands** | `/` autocompletion of the My_AI prompts, expanded into a detailed prompt when sent (the bubble keeps the short command) |
+| ⚡ **Slash commands** | `/` autocompletion of the My_AI prompts, skills and MCP server prompts, expanded on the PC when sent, in the same order as the chat (the bubble keeps the short command) |
 | ⏹️ **STOP button** | Stops the whole turn in one click: the LLM **and** the agentic tool loop (pending calls included). **Clear** during a generation stops it too |
 | 🛟 **Loop guard** | Detects repeated rewrites of the same file so an agent doesn't go round in circles |
 | 🛡️ **Workspace sandbox** | Every path is resolved from the open VS Code workspace. Going outside the workspace needs a modal approval per path |
@@ -344,6 +345,7 @@ The detailed guides are written in French for now.
 | [🧠 Memory (control)](docs/MEMORY.md) | See / edit / delete what the AI knows (facts + vectors) |
 | [🔎 Global search](docs/CONVERSATION_SEARCH.md) | Semantic search across all conversations |
 | [⚡ Prompt library](docs/PROMPT_LIBRARY.md) | Slash commands |
+| [🧩 Skills](docs/SKILLS.md) | SKILL.md know-how: panel, import/export, use and editing from the chat and the Code conversation |
 | [📁 @codebase context](docs/CODEBASE.md) | Attaching a whole project folder as persistent RAG |
 | [📋 Usage](docs/USAGE.md) | Usage examples and workflows |
 | [📝 Changelog](docs/CHANGELOG.md) | Update history |
@@ -364,7 +366,7 @@ The detailed guides are written in French for now.
 
 ```
 My_AI/
-├── core/              # AI engine, chat and agent orchestration, memory, scheduler, REST API
+├── core/              # AI engine, chat and agent orchestration, memory, skills, scheduler, REST API
 ├── frontend/          # Web interface (React + TypeScript, Vite), built into frontend/dist
 ├── interfaces/        # Native window (pywebview) and its local server, CLI
 ├── models/            # Agents, Ollama manager, web search, image generation

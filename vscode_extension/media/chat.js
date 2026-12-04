@@ -700,7 +700,9 @@
   }
 
   // Tool call run on the PC (My_AI's memory: search_memory, a « retiens que… »
-  // saved), whichever surface the message came from
+  // saved; skills), whichever surface the message came from. Deleting a skill
+  // waits for an approval asked by the PC itself: its card has the buttons
+  // (`options`), answered back to the PC (approve-tool, then code_approve)
   function applyHostTool(data) {
     const mid = data.message_id || '';
     if (!mid || !data.call_id || discardingReply || closedMessageIds.has(mid)) return;
@@ -715,6 +717,8 @@
     part.input = data.input || part.input || {};
     part.status = data.status || 'requested';
     if (typeof data.output === 'string') part.output = data.output;
+    if (Array.isArray(data.options)) part.options = data.options;
+    else delete part.options;
     showReply(reply);
     scrollToBottomStream();
   }
@@ -1085,7 +1089,9 @@
       cmd.textContent = '/' + (item.command || '');
       row.appendChild(cmd);
 
-      const sub = (item.title || '') + (item.description ? ' — ' + item.description : '');
+      // Skill : sa description seule, marquée de sa pièce de puzzle (comme le téléphone)
+      const sub = item.skill ? '🧩 ' + (item.description || '')
+        : (item.title || '') + (item.description ? ' — ' + item.description : '');
       if (sub.trim()) {
         const desc = document.createElement('div');
         desc.className = 'slash-desc';

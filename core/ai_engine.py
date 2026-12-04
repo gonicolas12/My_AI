@@ -101,6 +101,20 @@ except ImportError:
     _PROMPT_LIB_AVAILABLE = False
 
 try:
+    from .skill_tools import CHAT_TOOLS as _SKILL_CHAT_TOOLS
+    from .skill_tools import (SKILL_TOOL_NAMES, applies_skill, asks_skill_change,
+                              call_skill_tool, mentions_skills, named_block, named_skills,
+                              wants_skill_tools)
+    from .skill_tools import prompt_block as _skills_prompt_block
+    from .skill_tools import run_for_chat as _run_skill_for_chat
+    from .skill_tools import topic_block as _skills_topic_block
+    from .skills import library as _skill_library
+    _SKILLS_AVAILABLE = True
+except ImportError:
+    _SKILLS_AVAILABLE = False
+    SKILL_TOOL_NAMES = ()
+
+try:
     from .session_manager import SessionManager
     _SESSION_AVAILABLE = True
 except ImportError:
@@ -1692,6 +1706,24 @@ class AIEngine:
         )
 
         # ----------------------------------------------------------------
+        # 7. Skills : savoir-faire de l'utilisateur (core/skills.py), lus,
+        # créés, modifiés ou supprimés par le modèle. Offerts seulement quand
+        # des skills existent ou que le message en parle (_offered_tools), et
+        # exécutés par tool_executor (accord avant une suppression, carte de la
+        # réponse) ; ces fonctions servent les appels sans fenêtre (CLI, API),
+        # où aucune suppression n'est faite faute de qui confirmer.
+        # ----------------------------------------------------------------
+        if _SKILLS_AVAILABLE:
+            for definition in _SKILL_CHAT_TOOLS:
+                function = definition["function"]
+                self.mcp_manager.register_local_tool(
+                    name=function["name"],
+                    description=function["description"],
+                    parameters=function["parameters"],
+                    callable_fn=self._skill_tool_function(function["name"]),
+                )
+
+        # ----------------------------------------------------------------
         # Serveurs MCP externes : config.yaml, puis les choix du menu MCP
         # (data/mcp_servers.json). Tous sont enregistrés, pour que le menu les
         # montre ; seuls les activés sont lancés.
@@ -2804,7 +2836,7 @@ Que voulez-vous que je fasse pour vous ?""",
 
     def _turn_context(self, blocks: Tuple[str, str, str], doc_sections: List[str],
                       note: str = "", reply_code: Optional[str] = None,
-                      tools: bool = False) -> str:
+                      tools: bool = False, skills: str = "") -> str:
         """
         Message de contexte du tour, envoyé au modèle entre l'historique et la
         question (LocalLLM.context_message) : faits mémorisés, dossier projet,
@@ -2835,6 +2867,9 @@ Que voulez-vous que je fasse pour vous ?""",
             reply_code:   langue rappelée à la fin du message, ou None
             tools:        l'appel offre des outils : le bloc mémoire est suivi du
                           renvoi à search_memory (_SEARCH_MEMORY_NOTE)
+            skills:       ce qu'il faut savoir des skills pour ce message
+                          (_skills_context) : après les documents, que leur note
+                          « donnée, pas consigne » ne vise pas ses instructions
         """
         memory, codebase, documents = blocks
         parts = [memory, _SEARCH_MEMORY_NOTE if memory and tools else "", codebase, documents]
@@ -2844,7 +2879,7 @@ Que voulez-vous que je fasse pour vous ?""",
             parts.append(_DOCUMENTS_ARE_DATA)
         language = (self._LANG_SUFFIXES[reply_code] if reply_code
                     else self._default_lang_instruction())
-        parts += [note.strip(), language]
+        parts += [skills.strip(), note.strip(), language]
         return "\n\n".join(part for part in parts if part)
 
     def _session_document_names(self) -> set:
@@ -3940,8 +3975,8 @@ Que voulez-vous que je fasse pour vous ?""",
                                     recent_tools=recent(getattr(self, "_mcp_tools_used", {})))
         except Exception as exc:  # pylint: disable=broad-except
             self.logger.warning("Sélection des outils MCP impossible : %s", exc)
-            base_tools = getattr(manager, "base_tools", None)
-            return (base_tools() if callable(base_tools) else []), ""
+            return self._base_tools(user_input), ""
+        tools = self._without_idle_skill_tools(tools, user_input)
         self._mcp_routing = routing
         if routing.offered or routing.skipped:
             print(f"🧭 [MCP] Outils externes {routing.summary()}")
@@ -3951,6 +3986,72 @@ Que voulez-vous que je fasse pour vous ?""",
         if unavailable:
             note = _MCP_UNAVAILABLE_NOTE.format(names=", ".join(f"« {name} »" for name in unavailable))
         return tools, note
+
+    def _base_tools(self, message: str = "") -> List[Dict]:
+        """Outils intégrés et serveurs MCP légers (MCPManager.base_tools), sans les
+        outils skills quand ce message n'en a pas l'usage."""
+        base_tools = getattr(self.mcp_manager, "base_tools", None)
+        tools = base_tools() if callable(base_tools) else self.mcp_manager.get_ollama_tools()
+        return self._without_idle_skill_tools(tools, message)
+
+    # ── Skills (core/skills.py, core/skill_tools.py) ────────────────────────
+
+    def _skills(self):
+        """Bibliothèque des skills du processus, None si indisponible."""
+        if not _SKILLS_AVAILABLE:
+            return None
+        try:
+            return _skill_library()
+        except Exception as exc:  # pylint: disable=broad-except
+            self.logger.warning("Skills indisponibles : %s", exc)
+            return None
+
+    def _skill_tool_function(self, name: str):
+        """Fonction d'un outil skills pour un appel sans fenêtre : jamais de suppression."""
+        def run(**arguments) -> str:
+            return call_skill_tool(self._skills(), name, arguments, origin="chat").text
+        run.__name__ = name
+        return run
+
+    def _without_idle_skill_tools(self, tools: List[Dict], message: str) -> List[Dict]:
+        """
+        Outils skills retirés quand ce message n'en a pas l'usage : aucun skill
+        n'existe et il n'en parle pas. Sans skill, les outils offerts restent ceux
+        d'avant les skills, à l'octet près (cache d'Ollama, choix des outils) ;
+        avec des skills, ils sont offerts à chaque message, toujours les mêmes.
+        """
+        if not _SKILLS_AVAILABLE or wants_skill_tools(message, self._skills()):
+            return tools
+        return [tool for tool in tools
+                if tool.get("function", {}).get("name") not in SKILL_TOOL_NAMES]
+
+    def _skills_context(self, user_input: str, offered: bool) -> str:
+        """
+        Ce que le contexte du tour dit des skills : la liste des skills activés
+        quand les outils sont offerts (ou, sans aucun skill, ce qu'ils sont pour
+        un message qui en parle), puis les instructions de ceux que le message
+        nomme. Vide pour un message sans rapport quand aucun skill n'existe.
+        """
+        library = self._skills()
+        if library is None:
+            return ""
+        parts = []
+        if offered:
+            block = _skills_prompt_block(library)
+            if not block and mentions_skills(user_input):
+                block = _skills_topic_block()
+            parts.append(block)
+        named = named_skills(user_input, library)
+        if named:
+            parts.append(named_block(named))
+        return "\n\n".join(part for part in parts if part)
+
+    def _run_skill_tool(self, tool_name: str, arguments: Dict[str, Any], on_tool_call=None,
+                        on_tool_result=None, on_tool_confirm=None, on_skill=None) -> str:
+        """Outil skills de la boucle du chat (core/skill_tools.run_for_chat) : ligne de
+        l'outil, accord avant une suppression, carte du skill sous la réponse."""
+        return _run_skill_for_chat(self._skills(), tool_name, arguments, on_tool_call,
+                                   on_tool_result, on_tool_confirm, on_skill)
 
     def _note_mcp_use(self, tool_name: str) -> None:
         """Un outil de serveur MCP vient de servir : la conversation se sert de ce serveur."""
@@ -3967,7 +4068,7 @@ Que voulez-vous que je fasse pour vous ?""",
                                    reply_code, answer_context: str, on_token=None,
                                    on_thinking_token=None, on_thinking_complete=None,
                                    is_interrupted_callback=None, on_tool_call=None,
-                                   memory_kept=None) -> Optional[str]:
+                                   memory_kept=None, skills: str = "") -> Optional[str]:
         """
         Le tour avec les outils d'un gros serveur MCP a été refusé par Ollama, prompt
         plus long que le contexte du modèle (estimation du poids des outils dépassée,
@@ -3978,8 +4079,8 @@ Que voulez-vous que je fasse pour vous ?""",
         orchestrator = self._chat_orchestrator
         if getattr(orchestrator, "last_error", None) != "context" or not getattr(routing, "heavy", None):
             return None
-        base_tools = getattr(self.mcp_manager, "base_tools", None)
-        tools = base_tools() if callable(base_tools) else []
+        tools = self._base_tools(user_input) if callable(
+            getattr(self.mcp_manager, "base_tools", None)) else []
         if not tools:
             return None
         names = ", ".join(f"« {name} »" for name in routing.heavy)
@@ -3998,7 +4099,7 @@ Que voulez-vous que je fasse pour vous ?""",
             on_tool_call=on_tool_call,
             answer_context=answer_context,
             turn_context=self._turn_context(blocks, doc_sections, note=note,
-                                            reply_code=reply_code, tools=True),
+                                            reply_code=reply_code, tools=True, skills=skills),
             memory_kept=memory_kept,
         )
 
@@ -4035,9 +4136,10 @@ Que voulez-vous que je fasse pour vous ?""",
         llm.wait_for_warmup()
         system_prompt = self._chat_system_prompt()
         # Outils intégrés et serveurs MCP légers : ceux d'un gros serveur ne viennent
-        # qu'avec les messages qui s'en servent (_offered_tools), après eux
-        base_tools = getattr(self.mcp_manager, "base_tools", None)
-        tools = base_tools() if callable(base_tools) else self.mcp_manager.get_ollama_tools()
+        # qu'avec les messages qui s'en servent (_offered_tools), après eux. Les
+        # outils skills en sont quand des skills existent : offerts alors à chaque
+        # message (_without_idle_skill_tools)
+        tools = self._base_tools()
         prompts: List[Tuple[str, Optional[List[Dict]]]] = [(system_prompt, tools)] if tools else []
         prompts.append((drop_tools_section(system_prompt), None))
         read = 0
@@ -4065,6 +4167,7 @@ Que voulez-vous que je fasse pour vous ?""",
         on_tool_result=None,
         memory_text: Optional[str] = None,
         on_tool_confirm=None,
+        on_skill=None,
     ) -> str:
         """
         Point d'entrée synchrone et streamé pour la GUI.
@@ -4075,8 +4178,13 @@ Que voulez-vous que je fasse pour vous ?""",
 
         on_tool_confirm(info, arguments) → « once », « always » ou « deny » :
         accord de l'utilisateur avant un outil de serveur MCP qui peut modifier
-        quelque chose (MCPManager.confirmation_for). Sans lui, un tel appel est
-        refusé.
+        quelque chose (MCPManager.confirmation_for), ou avant la suppression
+        d'un skill (info["kind"] == « delete_skill »). Sans lui, un tel appel
+        est refusé.
+
+        on_skill(action, skill) : un outil du modèle a créé, modifié ou supprimé
+        un skill (résumé de core/skills.Skill.summary) ; la fenêtre en montre la
+        carte sous la réponse.
 
         memory_text : ce que la mémoire lit du message quand ce n'est pas
         user_input, les mots de l'utilisateur ; « » pour rien (une commande
@@ -4116,6 +4224,7 @@ Que voulez-vous que je fasse pour vous ?""",
                 on_delete_confirm=on_delete_confirm, on_image=on_image,
                 on_image_progress=on_image_progress, on_document=on_document,
                 on_tool_result=on_tool_result, on_tool_confirm=on_tool_confirm,
+                on_skill=on_skill,
                 memory_kept=(
                     (lambda: self._memory_kept(later, is_interrupted_callback))
                     if later is not None else None),
@@ -4140,6 +4249,7 @@ Que voulez-vous que je fasse pour vous ?""",
         on_tool_result=None,
         memory_kept=None,
         on_tool_confirm=None,
+        on_skill=None,
     ) -> str:
         """La réponse de process_query_stream, la mémoire du tour déjà faite.
 
@@ -4259,9 +4369,13 @@ Que voulez-vous que je fasse pour vous ?""",
                     # Vider tools pour forcer une réponse directe sans appel d'outil.
                     tools = []
                     documents_injected = True
+            tools_offered = bool(tools) and not self._is_conversational(user_input)
+            # Skills : la liste des skills activés (outils offerts), les instructions
+            # de ceux que le message nomme
+            skills_note = self._skills_context(user_input, tools_offered)
             turn_context = self._turn_context(
                 blocks, doc_sections, note=mcp_note, reply_code=reply_code,
-                tools=bool(tools) and not self._is_conversational(user_input))
+                tools=tools_offered, skills=skills_note)
 
             # ----------------------------------------------------------------
             # 2.1. Requêtes sur l'historique de conversation — réponse directe
@@ -4365,6 +4479,9 @@ Que voulez-vous que je fasse pour vous ?""",
             def tool_executor(tool_name: str, arguments: dict) -> str:
                 if is_interrupted_callback and is_interrupted_callback():
                     return "[Interrompu par l'utilisateur]"
+                if tool_name in SKILL_TOOL_NAMES:
+                    return self._run_skill_tool(tool_name, arguments, on_tool_call,
+                                                on_tool_result, on_tool_confirm, on_skill)
                 if tool_name == "web_search":
                     # La requête du modèle, nettoyée avant affichage et exécution.
                     # Elle était remplacée par une requête tirée du message entier,
@@ -4437,6 +4554,10 @@ Que voulez-vous que je fasse pour vous ?""",
                     answer_context=answer_context,
                     turn_context=turn_context,
                     memory_kept=memory_kept,
+                    # Un skill appliqué (« /nom », skill nommé) dit déjà quoi faire
+                    plan=not (_SKILLS_AVAILABLE and applies_skill(user_input, self._skills())),
+                    # Un skill à changer : relancé une fois s'il n'est pas enregistré
+                    skill_change=_SKILLS_AVAILABLE and asks_skill_change(user_input),
                 )
 
                 if orch_result:
@@ -4462,6 +4583,7 @@ Que voulez-vous que je fasse pour vous ?""",
                     on_thinking_complete=on_thinking_complete,
                     is_interrupted_callback=is_interrupted_callback,
                     on_tool_call=on_tool_call, memory_kept=memory_kept,
+                    skills=skills_note,
                 )
                 if orch_result:
                     return orch_result
@@ -4477,7 +4599,8 @@ Que voulez-vous que je fasse pour vous ?""",
                     system_prompt=drop_tools_section(system_prompt),
                     context=self._turn_context(blocks, doc_sections,
                                                "\n\n".join(filter(None, (mcp_note, _NO_TOOLS_NOTE))),
-                                               reply_code),
+                                               reply_code,
+                                               skills=self._skills_context(user_input, False)),
                     on_token=on_token,
                     is_interrupted_callback=is_interrupted_callback,
                     on_thinking_token=on_thinking_token,

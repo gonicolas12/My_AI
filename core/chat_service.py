@@ -43,6 +43,9 @@ from core.file_intent import is_code_file_request
 from core.i18n import tr
 from core.mcp_client import MCPPromptError
 from core.memory_documents import memory_links, unmentioned_near_folders
+from core.skill_tools import expand_command as expand_skill_command
+from core.skill_tools import tool_target as skill_target
+from core.skills import library as skill_library
 from utils.logger import setup_logger
 from utils.path_links import IS_WINDOWS, find_existing_paths
 
@@ -113,7 +116,7 @@ _RATING_RANGE = range(1, 6)
 # d'édition (« ai_extra »), pour la retrouver entière en revenant dessus
 _ANSWER_EXTRA_KEYS = ("type", "timestamp", "thinking", "thinking_ms", "tool_calls", "documents",
                       "file_path", "image_path", "interrupted", "error", "duration_ms",
-                      "tokens_per_s", "rating", "source")
+                      "tokens_per_s", "rating", "source", "skills")
 
 
 class ChatError(Exception):
@@ -269,6 +272,10 @@ def tool_label(tool_name: str, args: Dict[str, Any], mcp_manager: Any = None) ->
         "move_local_file": {"path": base("source")},
         "delete_local_file": {"path": base("path")},
         "create_directory": {"path": base("path")},
+        "use_skill": {"name": skill_target("use_skill", args)},
+        "create_skill": {"name": skill_target("create_skill", args)},
+        "update_skill": {"name": skill_target("update_skill", args)},
+        "delete_skill": {"name": skill_target("delete_skill", args)},
         "synthesis": {},
     }
     if tool_name not in params:
@@ -535,6 +542,8 @@ class _Turn:
     thinking_done_sent: bool = False
     tools: List[Dict[str, Any]] = field(default_factory=list)
     documents: List[str] = field(default_factory=list)
+    # Skills créés ou modifiés par les outils du modèle : cartes sous la réponse
+    skills: List[Dict[str, Any]] = field(default_factory=list)
     status: str = ""  # génération de fichier ou d'image : étape affichée
     filename: Optional[str] = None
     file_path: Optional[str] = None
@@ -817,7 +826,7 @@ class ChatService:
         }
         for key in ("source", "thinking", "thinking_ms", "tool_calls", "documents",
                     "file_path", "interrupted", "error", "duration_ms", "tokens_per_s",
-                    "rating", "memory_near"):
+                    "rating", "memory_near", "skills"):
             if entry.get(key) not in (None, "", [], False):
                 view[key] = entry[key]
         if not entry.get("is_user"):
@@ -848,6 +857,7 @@ class ChatService:
             "thinking": turn.thinking,
             "tools": [dict(tool) for tool in turn.tools],
             "documents": list(turn.documents),
+            "skills": [dict(skill) for skill in turn.skills],
             "status": turn.status,
             "filename": turn.filename,
             "started_at": datetime.fromtimestamp(turn.started).isoformat(),
@@ -1081,7 +1091,8 @@ class ChatService:
 
     def _expand_slash_command(self, text: str) -> str:
         """Étend « /commande arguments » via la bibliothèque de prompts, puis les
-        prompts des serveurs MCP (« /serveur:prompt arguments »).
+        skills (« /nom-du-skill demande » → « Avec le skill nom : demande »),
+        puis les prompts des serveurs MCP (« /serveur:prompt arguments »).
 
         Raises:
             MCPPromptError: prompt MCP impossible à dérouler (argument requis absent,
@@ -1097,6 +1108,13 @@ class ChatService:
                 expanded = None
             if expanded:
                 return expanded
+        try:
+            expanded = expand_skill_command(text, skill_library())
+        except Exception as exc:  # pylint: disable=broad-except
+            logger.warning("Commande de skill non déroulée : %s", exc)
+            expanded = None
+        if expanded:
+            return expanded
         expand_prompt = getattr(getattr(self._engine, "mcp_manager", None), "expand_prompt", None)
         if callable(expand_prompt):
             expanded = expand_prompt(text)
@@ -1183,6 +1201,7 @@ class ChatService:
                 on_document=lambda path: self._on_document(turn, path),
                 on_tool_result=lambda name, args, result: self._on_tool_result(
                     turn, name, args, result),
+                on_skill=lambda action, skill: self._on_skill(turn, action, skill),
                 # Une commande « /… » déroulée : la mémoire ne lit pas le prompt de
                 # la bibliothèque comme si c'étaient ses mots
                 memory_text=None if user_text == request.text else "",
@@ -1290,6 +1309,34 @@ class ChatService:
             except Exception as exc:  # pylint: disable=broad-except
                 logger.warning("Envoi du document au mobile échoué : %s", exc)
 
+    def _on_skill(self, turn: _Turn, action: str, skill: Dict[str, Any]) -> None:
+        """Un outil du modèle a créé, modifié ou supprimé un skill : la carte du skill
+        sous la réponse (fenêtre seulement : le téléphone et VS Code n'ont que le
+        texte de la réponse). Un skill créé puis modifié dans la même réponse
+        garde une carte, « créé » ; un skill supprimé perd la sienne."""
+        skill_id = str(skill.get("id") or "")
+        if not skill_id:
+            return
+        with self._lock:
+            if self._is_stale(turn.request):
+                return
+            previous = next((item for item in turn.skills if item["id"] == skill_id), None)
+            if action == "deleted":
+                if previous is None:
+                    return
+                turn.skills.remove(previous)
+            else:
+                card = {"id": skill_id, "name": str(skill.get("name") or ""),
+                        "description": str(skill.get("description") or ""),
+                        "action": "created" if previous and previous["action"] == "created"
+                        else action}
+                if previous is None:
+                    turn.skills.append(card)
+                else:
+                    turn.skills[turn.skills.index(previous)] = card
+            self._emit("skill.saved", {"skills": [dict(item) for item in turn.skills]},
+                       message_id=turn.mid)
+
     def _confirm_delete(self, request: _Request, path: str) -> bool:
         """Demande à la fenêtre de confirmer une suppression (fil du moteur bloqué)."""
         confirm_id = uuid4().hex
@@ -1313,7 +1360,9 @@ class ChatService:
 
     def _confirm_tool(self, request: _Request, info: Dict[str, Any],
                       arguments: Dict[str, Any]) -> str:
-        """Accord avant un outil de serveur MCP qui peut modifier quelque chose.
+        """Accord avant un outil de serveur MCP qui peut modifier quelque chose, ou
+        avant la suppression d'un skill (info["kind"] « delete_skill » : title est
+        le nom du skill, description la sienne).
 
         Demandé à la fenêtre et, pour un message du téléphone, au téléphone : la
         première réponse l'emporte. Renvoie « once », « always » (outil toujours
@@ -1323,9 +1372,11 @@ class ChatService:
         confirm_id = uuid4().hex
         done = threading.Event()
         mobile = request.source == "mobile" and self._bridge_active()
+        kind = "delete_skill" if info.get("kind") == "delete_skill" else "mcp_tool"
         view = {
             "confirm_id": confirm_id,
-            "kind": "mcp_tool",
+            "kind": kind,
+            "name": str(info.get("title") or "") if kind == "delete_skill" else None,
             "server": str(info.get("server") or ""),
             "tool": str(info.get("tool") or ""),
             "title": info.get("title") or None,
@@ -1433,6 +1484,8 @@ class ChatService:
                                            if tool["name"] != "synthesis"]
                 if turn.documents:
                     entry["documents"] = list(turn.documents)
+                if turn.skills:
+                    entry["skills"] = [dict(skill) for skill in turn.skills]
                 if near:
                     entry["memory_near"] = near
                 if turn.file_path:

@@ -1,9 +1,10 @@
 /*
  * Appels d'outils de la page Code : ceux que l'extension VS Code exécute dans
- * son workspace (AGENT_TOOLS de core/agentic_executor.py), et ceux de la mémoire
+ * son workspace (AGENT_TOOLS de core/agentic_executor.py), ceux de la mémoire
  * de My_AI, exécutés sur le PC (MEMORY_TOOLS, et les cartes remember_fact et
- * forget_fact : une information retenue ou oubliée), avec leur icône et leur
- * libellé (« Lecture de src/app.ts », « Commande npm test », « Retenu : … »).
+ * forget_fact : une information retenue ou oubliée), et ceux des skills, sur le
+ * PC aussi (core/skill_tools.py), avec leur icône et leur libellé (« Lecture de
+ * src/app.ts », « Commande npm test », « Retenu : … », « Création du skill … »).
  */
 
 import {
@@ -15,6 +16,7 @@ import {
   FileSearch,
   FileText,
   FolderOpen,
+  Puzzle,
   Search,
   SquareTerminal,
   Wrench,
@@ -22,7 +24,7 @@ import {
 } from 'lucide-react';
 
 import type { MessageKey, Translate } from '../../i18n';
-import type { CodeToolCall } from '../../lib/events';
+import type { CodeToolCall, SkillCardView } from '../../lib/events';
 
 const TOOLS: Record<string, { icon: LucideIcon; label: MessageKey }> = {
   read_file: { icon: FileText, label: 'code.tool.read_file' },
@@ -37,6 +39,10 @@ const TOOLS: Record<string, { icon: LucideIcon; label: MessageKey }> = {
   search_memory: { icon: Brain, label: 'code.tool.search_memory' },
   remember_fact: { icon: Brain, label: 'code.tool.remember_fact' },
   forget_fact: { icon: Brain, label: 'code.tool.forget_fact' },
+  use_skill: { icon: Puzzle, label: 'code.tool.use_skill' },
+  create_skill: { icon: Puzzle, label: 'code.tool.create_skill' },
+  update_skill: { icon: Puzzle, label: 'code.tool.update_skill' },
+  delete_skill: { icon: Puzzle, label: 'code.tool.delete_skill' },
 };
 
 /** Longueur d'une commande ou d'un motif dans le libellé */
@@ -58,9 +64,28 @@ export function codeToolTarget(tool: Pick<CodeToolCall, 'name' | 'input'>): stri
   else if (tool.name === 'glob' || tool.name === 'grep') target = value('pattern');
   else if (tool.name === 'search_memory') target = value('query');
   else if (tool.name === 'remember_fact' || tool.name === 'forget_fact') target = value('fact');
+  else if (tool.name.endsWith('_skill')) target = value('name');
   else target = value('path') || (tool.name === 'list_dir' ? '.' : '');
   const line = target.replace(/\s+/g, ' ').trim();
   return line.length > TARGET_LENGTH ? `${line.slice(0, TARGET_LENGTH)}…` : line;
+}
+
+/**
+ * Cartes d'une réponse : les skills que ses outils ont créés ou modifiés, une par
+ * skill (créé puis modifié dans la même réponse : « créé »), dans l'ordre
+ */
+export function codeSkillCards(tools: readonly CodeToolCall[]): SkillCardView[] {
+  const cards = new Map<string, SkillCardView>();
+  for (const tool of tools) {
+    const skill = tool.skill;
+    if (!skill || tool.status !== 'completed') continue;
+    const previous = cards.get(skill.id);
+    cards.set(skill.id, {
+      ...skill,
+      action: previous?.action === 'created' ? 'created' : skill.action,
+    });
+  }
+  return [...cards.values()];
 }
 
 export function codeToolLabel(tool: Pick<CodeToolCall, 'name' | 'input'>, t: Translate): string {

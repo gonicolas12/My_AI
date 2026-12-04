@@ -53,6 +53,10 @@ data/custom_agents.json
 # code via core/prompt_library._DEFAULT_TEMPLATES ; ce fichier = prompts perso)
 data/prompt_templates.json
 
+# Skills de l'utilisateur (core/skills.py) : un dossier par skill (SKILL.md et
+# ses fichiers), plus .skills.json (identifiants, activé ou non)
+data/skills/
+
 # Tâches planifiées (scheduler proactif — données locales par utilisateur)
 data/scheduled_tasks.json
 data/scheduler.lock

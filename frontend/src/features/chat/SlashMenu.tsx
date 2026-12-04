@@ -50,22 +50,22 @@ export function SlashMenu({ id, commands, active, onHover, onChoose }: SlashMenu
             <Slash size={12} className="me-0.5 opacity-70" />
             {command.command}
           </span>
-          {command.server ? (
+          {command.server || command.skill ? (
             <span
               className={cn(
                 'shrink-0 rounded-sm px-1 text-2xs font-medium',
                 index === active ? 'bg-on-accent/20 text-on-accent' : 'bg-bg-3 text-fg-2',
               )}
             >
-              MCP
+              {command.server ? 'MCP' : t('chat.slash.skill')}
             </span>
           ) : null}
           <span className={cn('truncate', index === active ? 'text-on-accent' : 'text-fg-2')}>
             {command.title}
             {command.description ? (
               <span className={index === active ? 'opacity-80' : 'text-fg-3'}>
-                {' '}
-                · {command.description}
+                {command.title ? ' · ' : ''}
+                {command.description}
               </span>
             ) : null}
           </span>

@@ -5,6 +5,32 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] — 2026-12-04
+
+My_AI's skills in the Code conversation.
+
+### Added
+- **Skills.** My_AI's skills (reusable know-how in the SKILL.md format of
+  Claude and ChatGPT, made in the app, by talking to My_AI, or imported) work
+  in the Code conversation: the model applies one when your request matches
+  it, when you name it, or with `/skill-name your request`, and creates,
+  updates or deletes them when you ask. They run on the PC, like
+  `search_memory`; the tool lines read "Reading the skill…", "Creating the
+  skill…", "Updating the skill…", "Deleting the skill…".
+- **`/` menu.** Skills show in it with a 🧩, next to the prompts of the
+  library and of the MCP servers.
+- **Deleting a skill** waits for your approval on its tool card (**Allow
+  once** / **Deny**), here, on the PC or on the phone: the first answer counts,
+  and no answer within 5 minutes is a refusal.
+
+### Notes
+- Needs a host updated since 2026-12-04. There, the prompts of the library and
+  of the MCP servers picked in the `/` menu are expanded on the PC too (before,
+  only skills were, and the model got "/command text" as typed), in the same
+  order as the chat: the library first, then skills, then MCP prompts.
+- With an older extension, a skill deletion can only be approved on the PC or
+  the phone, and skill tool lines show their raw names (`use_skill`…).
+
 ## [1.7.5] — 2026-12-03
 
 Text only: the README follows the host's new sidebar. The code is the same

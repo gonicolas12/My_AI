@@ -215,7 +215,7 @@ l'autorise explicitement.
 
 # Workspace
 {workspace_info}
-{memory_section}
+{memory_section}{skills_section}
 # Outils disponibles
 
 {tools_doc}
@@ -280,20 +280,25 @@ def build_system_prompt(
     tools: Optional[List[Dict[str, Any]]] = None,
     language: Optional[str] = None,
     memory: str = "",
+    skills: str = "",
 ) -> str:
     """Construit le prompt système complet à partir des infos de workspace et du set d'outils,
     suivi de la date du jour (core/modelfile.py : il change donc une fois par jour).
 
     ``language`` : langue de My_AI, celle des réponses à un message court ou
     ambigu (français par défaut). ``memory`` : section « Mémoire »
-    (CodeMemory.prompt_block), entre le workspace et les outils.
+    (CodeMemory.prompt_block), entre le workspace et les outils. ``skills`` :
+    section « Skills » (core/skill_tools.prompt_block), après elle ; vides, le
+    prompt est celui d'avant elles.
     """
     if tools is None:
         tools = AGENT_TOOLS
     memory = (memory or "").strip()
+    skills = (skills or "").strip()
     return with_today(_SYSTEM_PROMPT_TEMPLATE.format(
         workspace_info=workspace_info or "(workspace inconnu)",
         memory_section=f"\n# Mémoire\n\n{memory}\n" if memory else "",
+        skills_section=f"\n# Skills\n\n{skills}\n" if skills else "",
         tools_doc=_format_tools_for_prompt(tools),
         default_language=_LANGUAGE_NAMES.get(language or "fr", "français"),
     ))

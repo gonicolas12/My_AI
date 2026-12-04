@@ -12,6 +12,8 @@ import { buildChatLinks } from '../chat/markdown/links';
 import { Markdown } from '../chat/markdown/Markdown';
 import { CopyButton, MessageActions } from '../chat/MessageActions';
 import { SentAttachment } from '../chat/SentAttachment';
+import { SkillCards } from '../chat/SkillCard';
+import { codeSkillCards } from './codeTools';
 import { CodeToolRow } from './CodeToolRow';
 
 const OPEN_TOOL = new Set(['requested', 'running', 'awaiting-approval']);
@@ -95,6 +97,11 @@ export const CodeReply = memo(function CodeReply({
   const copied = texts.map((part) => part.text).join('\n\n') || finalText;
 
   const links = useMemo(() => buildChatLinks('', paths), [paths]);
+  // Skills créés ou modifiés par les outils de la réponse : leurs cartes, sous elle
+  const skills = useMemo(
+    () => codeSkillCards(parts.flatMap((part) => (part.kind === 'tool' ? [part] : []))),
+    [parts],
+  );
   // Blocs HTML ou SVG, une fois la réponse écrite ; leurs titres par défaut suivent la langue
   const artifacts = useMemo(
     () => (streaming || message.status === 'error' ? [] : messageArtifacts(copied, [])),
@@ -137,6 +144,7 @@ export const CodeReply = memo(function CodeReply({
         {finalText ? <Markdown text={finalText} links={links} /> : null}
       </CodePreview.Provider>
       {working ? <Activity label={t('code.activity.working')} /> : null}
+      <SkillCards skills={skills} />
       {message.status === 'error' ? (
         <div className="mt-1 flex items-start gap-2 rounded-md border border-error/40 bg-error-soft px-3 py-2 text-sm text-fg">
           <CircleAlert size={16} className="mt-0.5 shrink-0 text-error" />

@@ -33,8 +33,11 @@ export interface DeviceRect {
 /** Entrées du menu « + » : types de pièces jointes de l'interface Tk */
 export type AttachKind = 'PDF' | 'DOCX' | 'Excel' | 'PowerPoint' | 'Code' | 'Image';
 
-/** Dialogue de fichiers : un type du menu « + », ou tous (bouton Ajouter de la Mémoire) */
-export type PickKind = AttachKind | 'All';
+/**
+ * Dialogue de fichiers : un type du menu « + », tous (bouton Ajouter de la
+ * Mémoire), ou les skills (.md, .zip, .skill : bouton Importer du panneau Skills)
+ */
+export type PickKind = AttachKind | 'All' | 'Skill';
 
 declare global {
   interface Window {

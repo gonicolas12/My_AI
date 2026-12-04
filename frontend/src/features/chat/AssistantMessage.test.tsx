@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '../../components/ui/Tooltip';
 import type { MessageView } from '../../lib/events';
+import { usePanels } from '../../stores/panels';
 import { usePreview } from '../../stores/preview';
+import { useSkills } from '../../stores/skills';
 import { AssistantMessage } from './AssistantMessage';
 
 const showInMemory = vi.hoisted(() => vi.fn());
@@ -46,6 +48,39 @@ describe('dossier de la Mémoire au nom proche de celui de la question', () => {
       </TooltipProvider>,
     );
     expect(screen.queryByText('Aussi dans la Mémoire :')).toBeNull();
+  });
+});
+
+describe('skills créés ou modifiés par une réponse', () => {
+  it('une carte chacun, sous la réponse ; un clic ouvre le panneau Skills sur lui', async () => {
+    const user = userEvent.setup();
+    usePanels.setState({ open: null });
+    useSkills.setState({ focus: null });
+    render(
+      <TooltipProvider>
+        <AssistantMessage
+          message={{
+            ...MESSAGE,
+            text: 'Le skill est prêt.',
+            skills: [
+              {
+                id: 's1',
+                name: 'redaction-mail',
+                description: 'Rédige des mails',
+                action: 'created',
+              },
+              { id: 's2', name: 'revue-code', description: '', action: 'updated' },
+            ],
+          }}
+          isLast
+        />
+      </TooltipProvider>,
+    );
+    expect(screen.getByText('Skill créé · Rédige des mails')).toBeInTheDocument();
+    expect(screen.getByText('Skill modifié')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ouvrir le skill « redaction-mail »' }));
+    expect(usePanels.getState().open).toBe('skills');
+    expect(useSkills.getState().focus).toEqual({ id: 's1', name: 'redaction-mail' });
   });
 });
 

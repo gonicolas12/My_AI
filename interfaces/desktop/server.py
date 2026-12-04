@@ -30,10 +30,11 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.websockets import WebSocketDisconnect
 
+from core import skill_tools
 from core.chat_service import ChatError
 from interfaces.desktop import (api_agents, api_code, api_files, api_mcp, api_memory,
                                 api_prompts, api_schedule, api_settings, api_sidebar,
-                                api_voice)
+                                api_skills, api_voice)
 from interfaces.desktop import files as local_files
 from interfaces.desktop.events import parse_client_message
 from interfaces.desktop.previews import PreviewStore
@@ -328,6 +329,16 @@ def create_app(app: "DesktopApp", server: DesktopServer) -> FastAPI:
              "description": item.get("description") or ""}
             for item in matches if item.get("command")
         ]
+        # Skills activés : « /nom-du-skill demande » (core/skill_tools.expand_command) ;
+        # une commande de la bibliothèque du même nom passe devant
+        taken = {item["command"] for item in commands}
+        try:
+            skill_commands = await run_in_threadpool(
+                skill_tools.commands, app.skills.library(), prefix)
+        except Exception:  # pylint: disable=broad-except
+            skill_commands = []
+        commands += [{**item, "skill": True} for item in skill_commands
+                     if item["command"] not in taken]
         # Prompts des serveurs MCP connectés : « /serveur:prompt »
         prompt_commands = getattr(getattr(app.engine, "mcp_manager", None), "prompt_commands",
                                   None)
@@ -455,6 +466,7 @@ def create_app(app: "DesktopApp", server: DesktopServer) -> FastAPI:
     api_settings.register(api, app)
     api_memory.register(api, app)
     api_prompts.register(api, app)
+    api_skills.register(api, app)
     api_agents.register(api, app)
     api_schedule.register(api, app)
     api_code.register(api, app)

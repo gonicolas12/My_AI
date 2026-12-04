@@ -34,11 +34,25 @@ beforeEach(() => {
 });
 
 describe('en-tête', () => {
-  it('n’a pas de corbeille dans une conversation du chat, seulement l’aide', () => {
+  it('n’a pas de corbeille dans une conversation du chat : l’export, puis l’aide', () => {
     renderHeader();
-    expect(screen.getByRole('button', { name: 'Aide' })).toBeInTheDocument();
-    // « Nouvelle conversation » (barre latérale, Ctrl+N) fait déjà ce qu'elle faisait
-    expect(screen.queryByRole('button', { name: /conversation/i })).toBeNull();
+    const help = screen.getByRole('button', { name: 'Aide' });
+    // L'export de la conversation affichée, juste à gauche de l'aide
+    const exporting = screen.getByRole('button', { name: 'Exporter la conversation' });
+    expect(exporting.nextElementSibling).toBe(help);
+    // « Nouvelle conversation » (barre latérale, Ctrl+N) fait déjà ce que faisait la corbeille
+    expect(screen.queryByRole('button', { name: /nouvelle conversation/i })).toBeNull();
+  });
+
+  it('n’exporte rien sans message, ni sur la page Code', () => {
+    useChat.setState({ messages: [] });
+    const { unmount } = renderHeader();
+    expect(screen.queryByRole('button', { name: 'Exporter la conversation' })).toBeNull();
+    unmount();
+    useChat.setState({ messages: [MESSAGE] });
+    useApp.setState({ tab: 'code' });
+    renderHeader();
+    expect(screen.queryByRole('button', { name: 'Exporter la conversation' })).toBeNull();
   });
 
   it('garde celle de la page Code, seule à effacer la conversation de VS Code', () => {

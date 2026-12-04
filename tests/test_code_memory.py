@@ -36,6 +36,7 @@ from core.knowledge_base_manager import (
     SCOPE_CODE,
     SCOPE_PROJECT,
     KnowledgeBaseManager,
+    asks_memory,
     asks_to_forget,
     asks_to_remember,
     only_asks_to_forget,
@@ -393,6 +394,70 @@ def test_what_asks_to_remember(message, asks):
 )
 def test_what_asks_to_forget(message, asks):
     assert asks_to_forget(message) is asks
+
+
+def test_a_message_about_a_skill_is_not_read_by_code_memory_without_a_request(tmp_path):
+    """Comme dans le chat : ce qu'on demande à un skill va dans le skill ; « retiens
+    que… » reste lu."""
+    calls = []
+
+    def reader(message, _context, _known, _project, asked):
+        calls.append((message, asked))
+        return Reading(["je teste avec pytest"] if asked else [], [])
+
+    kb = KnowledgeBaseManager(db_path=str(tmp_path / "facts.db"))
+    try:
+        memory = CodeMemory(kb, reader=lambda _llm: reader)
+        llm = {"chat_url": "http://127.0.0.1:9/api/chat", "model": "my_ai", "num_ctx": 2048}
+        assert memory.update("Supprime le skill pdf-outils, je ne m'en sers plus.", [API],
+                             (), llm, False) is None
+        memory.update("Retiens que je teste avec pytest, et crée un skill de tests.", [API],
+                      (), llm)
+    finally:
+        kb.close()
+    assert calls == [("Retiens que je teste avec pytest, et crée un skill de tests.", True)]
+
+
+@pytest.mark.parametrize(
+    ("message", "asks"),
+    [
+        # À la mémoire, même quand l'information parle d'un skill ou n'est pas sur soi
+        ("Retiens que j'utilise le skill revue-code pour mes projets Python.", True),
+        ("Souviens-toi que le skill pdf-outils ne marche pas avec les PDF scannés.", True),
+        ("Oublie que j'utilise le skill pdf-outils.", True),
+        ("Ajoute dans ta mémoire que mon skill préféré est redaction-mail-pro.", True),
+        ("Supprime de ta mémoire le skill pdf-outils.", True),
+        ("Oublie tout ce que tu sais sur le skill pdf-outils.", True),
+        ("Remember that I use the code-review skill for Python projects.", True),
+        ("Recuerda que mi skill favorito es revue-code.", True),
+        ("Vergiss, dass ich den Skill pdf-outils nutze.", True),
+        ("Retiens ça.", True),
+        ("Retiens que mon chat s'appelle Félix.", True),
+        # Une demande à la mémoire à côté d'une demande au skill
+        ("Oublie le skill pdf-outils et retiens que je préfère les PDF texte.", True),
+        # Au skill : la demande vise un skill
+        ("Oublie le skill pdf-outils.", False),
+        ("Retiens dans le skill revue-code que les noms doivent être explicites.", False),
+        ("Mémorise ce skill : toujours vérifier les noms de variables.", False),
+        ("Retiens bien ce skill.", False),
+        ("Forget the pdf-outils skill.", False),
+        ("Olvida el skill pdf-outils.", False),
+        ("Vergiss den Skill pdf-outils.", False),
+        ("Dimentica lo skill pdf-outils.", False),
+        ("Esqueça a skill pdf-outils.", False),
+        ("Vergeet de skill pdf-outils.", False),
+        ("Забудь навык pdf-outils.", False),
+        # Ni l'un ni l'autre
+        ("Supprime le skill pdf-outils.", False),
+        ("Écris la fonction et n'oublie pas que le port est 8000", False),
+    ],
+)
+def test_what_asks_memory_rather_than_a_skill(message, asks):
+    """Une demande de retenir ou d'oublier qui vise un skill va au skill : la mémoire
+    prenait « Oublie le skill pdf-outils » pour elle (« rien à oublier », le skill
+    restait), et retenait « les noms doivent être explicites » au lieu du skill."""
+    assert asks_memory(message) is asks
+    assert CodeMemory(None).asks(message) is asks
 
 
 @pytest.mark.parametrize(
