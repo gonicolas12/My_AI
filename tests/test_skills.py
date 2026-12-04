@@ -245,8 +245,9 @@ def test_import_a_markdown_file(lib, tmp_path):
     assert skill.instructions == "# Relecture\n- Lire"
 
 
-def test_import_an_archive_from_claude(lib):
-    """skill-creator de Claude (package_skill.py) : le dossier du skill dans l'archive."""
+def test_import_an_archive_that_holds_the_skill_folder(lib):
+    """Archive qui contient le dossier du skill (« pdf-outils/SKILL.md ») : sa forme
+    habituelle, à l'export comme à l'import."""
     data = _zip({"pdf-outils/SKILL.md": _skill_md("pdf-outils", "Outils PDF"),
                  "pdf-outils/reference.md": "Référence",
                  "pdf-outils/scripts/fusion.py": "print('ok')",

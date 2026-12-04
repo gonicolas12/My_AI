@@ -1,6 +1,6 @@
 /*
- * Volet d'aperçu de droite (artefacts HTML/SVG, documents, fichiers) : façon
- * Claude Artifacts, comme le volet de l'interface Tk (artifacts_panel.py).
+ * Volet d'aperçu de droite (artefacts HTML/SVG, documents, fichiers), comme le
+ * volet de l'interface Tk (artifacts_panel.py).
  *
  * Il montre un artefact à la fois parmi ceux d'une réponse, ou un fichier
  * cliqué dans le chat (nom cité, carte, image, pièce jointe d'un message

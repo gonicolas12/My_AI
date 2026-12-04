@@ -126,7 +126,7 @@ d'accès affiché sous le QR code (étape 3).
 2. Ouvrez la vue **My_AI Relay** dans la barre d'activité (la petite icône
    d'assistant, par défaut à gauche). Au premier lancement, l'extension
    vous proposera de déplacer le chat dans la **barre latérale secondaire**
-   (à droite, comme GitHub Copilot Chat) — acceptez et VS Code s'en
+   (à droite) — acceptez et VS Code s'en
    souviendra.
 3. Cliquez sur **Coller la chaîne de connexion…** (ou lancez la commande
    *My_AI Relay : Se connecter* depuis la palette de commandes) et
@@ -177,7 +177,7 @@ pour `delete_skill`, boutons dans la carte de l'outil, d'où que vienne le
 message).
 
 **Skills** : les skills de My_AI (savoir-faire réutilisables au format
-SKILL.md de Claude et ChatGPT) marchent aussi dans cette vue. Le modèle
+ouvert SKILL.md) marchent aussi dans cette vue. Le modèle
 applique un skill de lui-même quand votre demande correspond à sa
 description, quand vous le nommez, ou par `/nom-du-skill votre demande`
 (les skills sont dans le menu `/`, avec un 🧩). Demandez-lui d'en créer,

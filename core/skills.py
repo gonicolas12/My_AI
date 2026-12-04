@@ -5,10 +5,10 @@ Un skill est un dossier data/skills/<nom>/ : son SKILL.md commence par un
 en-tête YAML (name, description ; les autres champs, license, metadata,
 allowed-tools…, sont gardés tels quels), puis viennent ses instructions en
 Markdown. D'autres fichiers peuvent l'accompagner (références, modèles,
-scripts) : le modèle les lit à la demande. C'est le format de Claude, de
-ChatGPT, de Mistral et de la norme ouverte agentskills.io : un skill exporté
-en .zip s'importe chez eux, et un skill fait chez eux s'importe ici (.md seul,
-ou .zip / .skill qui contient un SKILL.md, un ou plusieurs).
+scripts) : le modèle les lit à la demande. C'est le format de la norme ouverte
+agentskills.io : un skill exporté en .zip s'importe ailleurs, et un skill fait
+ailleurs s'importe ici (.md seul, ou .zip / .skill qui contient un SKILL.md, un
+ou plusieurs).
 
 Le dossier fait foi : un skill copié à la main dans data/skills/ apparaît au
 listage suivant. À côté, data/skills/.skills.json garde ce que SKILL.md ne dit
@@ -23,8 +23,8 @@ Description : 1 024 caractères au plus, c'est elle qui dit au modèle quand
 s'en servir.
 
 Le modèle ne voit que le nom et la description des skills activés ; il en lit
-les instructions quand une demande y correspond (core/skill_tools.py), comme
-Claude (divulgation progressive).
+les instructions quand une demande y correspond (core/skill_tools.py) : la
+divulgation progressive.
 
 Thread-safe : la fenêtre, le Relay et la conversation Code s'en servent depuis
 leurs fils.
@@ -134,7 +134,7 @@ def slugify(text: Any) -> str:
     """Nom de skill tiré d'un texte : minuscules, chiffres et tirets.
 
     « Rédaction de mails » → « redaction-de-mails » : les accents des lettres
-    latines tombent (comme le demandent Claude et ChatGPT), les autres
+    latines tombent (comme le veut la norme), les autres
     écritures restent telles quelles (« メール作成 », « написание-писем »).
     """
     chars: List[str] = []
@@ -986,7 +986,7 @@ class SkillLibrary:
 
     def export(self, ref: str, fmt: str, target: Optional[Path | str] = None) -> Path:
         """Exporte un skill : « zip » ou « skill » (son dossier dans une archive,
-        comme le demandent Claude et ChatGPT), « md » (SKILL.md seul)."""
+        comme le veut la norme), « md » (SKILL.md seul)."""
         if fmt not in EXPORT_FORMATS:
             raise SkillError("skills.error.unknownFormat", format=fmt)
         skill = self.require(ref)

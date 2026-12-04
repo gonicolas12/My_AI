@@ -9,7 +9,7 @@ My_AI intègre une **bibliothèque de prompts réutilisables**, accessibles via 
 - **Autocomplétion** : tapez **`/`** en **tout début** d'une zone de saisie (chat principal, écran d'accueil, mobile, extension VS Code) → un menu déroulant liste les commandes disponibles : vos prompts, les prompts des serveurs MCP (badge MCP) et les skills activés (badge « Skill »).
 - **Gestion** : bouton **Prompts** en bas de la barre latérale → panneau de création/édition/suppression de vos templates.
 
-> **Prompt ou skill ?** Un prompt réécrit votre message, seulement quand vous tapez sa commande. Un **skill** est un savoir-faire (format SKILL.md de Claude et ChatGPT) que My_AI applique aussi de lui-même quand une demande y correspond ; il peut avoir des fichiers, et My_AI le crée ou le modifie en discutant. Un prompt et un skill du même nom : `/nom` lance le prompt. Voir [SKILLS.md](SKILLS.md).
+> **Prompt ou skill ?** Un prompt réécrit votre message, seulement quand vous tapez sa commande. Un **skill** est un savoir-faire (format ouvert SKILL.md) que My_AI applique aussi de lui-même quand une demande y correspond ; il peut avoir des fichiers, et My_AI le crée ou le modifie en discutant. Un prompt et un skill du même nom : `/nom` lance le prompt. Voir [SKILLS.md](SKILLS.md).
 
 ---
 

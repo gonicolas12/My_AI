@@ -106,7 +106,7 @@
   "Click to open My_AI Relay": "Klicken, um My_AI Relay zu öffnen",
   "Move now": "Jetzt verschieben",
   "Keep on the left": "Links lassen",
-  "My_AI Relay: open the chat in the Secondary Side Bar (right side, like Copilot Chat)?": "My_AI Relay: Den Chat in der sekundären Seitenleiste öffnen (rechts, wie Copilot Chat)?",
+  "My_AI Relay: open the chat in the Secondary Side Bar (right side)?": "My_AI Relay: Den Chat in der sekundären Seitenleiste öffnen (rechts)?",
   "My_AI wants to access \"{0}\" via {1}, outside the VS Code workspace. Allow?": "My_AI möchte über {1} auf „{0}“ außerhalb des VS Code-Workspace zugreifen. Erlauben?",
   "Default: deny": "Standard: ablehnen",
   "My_AI wants to WRITE file \"{0}\". Continue?": "My_AI möchte die Datei „{0}“ SCHREIBEN. Fortfahren?",

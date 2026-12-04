@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { commandLine, fillPattern, parseServersJson, serverName } from './serverJson';
 
 describe('configuration JSON collée dans le menu MCP', () => {
-  it('lit le bloc mcpServers de Claude Desktop, plusieurs serveurs à la fois', () => {
+  it('lit le bloc mcpServers, plusieurs serveurs à la fois', () => {
     const result = parseServersJson(`{
       "mcpServers": {
         "brave-search": {
@@ -103,7 +103,7 @@ describe('configuration JSON collée dans le menu MCP', () => {
         '{"mcpServers": {"ancien": {"type": "sse", "url": "https://x.example/sse"}}}',
       ),
     ).toMatchObject({ ok: true, servers: [{ transport: 'sse', url: 'https://x.example/sse' }] });
-    // Windsurf : « serverUrl » ; Claude Desktop « streamable-http » ; sans nom
+    // « serverUrl » ; « streamable-http » ; sans nom
     expect(
       parseServersJson('{"mcpServers": {"w": {"serverUrl": "https://w.example/mcp"}}}'),
     ).toMatchObject({ ok: true, servers: [{ name: 'w', transport: 'http' }] });

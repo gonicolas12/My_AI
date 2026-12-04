@@ -123,7 +123,7 @@ def interruptible(is_interrupted: Optional[Callable[[], bool]]) -> Iterator[None
 
 @dataclass
 class ToolSchema:
-    """Schéma d'un outil au format JSON Schema (compatible Ollama / OpenAI)."""
+    """Schéma d'un outil au format JSON Schema (celui des outils d'Ollama)."""
     name: str
     description: str
     parameters: Dict[str, Any]  # JSON Schema object
@@ -186,7 +186,7 @@ class MCPServerConfig:  # pylint: disable=too-many-instance-attributes
     def from_dict(cls, name: str, data: Dict[str, Any], source: str = "config") -> "MCPServerConfig":
         """Depuis config.yaml ou data/mcp_servers.json (valeurs mal typées corrigées).
 
-        Lit aussi les champs de VS Code et Claude Desktop : « type » (stdio, http,
+        Lit aussi les champs de VS Code et des autres clients MCP : « type » (stdio, http,
         sse, streamable-http) pour le transport, « url » et « headers ».
         """
         args = data.get("args") or []

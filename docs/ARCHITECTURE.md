@@ -12,7 +12,7 @@ My Personal AI est une **IA locale 100%** avec un système de **Mémoire Vectori
 - **Architecture 100% Locale** : Aucune dépendance cloud obligatoire, persistance locale
 - **API REST Locale** : Serveur FastAPI pour intégrations externes (chat, modèles, stats)
 - **Base de Connaissances Structurée** : Faits retenus depuis le chat ou la conversation Code (« retiens que… ») ou ajoutés à la main ; chacun a une portée (chat, code de tous les projets, un projet) et va d'office dans le prompt de la conversation qui la porte, les autres le trouvant à la demande (`search_memory`)
-- **Skills** : Savoir-faire réutilisables au format SKILL.md des Agent Skills (Claude, ChatGPT), un dossier par skill dans `data/skills/` (`core/skills.py`) ; le modèle les lit, les crée, les modifie et les supprime par ses outils (`core/skill_tools.py`), dans le chat comme dans la conversation Code, offerts seulement quand des skills existent ou que le message en parle ; import et export `.md`, `.zip`, `.skill`
+- **Skills** : Savoir-faire réutilisables au format ouvert SKILL.md des Agent Skills, un dossier par skill dans `data/skills/` (`core/skills.py`) ; le modèle les lit, les crée, les modifie et les supprime par ses outils (`core/skill_tools.py`), dans le chat comme dans la conversation Code, offerts seulement quand des skills existent ou que le message en parle ; import et export `.md`, `.zip`, `.skill`
 - **Multi-Workspaces** : Sessions isolées avec sauvegarde automatique et persistance JSON
 - **Export Multi-Format** : Conversations exportables en Markdown, HTML et PDF
 - **Détection de Langue** : 12 langues détectées automatiquement, réponse adaptée

@@ -74,7 +74,7 @@ Chaque serveur y montre :
 
 Actions : **interrupteur** (connexion ou arrêt immédiat), **Relancer**, **Modifier**, **Supprimer** (serveurs ajoutés depuis le menu ; un exemple de `config.yaml` se désactive mais ne se supprime pas).
 
-**Ajouter un serveur** : collez la configuration JSON de sa documentation, le formulaire se remplit. Formats lus : `{"mcpServers": {…}}` (Claude Desktop, Cursor, Windsurf), `{"servers": {…}}` (VS Code), l'entrée seule `"nom": {…}` copiée sans accolades, ou un serveur sans nom. Un serveur distant se reconnaît à son `url` (`serverUrl` chez Windsurf ; `"type": "sse"` pour l'ancien transport). Une clé demandée par VS Code (`${input:…}`) reste à remplir dans le formulaire ; entourée de texte, son modèle s'affiche à sa place (« Bearer … ») et la valeur tapée s'y insère : on tape le jeton seul. Plusieurs serveurs dans le même JSON s'ajoutent d'un coup.
+**Ajouter un serveur** : collez la configuration JSON de sa documentation, le formulaire se remplit. Formats lus : `{"mcpServers": {…}}` (le plus répandu), `{"servers": {…}}` (VS Code), l'entrée seule `"nom": {…}` copiée sans accolades, ou un serveur sans nom. Un serveur distant se reconnaît à son `url` (ou son `serverUrl` ; `"type": "sse"` pour l'ancien transport). Une clé demandée par VS Code (`${input:…}`) reste à remplir dans le formulaire ; entourée de texte, son modèle s'affiche à sa place (« Bearer … ») et la valeur tapée s'y insère : on tape le jeton seul. Plusieurs serveurs dans le même JSON s'ajoutent d'un coup.
 
 Le formulaire règle aussi le **type** (local, distant en HTTP, distant en SSE), la **connexion par compte (OAuth)** d'un serveur distant, et quand **demander avant d'utiliser un outil**.
 
@@ -176,7 +176,7 @@ My_AI donne son identité à chaque serveur (`core/mcp_identity.py`) :
 
 Chaque service décide ensuite de ce qu'il montre :
 
-- **Notion** : la modification est faite avec votre compte, et Notion la marque d'un badge « IA » à côté de « Dernière modification ». Son historique (outil `notion-get-version-changes`) note `source: "mcp"` et, pour un outil qu'il ne reconnaît pas, `source_name: "MCP"`, quelle que soit l'identité envoyée : vérifié le 03/12/2026 sur une page test, avec l'ancienne puis la nouvelle identité. Claude, qu'il reconnaît, y est nommé « Claude ».
+- **Notion** : la modification est faite avec votre compte, et Notion la marque d'un badge « IA » à côté de « Dernière modification ». Son historique (outil `notion-get-version-changes`) note `source: "mcp"` et, pour un outil qu'il ne reconnaît pas, `source_name: "MCP"`, quelle que soit l'identité envoyée : vérifié le 03/12/2026 sur une page test, avec l'ancienne puis la nouvelle identité. Un client qu'il reconnaît y est nommé par son nom.
 - **Jira et Confluence** (serveur MCP d'Atlassian) : d'après la documentation d'Atlassian, l'action est faite avec le compte de l'utilisateur, et chaque appel d'outil entre dans le journal d'audit de l'organisation, que voient les administrateurs ; le ticket ou la page n'en porte pas de marque.
 - **Lecture** : elle ne laisse pas de trace visible pour les autres utilisateurs.
 
@@ -250,7 +250,7 @@ Quand l'IA décide d'utiliser l'outil `delete_local_file` pour supprimer un fich
 - **Autonomie** : L'IA décide elle-même quand et comment utiliser les outils.
 - **Sécurité** : Confirmation utilisateur avant toute suppression de fichier et avant un outil MCP qui peut modifier quelque chose ; clés API et jetons hors de git.
 - **Extensibilité** : un serveur MCP de plus se branche depuis le menu, sans code ni redémarrage.
-- **Standardisation** : Utilisation d'un protocole ouvert adopté par l'industrie (Anthropic, etc.).
+- **Standardisation** : Utilisation d'un protocole ouvert adopté par l'industrie.
 
 ## 🧩 Note sur l'extension VS Code
 

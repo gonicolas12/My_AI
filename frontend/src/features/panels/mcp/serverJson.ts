@@ -2,7 +2,7 @@
  * Configuration JSON d'un serveur MCP collée dans le formulaire du menu MCP :
  * celle que donne la documentation des serveurs. Formats lus :
  *
- *   {"mcpServers": {"nom": {...}}}   Claude Desktop, Cursor, Windsurf…
+ *   {"mcpServers": {"nom": {...}}}   le plus répandu
  *   {"servers": {"nom": {...}}}      VS Code (mcp.json), avec ses « inputs »
  *   {"mcp": {"servers": {...}}}      VS Code (settings.json)
  *   {"nom": {...}}                   la liste seule
@@ -10,7 +10,7 @@
  *   {"command": ..., "args": [...]}  un serveur sans son nom
  *
  * Un serveur local a une « command » ; un serveur distant une « url »
- * (« serverUrl » chez Windsurf ; type http, ou sse pour les anciens), avec ses
+ * (ou une « serverUrl » ; type http, ou sse pour les anciens), avec ses
  * « headers ». Une valeur « ${input:…} » de VS Code (clé demandée à
  * l'installation) arrive vide : à remplir dans le formulaire, son modèle gardé
  * (« Bearer ${input:jeton} » → « Bearer … », où va la valeur saisie).
@@ -81,7 +81,7 @@ function values(
   return result;
 }
 
-/** Adresse d'un serveur distant (« serverUrl » chez Windsurf) */
+/** Adresse d'un serveur distant (« url », ou « serverUrl ») */
 function urlOf(entry: Json): string | null {
   const url = typeof entry.url === 'string' ? entry.url : entry.serverUrl;
   return typeof url === 'string' && url ? url : null;

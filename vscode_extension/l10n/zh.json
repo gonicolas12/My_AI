@@ -106,7 +106,7 @@
   "Click to open My_AI Relay": "点击打开 My_AI Relay",
   "Move now": "立即移动",
   "Keep on the left": "保留在左侧",
-  "My_AI Relay: open the chat in the Secondary Side Bar (right side, like Copilot Chat)?": "My_AI Relay：要在辅助侧边栏（右侧，类似 Copilot Chat）中打开聊天吗？",
+  "My_AI Relay: open the chat in the Secondary Side Bar (right side)?": "My_AI Relay：要在辅助侧边栏（右侧）中打开聊天吗？",
   "My_AI wants to access \"{0}\" via {1}, outside the VS Code workspace. Allow?": "My_AI 想通过 {1} 访问 VS Code 工作区之外的“{0}”。允许吗？",
   "Default: deny": "默认：拒绝",
   "My_AI wants to WRITE file \"{0}\". Continue?": "My_AI 想要写入文件“{0}”。继续吗？",
