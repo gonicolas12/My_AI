@@ -18,8 +18,9 @@ exactly as before.
 ## Highlights
 
 - 🤖 **Agentic mode** — the model can read, edit, and create files, run
-  shell commands, and search the workspace via nine built-in tools, and look
-  up My_AI's memory (`search_memory`, run on the PC). Each
+  shell commands, and search the workspace via nine built-in tools, look
+  up My_AI's memory (`search_memory`, run on the PC), and use, create,
+  update or delete My_AI's skills (run on the PC too). Each
   reply is **one bubble, in narration order**: its text, then the tool
   calls it makes (one line each, with their status; input and captured
   output on click), then the text that follows.
@@ -152,9 +153,22 @@ answer.
 | `get_active_editor` | Read the currently open file and the user's selection. |
 | `open_file` | Open a workspace file in the editor (and reveal an optional line). |
 | `search_memory` | Search My_AI's memory (remembered facts, documents of the Memory panel). Runs on the PC, not in the extension. |
+| `use_skill` | Read a skill's instructions (or one of its files). Runs on the PC. |
+| `create_skill` / `update_skill` | Create or update a skill. Runs on the PC. |
+| `delete_skill` | Delete a skill. Runs on the PC. ⚠ |
 
 ⚠ = requires explicit user approval (modal dialog, or buttons in the tool
-card for a message typed on the PC or the phone).
+card for a message typed on the PC or the phone; for `delete_skill`, buttons
+in the tool card wherever the message was typed).
+
+**Skills**: My_AI's skills (reusable know-how in the SKILL.md format of Claude
+and ChatGPT) work in this view too. The model applies a skill on its own when
+your request matches its description, when you name it, or with
+`/skill-name your request` (skills show in the `/` menu with a 🧩). Ask it to
+create, update or delete one and it does it on the PC; the view shows the tool
+line, while the clickable skill card only appears in the desktop app. The
+skill tools are only offered once skills exist or your message talks about
+them. See docs/SKILLS.md in the repository.
 
 **Memory**: "remember that…", typed in the view, is saved by My_AI for the
 open folder ("remember for all my projects that…": for all of them), and a
@@ -283,8 +297,10 @@ dropped.
   default, puts your network's public IP address in its tunnel names.
 - Stopping the Relay on the host PC invalidates the encryption key and the
   tunnels. The extension detects this within ~30 s and shows "offline".
-- **Workspace isolation.** The agentic mode runs all tools client-side
-  inside the VS Code extension. The host's full PC access (the local MCPs
+- **Workspace isolation.** The agentic mode runs its workspace tools
+  client-side inside the VS Code extension; only My_AI's memory
+  (`search_memory`) and skill tools run on the PC, and they never touch the
+  disk outside My_AI's own data. The host's full PC access (the local MCPs
   used by the desktop GUI and the mobile UI) is **not** reachable from the
   VS Code chat. The model can only touch files reachable through the
   workspace tools, which are themselves bounded by the workspace root and

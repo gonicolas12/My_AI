@@ -8,6 +8,7 @@ import { resetFileLinks } from '../../lib/files';
 import { useApp } from '../../stores/app';
 import { resetCode, useCode } from '../../stores/code';
 import { closePagePreview, openFilePreview, usePreview } from '../../stores/preview';
+import { useSkills } from '../../stores/skills';
 import { PreviewPane } from '../preview/PreviewPane';
 import { CodeReply, CodeUserBubble } from './CodeTurn';
 import { usePaneReset } from './usePaneReset';
@@ -189,6 +190,60 @@ describe('réponse de la page Code', () => {
     expect(
       screen.getByText('Recherche de « calendrier du projet » dans la mémoire'),
     ).toBeInTheDocument();
+  });
+
+  it('les skills créés ou modifiés ont leur carte sous la réponse, un par skill', async () => {
+    const user = userEvent.setup();
+    const card = {
+      id: 's1',
+      name: 'commits',
+      description: 'Messages de commit',
+      action: 'created' as const,
+    };
+    const reply: CodeAssistantMessage = {
+      ...REPLY,
+      paths: undefined,
+      parts: [
+        {
+          kind: 'tool',
+          call_id: 'k1',
+          name: 'create_skill',
+          input: { name: 'Commits' },
+          status: 'completed',
+          output: 'Skill « commits » créé.',
+          host: true,
+          skill: card,
+        },
+        {
+          kind: 'tool',
+          call_id: 'k2',
+          name: 'update_skill',
+          input: { name: 'commits' },
+          status: 'completed',
+          output: 'Skill « commits » modifié.',
+          host: true,
+          skill: { ...card, action: 'updated' },
+        },
+        {
+          kind: 'tool',
+          call_id: 'k3',
+          name: 'delete_skill',
+          input: { name: 'vieux' },
+          status: 'denied',
+          output: '[Appel refusé par l’utilisateur]',
+          host: true,
+        },
+      ],
+    };
+    renderUi(<CodeReply message={reply} isLast />);
+    expect(screen.getByText('Création du skill Commits')).toBeInTheDocument();
+    expect(screen.getByText('Suppression du skill vieux')).toBeInTheDocument();
+    // Créé puis modifié dans la même réponse : une carte, « créé »
+    const open = screen.getAllByRole('button', { name: 'Ouvrir le skill « commits »' });
+    expect(open).toHaveLength(1);
+    expect(screen.getByText('Skill créé · Messages de commit')).toBeInTheDocument();
+    await user.click(open[0]!);
+    expect(useSkills.getState().focus).toEqual({ id: 's1', name: 'commits' });
   });
 
   it('en cours : ni liens ni bouton « Aperçu »', () => {

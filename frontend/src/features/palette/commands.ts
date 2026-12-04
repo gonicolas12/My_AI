@@ -70,6 +70,12 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { label: 'palette.memory', hint: '', run: () => openPanel('memory') },
   { label: 'palette.prompts', hint: '', run: () => openPanel('prompts') },
   {
+    label: 'palette.skills',
+    hint: '',
+    keywords: 'skills skill.md compétences savoir-faire',
+    run: () => openPanel('skills'),
+  },
+  {
     label: 'palette.mcp',
     hint: '',
     keywords: 'mcp connecteurs connectors servers outils tools',

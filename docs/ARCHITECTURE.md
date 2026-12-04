@@ -12,6 +12,7 @@ My Personal AI est une **IA locale 100%** avec un système de **Mémoire Vectori
 - **Architecture 100% Locale** : Aucune dépendance cloud obligatoire, persistance locale
 - **API REST Locale** : Serveur FastAPI pour intégrations externes (chat, modèles, stats)
 - **Base de Connaissances Structurée** : Faits retenus depuis le chat ou la conversation Code (« retiens que… ») ou ajoutés à la main ; chacun a une portée (chat, code de tous les projets, un projet) et va d'office dans le prompt de la conversation qui la porte, les autres le trouvant à la demande (`search_memory`)
+- **Skills** : Savoir-faire réutilisables au format SKILL.md des Agent Skills (Claude, ChatGPT), un dossier par skill dans `data/skills/` (`core/skills.py`) ; le modèle les lit, les crée, les modifie et les supprime par ses outils (`core/skill_tools.py`), dans le chat comme dans la conversation Code, offerts seulement quand des skills existent ou que le message en parle ; import et export `.md`, `.zip`, `.skill`
 - **Multi-Workspaces** : Sessions isolées avec sauvegarde automatique et persistance JSON
 - **Export Multi-Format** : Conversations exportables en Markdown, HTML et PDF
 - **Détection de Langue** : 12 langues détectées automatiquement, réponse adaptée
@@ -26,7 +27,7 @@ My Personal AI est une **IA locale 100%** avec un système de **Mémoire Vectori
 - **Interface desktop web** : React + TypeScript (`frontend/`) dans une fenêtre native pywebview (WebView2 sous Windows), reliée au moteur par un serveur FastAPI local (`interfaces/desktop/`, 127.0.0.1, jeton par lancement : REST + WebSocket). Le chat passe par `core/chat_service.py`, sans interface, partagé avec le mobile ; la fenêtre reste fluide pendant que le moteur calcule.
 - **Aperçu Artifacts** : Rendu live du HTML/CSS/SVG généré par l'IA et des documents produits — `<iframe sandbox>` sans `allow-same-origin` dans la fenêtre comme sur le mobile, lecteur PDF de WebView2, visionneuses natives Word/PowerPoint/Excel posées dans le volet d'aperçu (fenêtre enfant DPI par écran). Ouverture automatique en fin de réponse. Détection partagée dans `interfaces/artifacts.py`.
 - **Génération de documents** : outils MCP `generate_document` / `edit_document` — le LLM rédige en Markdown, `generators/markdown_document.py` le découpe en blocs, un backend par format produit le docx, pdf, pptx ou xlsx dans `outputs/documents/`. Les pièces jointes sont modifiées sur une copie, jamais en place.
-- **Extension VS Code agentique** : Client TypeScript publié sur le Marketplace VS Code. Branchée sur le Relay via le même tunnel chiffré E2EE (AES-256-GCM) que le mobile, mais avec un **mode agentique** : à la connexion, l'extension s'identifie comme `client_kind: "vscode"` et le Relay aiguille la conversation vers une boucle de raisonnement (`core/agentic_executor.py`) qui appelle Ollama directement. Le LLM peut émettre des appels d'outils (lecture/écriture/édition de fichiers, ripgrep, commandes shell, etc.) qui sont **exécutés côté extension**, sandboxés au workspace VS Code par défaut, avec approbation utilisateur pour les opérations destructives ; seul `search_memory`, qui lit la mémoire de My_AI, s'exécute sur le PC. Cette **conversation Code** (`relay/code_hub.py`) est partagée avec la page **Code** de la fenêtre desktop et la vue **Code** du téléphone : un message tapé là part à l'extension, la réponse arrive partout en streaming, et une approbation se donne de n'importe laquelle des trois. Le chat classique (téléphone + fenêtre) en est isolé dans les deux sens ; tous deux partagent seulement la mémoire de My_AI, cloisonnée par portée (`core/code_memory.py`, voir [MEMORY.md](MEMORY.md#-dans-la-conversation-code-vs-code-page-code-téléphone)). L'extension parle les 12 langues de My_AI, dans la langue choisie dans My_AI.
+- **Extension VS Code agentique** : Client TypeScript publié sur le Marketplace VS Code. Branchée sur le Relay via le même tunnel chiffré E2EE (AES-256-GCM) que le mobile, mais avec un **mode agentique** : à la connexion, l'extension s'identifie comme `client_kind: "vscode"` et le Relay aiguille la conversation vers une boucle de raisonnement (`core/agentic_executor.py`) qui appelle Ollama directement. Le LLM peut émettre des appels d'outils (lecture/écriture/édition de fichiers, ripgrep, commandes shell, etc.) qui sont **exécutés côté extension**, sandboxés au workspace VS Code par défaut, avec approbation utilisateur pour les opérations destructives ; seuls `search_memory`, qui lit la mémoire de My_AI, et les outils des skills s'exécutent sur le PC. Cette **conversation Code** (`relay/code_hub.py`) est partagée avec la page **Code** de la fenêtre desktop et la vue **Code** du téléphone : un message tapé là part à l'extension, la réponse arrive partout en streaming, et une approbation se donne de n'importe laquelle des trois. Le chat classique (téléphone + fenêtre) en est isolé dans les deux sens ; tous deux partagent seulement la mémoire de My_AI, cloisonnée par portée (`core/code_memory.py`, voir [MEMORY.md](MEMORY.md#-dans-la-conversation-code-vs-code-page-code-téléphone)). L'extension parle les 12 langues de My_AI, dans la langue choisie dans My_AI.
 - **Modularité complète** : Composants indépendants avec fallbacks robustes
 
 ## 🚀 Architecture Système Complète
@@ -347,9 +348,9 @@ Architecture:
 Utilisé exclusivement par la conversation Code (relay/code_hub.py) : celle
 de l'extension VS Code (client_kind: "vscode"), que la page Code de la
 fenêtre et la vue Code du téléphone partagent. Les outils s'exécutent dans
-l'extension, sauf ceux de la mémoire de My_AI (MEMORY_TOOLS), exécutés sur
-le PC par relay/code_hub.py. Le chat classique (mobile et fenêtre)
-n'utilise jamais ce module.
+l'extension, sauf ceux de la mémoire de My_AI (MEMORY_TOOLS) et des skills
+(core/skill_tools.CODE_TOOLS), exécutés sur le PC par relay/code_hub.py.
+Le chat classique (mobile et fenêtre) n'utilise jamais ce module.
 
 Architecture:
 ├─ AGENT_TOOLS              # Schéma déclaratif des 9 outils workspace
@@ -358,6 +359,10 @@ Architecture:
 │                           #    get_active_editor, open_file)
 ├─ MEMORY_TOOLS             # search_memory (faits et documents de la
 │                           #   mémoire), offert quand l'appli en a une
+├─ skills=…                 # section « Skills » du prompt (skills activés),
+│                           #   avec use_skill, create_skill, update_skill,
+│                           #   delete_skill : seulement quand des skills
+│                           #   existent ou que le message en parle
 ├─ build_system_prompt(...)  # Prompt système avec doc des outils, format
 │                           #   <tool_use>{...}</tool_use> et section
 │                           #   « Mémoire » (CodeMemory.prompt_block)
@@ -494,15 +499,18 @@ conversation Code (ChatMemoryReader, le modèle du chat, ses propres consignes) 
 │   est repris des mots du message (_in_own_words) : sinon, il passait pour une
 │   consigne pour l'IA. S'il n'a tiré d'une question que la demande du moment
 │   (« tu dois me donner des conseils pour dormir »), le message est relu sans
-│   sa question (_said_of_himself). Ce qui vient de ce qu'il cherche (« je
-│   cherche un roman en espagnol pour ma sœur ») n'est pas retenu, même sans
-│   « ? » (_from_a_search). Dans les dix autres langues (message_language),
-│   deux mots suffisent, et ce qui est retenu est repris des parties du message
-│   qui disent (memory_languages.message_parts : ni sa question, ni une autre
-│   demande, ni ce qu'il cherche), la seule ou celles que le modèle désigne
-│   (ChatMemoryReader.parts) : aux consignes françaises, il traduisait le fait,
-│   qui ne venait plus de l'utilisateur (_in_his_words). La synthèse qui suit
-│   une recherche dans la mémoire attend cette lecture (memory_kept)
+│   sa question (_said_of_himself). Un message qui parle d'un skill (« crée
+│   un skill qui m'aide à… ») n'est pas lu (names_a_skill) : ce qu'il demande
+│   va dans le skill. Ce qui vient de ce
+│   qu'il cherche (« je cherche un roman en espagnol pour ma sœur ») n'est
+│   pas retenu, même sans « ? » (_from_a_search). Dans les dix autres langues
+│   (message_language), deux mots suffisent, et ce qui est retenu est repris
+│   des parties du message qui disent (memory_languages.message_parts : ni sa
+│   question, ni une autre demande, ni ce qu'il cherche), la seule ou celles
+│   que le modèle désigne (ChatMemoryReader.parts) : aux consignes françaises,
+│   il traduisait le fait, qui ne venait plus de l'utilisateur (_in_his_words).
+│   La synthèse qui suit une recherche dans la mémoire attend cette lecture
+│   (memory_kept)
 └─ Seul son message compte (memory_text : rien pour une commande « /… »
     déroulée) : le modèle du chat n'a pas d'outil pour écrire dans la mémoire
 ```
@@ -649,6 +657,37 @@ Rôle:
 ├─ render(tpl, args) : substitution {arguments} (ou ajout en suffixe)
 └─ _sync_builtins() : migration de format des builtins, sans toucher au custom
    exposé via AIEngine.prompt_library ; endpoint Relay GET /api/prompts (E2EE)
+```
+
+**`core/skills.py`** - Skills (savoir-faire au format SKILL.md)
+```python
+Rôle:
+├─ data/skills/<nom>/SKILL.md : en-tête YAML (name, description, autres champs
+│    gardés : license, metadata…) + instructions ; autres fichiers du skill à côté
+├─ data/skills/.skills.json : identifiant stable, activé, dates, origine
+│    (manual, import, chat, code) ; le dossier fait foi (copie à la main lue)
+├─ SkillLibrary : list / get (id, nom, nom écrit autrement) / create / update
+│    (renommage : dossier, identifiant et fichiers gardés) / set_enabled / delete
+├─ import_paths / import_drafts : .md, .zip, .skill (un ou plusieurs SKILL.md),
+│    dossiers ; archives piégées écartées (« .. », absolus, __MACOSX) ; tailles
+│    bornées ; nom déjà pris : SkillConflict (ask), replace ou keep (nom-2)
+├─ export / export_all : .zip et .skill (dossier du skill), .md (SKILL.md seul)
+├─ add_listener : chaque changement, d'où qu'il vienne → skills.changed (fenêtre)
+└─ library() : une bibliothèque par processus (moteur, fenêtre, Relay, Code)
+```
+
+**`core/skill_tools.py`** - Outils skills du modèle
+```python
+Rôle:
+├─ CHAT_TOOLS (schémas Ollama) / CODE_TOOLS (format <tool_use>) :
+│    use_skill, create_skill, update_skill, delete_skill
+├─ wants_skill_tools : offerts si des skills existent ou si le message en parle
+│    (mots des 12 langues) ; sinon outils et prompt d'avant, à l'octet près
+├─ prompt_block : skills activés (« - `nom` : description »), 30 au plus
+├─ named_skills / named_block : instructions d'un skill nommé dans le message
+├─ expand_command : « /nom demande » → « Avec le skill nom : demande » (skill nommé)
+└─ call_skill_tool / run_for_chat : exécution, accord avant une suppression
+   (confirm.request delete_skill), on_skill → carte de la réponse
 ```
 
 **`core/web_cache.py`** - Cache web
@@ -838,7 +877,20 @@ Un hub par processus (get_code_hub), qui survit aux redémarrages du Relay :
 ├─ send(texte, origine) : une réponse à la fois ; la boucle agentique tourne
 │   sur la boucle asyncio du Relay, ses outils dans l'extension la plus
 │   récemment active (RemoteToolExecutor, avec l'origine du message), ceux
-│   de la mémoire sur le PC (_HubTools)
+│   de la mémoire et des skills sur le PC (_HubTools)
+├─ « /commande … » déroulée comme dans le chat : la bibliothèque de prompts
+│   (_library_command), puis les skills, puis les prompts des serveurs MCP
+│   (_mcp_command, argument requis absent : réponse en erreur) ; la
+│   conversation garde ce qui a été tapé, la mémoire ne lit pas le texte
+│   déroulé. Jusqu'ici, seuls les skills l'étaient : le menu « / » de VS Code
+│   proposait les autres, que le modèle recevait tels quels
+├─ Skills (core/skill_tools.py, _skills_for) : outils offerts quand des skills
+│   existent ou que le message en parle (section « Skills » du prompt
+│   système, refaite quand les skills changent) ; « /nom demande » déroulé,
+│   skill nommé joint au message ; un skill créé ou modifié laisse sa carte
+│   (champ skill de l'appel : page Code de la fenêtre) ; delete_skill attend
+│   l'accord sur sa carte (_host_approval : allow-once / deny, depuis les
+│   trois surfaces, refus sans réponse en 5 min)
 ├─ Mémoire (core/code_memory.py, quand l'appli en a une) : une demande
 │   (« retiens que… », « oublie que… ») est faite avant la réponse (le modèle
 │   lit quoi, avec les derniers échanges affichés, _recent_exchanges), avec
@@ -1405,12 +1457,13 @@ Sécurité:
 Chaque événement : type, conversation_id, message_id, seq (croissant), payload
 ├─ Chat : message.user (source desktop ou mobile), assistant.start / token /
 │  thinking / thinking_done / done / error / interrupted
-├─ Outils et fichiers : tool.call, tool.result, confirm.request,
-│  document.created, image.progress, image.created. tool.call porte « at », sa
+├─ Outils et fichiers : tool.call, tool.result, confirm.request (delete_file,
+│  mcp_tool, delete_skill), document.created, skill.saved (cartes des skills
+│  créés ou modifiés par la réponse), image.progress, image.created. tool.call porte « at », sa
 │  place dans le texte en caractères (len() de Python), que la page convertit
 │  en indice JavaScript, un emoji y comptant pour deux (parts.ts, textIndex)
 ├─ Appli : engine.status, relay.status, scheduler.result, resources.sample,
-│  voice.*, notification
+│  voice.*, skills.changed (le panneau Skills ouvert se relit), notification
 ├─ Agents : agents.* (événements d'AgentRelayService, texte des sections en suite)
 └─ Client → serveur (WebSocket) : chat.send, chat.stop, chat.cancel,
    confirm.response ; agents, voix et panneaux passent par l'API REST
@@ -1443,7 +1496,9 @@ Rôle: Pipeline du chat, pour la fenêtre et pour le mobile (fenêtre ouverte ou
 ├─ Coloration du code par Shiki dans un Web Worker ; formules KaTeX chargées à
 │  la demande
 └─ Réflexion repliable, appels d'outils en lignes compactes, citations [n] et
-   chemins de fichiers cliquables
+   chemins de fichiers cliquables ; sous la réponse, les cartes des fichiers
+   produits et des skills créés ou modifiés (SkillCard.tsx, aussi sur la page
+   Code, jamais sur le téléphone ni dans VS Code)
 ```
 
 **Panneaux** — dialogues internes à la fenêtre
@@ -1455,6 +1510,11 @@ Rôle: Pipeline du chat, pour la fenêtre et pour le mobile (fenêtre ouverte ou
 │  Conversations (ChromaDB), recherche, filtre, pagination, provenance,
 │  édition et suppression confirmée (« supprimer aussi le message d'origine »)
 ├─ Prompts (prompts.py, via core/prompt_library.py) : templates et commandes /xxx
+├─ Skills (skills.py, api_skills.py, via core/skills.py) : liste, volet du skill
+│  (instructions rendues, fichiers, autres champs), formulaire, activation,
+│  import (dialogue, glisser-déposer, navigateur : /api/skills/upload) avec la
+│  question des noms pris, export .zip / .skill / .md ; ouvert sur un skill par
+│  la carte d'une réponse (stores/skills.ts)
 ├─ Relay : démarrage (Ctrl+R), état de chaque tunnel, QR code (qr.py), URL et
 │  chaîne de connexion VS Code
 ├─ Aide (F1) et palette de commandes (Ctrl+K, cmdk)
@@ -1611,8 +1671,10 @@ et envoie chaque outil au client via WebSocket (`tool_use` chiffré). Le
 client exécute l'outil dans son `ToolDispatcher` (avec sandbox + approbation)
 puis renvoie le résultat via `tool_result`. Le LLM continue ses itérations
 jusqu'à produire une réponse finale. Les outils de la mémoire de My_AI
-(`search_memory`, et la carte d'un « retiens que… ») sont exécutés sur le PC :
-l'extension n'en reçoit que les cartes (`code_tool`, `media/chat.js`). Le mobile n'envoie pas de
+(`search_memory`, et la carte d'un « retiens que… ») et ceux des skills sont
+exécutés sur le PC : l'extension n'en reçoit que les cartes (`code_tool`,
+`media/chat.js`) ; la réponse à un accord demandé par le PC (suppression d'un
+skill) repart par `code_approve`. Le mobile n'envoie pas de
 `client_hello` → il reste sur le pipeline historique (bridge → service de chat
 de l'appli, avec MCP locaux complets), et ses réponses ne sont jamais
 diffusées à l'extension. La conversation de l'extension est celle de
@@ -1910,6 +1972,7 @@ class ConversationManager:
 ```
 data/
 ├── knowledge_base/         # Base de faits (SQLite)
+├── skills/                 # Skills : un dossier par skill (SKILL.md + fichiers), .skills.json
 ├── web_cache/              # Cache des recherches web
 ├── workspaces/             # Espaces de travail sauvegardés
 ├── outputs/                # Documents/code générés
@@ -2055,6 +2118,8 @@ elif intent == "new_intent":
 - `OPTIMIZATION.md` - Optimisations performance
 - `ULTRA_10M_TOKENS.md` - Détails contexte 10M
 - `MEMORY.md` - Contrôle de la mémoire (voir/éditer/supprimer faits + vecteurs)
+- `PROMPT_LIBRARY.md` - Bibliothèque de prompts et commandes `/`
+- `SKILLS.md` - Skills (SKILL.md) : panneau, import/export, chat et conversation Code
 - `CONVERSATION_SEARCH.md` - Recherche sémantique globale cross-conversations
 - `INTERNET_SEARCH.md` - Fonctionnalités recherche
 - `ARTIFACTS_PREVIEW.md` - Panneau « Artifacts » (aperçu live HTML/CSS/SVG + documents)

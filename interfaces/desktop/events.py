@@ -175,6 +175,23 @@ class MemoryChanged(_Payload):
     tab: Literal["facts", "document", "conversation"]
 
 
+class SkillCard(_Payload):
+    """Skill qu'une réponse a créé ou modifié : sa carte sous la réponse (fenêtre)."""
+
+    id: str
+    name: str
+    description: str = ""
+    action: Literal["created", "updated"]
+
+
+class SkillsChanged(_Payload):
+    """Skills changés (panneau, chat, conversation Code, import) : le panneau ouvert
+    se relit ; action et skill : ce qui vient de changer."""
+
+    action: Literal["created", "updated", "deleted", "enabled", "imported"]
+    skill: Optional[Dict[str, Any]] = None
+
+
 class ModelsProgress(_Payload):
     """Téléchargement d'un modèle : avancée de la couche en cours (Ollama)."""
 
@@ -389,10 +406,11 @@ class ToolResult(_Payload):
 
 class ConfirmRequest(_Payload):
     """Confirmation demandée à l'utilisateur : suppression d'un fichier (delete_file),
-    ou appel d'un outil de serveur MCP qui peut modifier quelque chose (mcp_tool)."""
+    appel d'un outil de serveur MCP qui peut modifier quelque chose (mcp_tool), ou
+    suppression d'un skill par le modèle (delete_skill : name et description du skill)."""
 
     confirm_id: str
-    kind: Literal["delete_file", "mcp_tool"]
+    kind: Literal["delete_file", "mcp_tool", "delete_skill"]
     path: Optional[str] = None
     name: Optional[str] = None
     # mcp_tool : serveur, outil (son titre, sa description), arguments de l'appel
@@ -418,6 +436,12 @@ class DocumentCreated(_Payload):
 
     path: str
     name: str
+
+
+class SkillSaved(_Payload):
+    """Skills que la réponse en cours a créés ou modifiés (toutes ses cartes)."""
+
+    skills: List[SkillCard] = Field(default_factory=list)
 
 
 class FileCreated(_Payload):
@@ -636,7 +660,8 @@ class CodeChunk(_Payload):
 
 class CodeTool(_Payload):
     """Appel d'outil exécuté par l'extension, et son état ; options : approbation demandée ;
-    host : exécuté sur le PC (mémoire de My_AI : search_memory, « retiens que… »)."""
+    host : exécuté sur le PC (mémoire de My_AI : search_memory, « retiens que… » ;
+    skills) ; skill : le skill qu'il a créé ou modifié (carte de la page Code)."""
 
     message_id: str
     call_id: str
@@ -647,6 +672,7 @@ class CodeTool(_Payload):
     output: Optional[str] = None
     options: Optional[List[Literal["allow-once", "allow-target", "allow-tool", "deny"]]] = None
     host: bool = False
+    skill: Optional[SkillCard] = None
 
 
 class CodeDone(_Payload):
@@ -680,6 +706,7 @@ EVENT_PAYLOADS: Dict[str, Type[BaseModel]] = {
     "folders.changed": FoldersChanged,
     "memory.jobs": MemoryJobs,
     "memory.changed": MemoryChanged,
+    "skills.changed": SkillsChanged,
     "models.progress": ModelsProgress,
     "models.log": ModelsLog,
     "models.done": ModelsDone,
@@ -704,6 +731,7 @@ EVENT_PAYLOADS: Dict[str, Type[BaseModel]] = {
     "confirm.request": ConfirmRequest,
     "confirm.closed": ConfirmClosed,
     "document.created": DocumentCreated,
+    "skill.saved": SkillSaved,
     "file.created": FileCreated,
     "image.progress": ImageProgress,
     "image.created": ImageCreated,
@@ -727,7 +755,7 @@ CHAT_EVENT_TYPES = frozenset(
     name for name in EVENT_PAYLOADS
     if name.split(".")[0] in (
         "conversation", "queue", "message", "assistant", "tool", "confirm",
-        "document", "file", "image", "attachment",
+        "document", "skill", "file", "image", "attachment",
     )
 )
 

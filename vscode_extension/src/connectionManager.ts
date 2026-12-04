@@ -137,9 +137,20 @@ export class ConnectionManager extends EventEmitter {
     return true;
   }
 
-  /** Approval answered with the buttons of a tool card in the chat view. */
+  /**
+   * Approval answered with the buttons of a tool card in the chat view: one
+   * this extension waits for, or else one the PC asked for itself (deleting a
+   * skill, run on the PC), sent back to it.
+   */
   approveTool(callId: string, decision: string): boolean {
-    return this.dispatcher.resolveApproval(callId, decision);
+    if (this.dispatcher.resolveApproval(callId, decision)) {
+      return true;
+    }
+    if (!this.client || !this.hostHasCode) {
+      return false;
+    }
+    void this.client.sendCodeApprove(callId, decision).catch(() => undefined);
+    return true;
   }
 
   async loadPrompts(): Promise<PromptTemplate[]> {

@@ -125,6 +125,34 @@ describe('reduceChat', () => {
     expect(answer?.tokens_per_s).toBeUndefined();
   });
 
+  it('garde les cartes des skills créés ou modifiés par la réponse', () => {
+    const card = {
+      id: 's1',
+      name: 'mail',
+      description: 'Rédige des mails',
+      action: 'created' as const,
+    };
+    const live = run(
+      event('assistant.start', {
+        mid: 'a1',
+        request_id: 'r1',
+        kind: 'chat',
+        reasoning: false,
+        filename: null,
+      }),
+      event('skill.saved', { skills: [card] }),
+    );
+    expect(live.live?.skills).toEqual([card]);
+    const done = [
+      event('skill.saved', {
+        skills: [card, { ...card, id: 's2', name: 'revue', action: 'updated' }],
+      }),
+      event('assistant.token', { text: 'Fait.' }),
+      event('assistant.done', { mid: 'a1', text: 'Fait.', duration_ms: 10, tokens_per_s: null }),
+    ].reduce(reduceChat, live);
+    expect(done.messages[0]?.skills?.map((skill) => skill.name)).toEqual(['mail', 'revue']);
+  });
+
   it("n'ajoute pas de réponse interrompue vide", () => {
     const state = run(
       event('assistant.start', {

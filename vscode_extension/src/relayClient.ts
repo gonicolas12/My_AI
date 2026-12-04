@@ -319,6 +319,15 @@ export class RelayClient extends EventEmitter {
   }
 
   /**
+   * Answer to an approval the PC asked for itself, on the card of a tool it
+   * runs (deleting a skill): the PC, the phone and this view may answer, the
+   * first answer counts.
+   */
+  async sendCodeApprove(callId: string, decision: string): Promise<void> {
+    await this.sendEncrypted({ type: 'code_approve', call_id: callId, decision });
+  }
+
+  /**
    * Preview of a file of the PC (attachment sent, file of the conversation),
    * or the file itself (`download`): the answer is a `file_preview` message
    * with the same `request_id`.

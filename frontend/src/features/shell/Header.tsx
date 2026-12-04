@@ -9,6 +9,7 @@ import { hasSidebar, setTab, useApp, type Tab } from '../../stores/app';
 import { openPanel } from '../../stores/panels';
 import { useChat } from '../../stores/chat';
 import { clearCode, useCode } from '../../stores/code';
+import { ExportMenu } from './ExportMenu';
 
 const TABS: { id: Tab; label: MessageKey; icon: typeof Bot }[] = [
   { id: 'chat', label: 'header.tab.chat', icon: MessageSquare },
@@ -93,10 +94,14 @@ export function Header() {
         {/* Pas de corbeille pour le chat : elle ne faisait que démarrer une nouvelle
             conversation, comme « Nouvelle conversation » (Ctrl+N) ; Ctrl+L reste */}
         {tab === 'chat' && hasMessages ? (
-          // Hors de l'accueil, comme dans Tk ; F1 ouvre l'aide partout
-          <IconButton label={t('header.help')} shortcut="F1" onClick={() => openPanel('help')}>
-            <CircleHelp size={17} />
-          </IconButton>
+          // Hors de l'accueil, comme dans Tk ; F1 ouvre l'aide partout. L'export, à
+          // sa gauche : celui de la conversation affichée
+          <>
+            <ExportMenu />
+            <IconButton label={t('header.help')} shortcut="F1" onClick={() => openPanel('help')}>
+              <CircleHelp size={17} />
+            </IconButton>
+          </>
         ) : null}
         {tab === 'code' && hasCodeMessages ? (
           // Nouvelle conversation, aussi dans VS Code et sur le téléphone

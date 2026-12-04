@@ -17,7 +17,7 @@ Contenu principal
 - `modelfile.py` — Lit le bloc SYSTEM du `Modelfile` (identité, format, règles de My_AI). `with_modelfile(consignes, tools=True)` construit le prompt système d'une réponse : le Modelfile d'abord, puis les consignes de l'appel ; `tools=False` retire la section « ## Outils » quand l'appel n'offre aucun outil, et `drop_tools_section()` fait de même sur un prompt déjà construit.
 - `agent_orchestrator.py` — `AgentOrchestrator` : coordonne les agents IA spécialisés (page Agents). Gère la création à la demande des agents (`get_or_create_agent`), l'historique des tâches et l'exécution de workflows multi-agents. **Distinct** de `ChatOrchestrator` (usage exclusif page Agents).
 - `file_intent.py` — « génère/crée un fichier… » : fichier de code ou document. Un fichier dans un format de document (« un fichier PDF », « rapport.docx », « au format Excel ») part vers la génération de documents ; « calcul.py » ou « un fichier python » restent du code. Utilisé par `chat_service.py` et `ai_engine.py`.
-- `agentic_executor.py` — Boucle agentique de la conversation Code (extension VS Code, page Code de la fenêtre, vue Code du téléphone, par `relay/code_hub.py`) : le modèle lit, modifie et crée des fichiers, lance des commandes et cherche dans le workspace, avec des outils qui s'exécutent dans l'extension. Sans effet sur le chat.
+- `agentic_executor.py` — Boucle agentique de la conversation Code (extension VS Code, page Code de la fenêtre, vue Code du téléphone, par `relay/code_hub.py`) : le modèle lit, modifie et crée des fichiers, lance des commandes et cherche dans le workspace, avec des outils qui s'exécutent dans l'extension ; ceux de la mémoire (`search_memory`) et des skills s'exécutent sur le PC. Sans effet sur le chat.
 - `directory_listing.py` — Outil `list_directory` : le contenu d'un dossier avec les tailles et les dates de création et de modification, le plus récent d'abord, filtré par période (`period`) au besoin.
 - `platform_paths.py` — Exemples de chemins absolus selon le système (Windows, macOS, Linux), pour les descriptions d'outils et les prompts.
 
@@ -65,6 +65,8 @@ Contenu principal
 - `command_history.py` — Historique des requêtes (`data/command_history.db`) : suivi, recherche et rejeu ; section « Mes requêtes » de la barre latérale.
 - `folder_indexer.py` — Dossier entier (code ou documents) rattaché à un workspace et indexé au fil de ses changements : l'IA le garde sous la main pour toutes les questions du workspace.
 - `prompt_library.py` — Bibliothèque de prompts réutilisables et de commandes `/`, avec leurs champs `{nom}` (`data/prompt_templates.json`).
+- `skills.py` — Skills : savoir-faire au format SKILL.md des Agent Skills (Claude, ChatGPT), un dossier par skill dans `data/skills/` ; création, modification, activation, suppression, import (`.md`, `.zip`, `.skill`, dossiers ; conflits de noms) et export (`.zip`, `.skill`, SKILL.md seul).
+- `skill_tools.py` — Outils skills du modèle (`use_skill`, `create_skill`, `update_skill`, `delete_skill`), pour le chat et la conversation Code : quand les offrir, liste des skills activés, instructions d'un skill nommé dans le message, commande `/nom-du-skill`, accord avant une suppression.
 
 ### Tâches planifiées
 

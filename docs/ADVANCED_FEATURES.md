@@ -574,7 +574,7 @@ Le **Model Context Protocol (MCP)** permet à l'IA d'interagir avec des outils l
 
 ### ✨ Fonctionnalités
 
-- ✅ Outils locaux (LocalTools) orchestrant l'accès root : création/déplacement de dossiers et fichiers directement sur le PC, recherche et lecture locale de l'ordinateur de manière sécurisée, liste d'un dossier avec la taille et les dates de chaque fichier.
+- ✅ Outils locaux (LocalTools) orchestrant l'accès root : création/déplacement de dossiers et fichiers directement sur le PC, recherche et lecture locale de l'ordinateur de manière sécurisée, liste d'un dossier avec la taille et les dates de chaque fichier ; outils des skills (lire, créer, modifier, supprimer un savoir-faire SKILL.md : voir [SKILLS.md](SKILLS.md)).
 - ✅ Serveurs MCP externes sur le PC (`stdio`) ou distants (Streamable HTTP, SSE), avec un jeton ou une connexion à votre compte (OAuth)
 - ✅ Menu **Connecteurs MCP** (icône de prise, en bas de la barre latérale) : activer, couper ou ajouter un serveur en collant sa configuration JSON, sans relancer l'appli
 - ✅ Accord demandé avant un outil qui peut modifier quelque chose, dans la fenêtre ou sur le téléphone

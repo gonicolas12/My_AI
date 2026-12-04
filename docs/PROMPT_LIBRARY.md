@@ -6,8 +6,10 @@ My_AI intègre une **bibliothèque de prompts réutilisables**, accessibles via 
 
 ## 📍 Où la trouver
 
-- **Autocomplétion** : tapez **`/`** en **tout début** d'une zone de saisie (chat principal, écran d'accueil, mobile, extension VS Code) → un menu déroulant liste les commandes disponibles.
+- **Autocomplétion** : tapez **`/`** en **tout début** d'une zone de saisie (chat principal, écran d'accueil, mobile, extension VS Code) → un menu déroulant liste les commandes disponibles : vos prompts, les prompts des serveurs MCP (badge MCP) et les skills activés (badge « Skill »).
 - **Gestion** : bouton **Prompts** en bas de la barre latérale → panneau de création/édition/suppression de vos templates.
+
+> **Prompt ou skill ?** Un prompt réécrit votre message, seulement quand vous tapez sa commande. Un **skill** est un savoir-faire (format SKILL.md de Claude et ChatGPT) que My_AI applique aussi de lui-même quand une demande y correspond ; il peut avoir des fichiers, et My_AI le crée ou le modifie en discutant. Un prompt et un skill du même nom : `/nom` lance le prompt. Voir [SKILLS.md](SKILLS.md).
 
 ---
 
@@ -70,7 +72,7 @@ Le panneau **Prompts** (bouton en bas de la barre latérale) propose un **CRUD c
 Le même système est disponible partout, via le canal **chiffré de bout en bout** :
 
 - **Mobile** — l'autocomplétion `/` fonctionne dans le chat mobile ; les templates sont récupérés via l'endpoint **`GET /api/prompts`** (E2EE), et l'**expansion** est faite côté hôte à l'envoi.
-- **VS Code** — l'extension propose l'autocomplétion `/` et l'expansion à l'envoi (la bulle garde la commande courte). Voir [`vscode_extension/CHANGELOG.md`](../vscode_extension/CHANGELOG.md) (1.3.0 → 1.3.1).
+- **VS Code** — l'extension propose l'autocomplétion `/` ; à l'envoi, le PC déroule la commande dans la conversation Code comme dans le chat : la bibliothèque d'abord, puis les skills, puis les prompts des serveurs MCP (la bulle garde la commande courte). Une commande tapée sur la page Code ou dans la vue Code du téléphone est déroulée de même. Jusqu'ici, la conversation Code ne déroulait que les skills : le modèle recevait « /relance Paul » tel quel. Voir [`vscode_extension/CHANGELOG.md`](../vscode_extension/CHANGELOG.md) (1.3.0 → 1.3.1).
 
 ---
 
@@ -89,6 +91,7 @@ frontend/src/features/chat/SlashMenu.tsx   # autocomplétion « / » de la fenê
 frontend/src/features/panels/prompts/      # panneau « Prompts »
 interfaces/desktop/prompts.py              # service du panneau (routes : api_prompts.py)
 core/chat_service.py                       # expansion à l'envoi (la bulle garde la commande)
+relay/code_hub.py                          # même expansion dans la conversation Code
 relay/relay_server.py   ── GET /api/prompts  # mobile + VS Code (E2EE)
 ```
 
@@ -111,4 +114,4 @@ Non. La migration interne (`_sync_builtins`) ne ré-insère jamais une commande 
 
 ---
 
-> Voir aussi : [USAGE.md](USAGE.md), [CODEBASE.md](CODEBASE.md), [CHANGELOG.md](CHANGELOG.md).
+> Voir aussi : [SKILLS.md](SKILLS.md), [USAGE.md](USAGE.md), [CODEBASE.md](CODEBASE.md), [CHANGELOG.md](CHANGELOG.md).

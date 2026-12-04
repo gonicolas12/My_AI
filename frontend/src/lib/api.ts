@@ -258,6 +258,8 @@ export type ExportFormat = 'markdown' | 'html' | 'pdf';
 export interface SlashCommand {
   /** Prompt d'un serveur MCP (« /serveur:prompt ») : son serveur */
   server?: string;
+  /** Skill (« /nom-du-skill demande ») : ses instructions, puis la demande */
+  skill?: boolean;
   command: string;
   title: string;
   description: string;
@@ -439,6 +441,49 @@ export interface PromptFields {
   command: string;
   description: string;
   content: string;
+}
+
+/** Origine d'un skill : panneau, import, chat ou conversation Code */
+export type SkillOrigin = 'manual' | 'import' | 'chat' | 'code';
+
+/** Skill de la liste du panneau (skills.py) */
+export interface SkillSummary {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  created: string;
+  updated: string;
+  origin: SkillOrigin;
+  /** Autres fichiers du skill (références, modèles, scripts) */
+  file_count?: number;
+}
+
+/** Skill entier : instructions, autres champs de l'en-tête de SKILL.md, fichiers */
+export interface SkillView extends SkillSummary {
+  instructions: string;
+  meta: Record<string, string>;
+  files: { path: string; size: number }[];
+}
+
+export interface SkillFields {
+  name: string;
+  description: string;
+  instructions: string;
+}
+
+/** Que faire d'un skill importé dont le nom est pris : demander, remplacer, garder les deux */
+export type SkillConflictChoice = 'ask' | 'replace' | 'keep';
+
+/** Formats d'export d'un skill : son dossier en archive, ou SKILL.md seul */
+export type SkillExportFormat = 'zip' | 'skill' | 'md';
+
+/** Résultat d'un import ; conflict : noms déjà pris, rien n'a été importé */
+export interface SkillImport {
+  imported: SkillSummary[];
+  failed: { source: string; error: string }[];
+  conflict: string[];
+  message?: string;
 }
 
 /** Statistiques de la page Agents (stats_section.py de Tk), sur les fils gardés */
@@ -779,6 +824,27 @@ export const api = {
     request<PromptTemplate>('PUT', `/api/prompts/${encodeURIComponent(id)}`, fields),
   deletePrompt: (id: string) =>
     request<{ ok: boolean }>('DELETE', `/api/prompts/${encodeURIComponent(id)}`),
+
+  skills: () => request<{ skills: SkillSummary[] }>('GET', '/api/skills'),
+  skill: (id: string) => request<SkillView>('GET', `/api/skills/${enc(id)}`),
+  createSkill: (fields: SkillFields) => post<SkillView>('/api/skills', fields),
+  updateSkill: (id: string, fields: SkillFields) =>
+    request<SkillView>('PUT', `/api/skills/${enc(id)}`, fields),
+  setSkillEnabled: (id: string, enabled: boolean) =>
+    request<SkillSummary>('PUT', `/api/skills/${enc(id)}/enabled`, { enabled }),
+  deleteSkill: (id: string) => request<{ ok: boolean }>('DELETE', `/api/skills/${enc(id)}`),
+  importSkills: (paths: string[], onConflict: SkillConflictChoice = 'ask') =>
+    post<SkillImport>('/api/skills/import', { paths, on_conflict: onConflict }),
+  /** Fichier sans chemin (navigateur, fichier glissé) : reçu à part, son chemin pour l'import */
+  uploadSkill: (file: Blob, name: string) => {
+    const form = new FormData();
+    form.append('file', file, name);
+    return post<{ path: string }>('/api/skills/upload', form);
+  },
+  exportSkill: (id: string, format: SkillExportFormat, path: string | null) =>
+    post<{ path: string }>(`/api/skills/${enc(id)}/export`, { format, path }),
+  exportSkills: (path: string | null) =>
+    post<{ path: string }>('/api/skills/export', { format: 'zip', path }),
 
   mcp: () => request<McpListing>('GET', '/api/mcp'),
   setMcpEnabled: (name: string, enabled: boolean) =>

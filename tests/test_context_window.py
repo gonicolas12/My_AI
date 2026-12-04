@@ -129,9 +129,17 @@ def test_vscode_mode_uses_the_window_of_the_app():
     server = SimpleNamespace(ai_engine=SimpleNamespace(local_ai=SimpleNamespace(local_llm=llm)))
     assert _resolve_ollama_for_agentic(server) == {
         "chat_url": "http://127.0.0.1:11434/api/chat", "model": "my_ai", "num_ctx": 65536,
-        # Sans base de faits, pas de mémoire (core/code_memory.py)
-        "describe_image": None, "memory": None,
+        # Sans base de faits, pas de mémoire (core/code_memory.py) ; sans bibliothèque de
+        # prompts ni serveurs MCP, aucune « /commande » à dérouler
+        "describe_image": None, "memory": None, "prompts": None, "expand_prompt": None,
     }
+    # Ceux du moteur : la conversation Code déroule les « /commande » comme le chat
+    library = object()
+    mcp = SimpleNamespace(expand_prompt=lambda _text: None)
+    server.ai_engine.prompt_library = library
+    server.ai_engine.mcp_manager = mcp
+    config = _resolve_ollama_for_agentic(server)
+    assert config["prompts"] is library and config["expand_prompt"] is mcp.expand_prompt
 
 
 def test_rolling_summary_starts_at_half_the_window(windows):

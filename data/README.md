@@ -8,6 +8,7 @@ Données locales de My_AI. L'appli crée tout ce qui s'y trouve, et git l'ignore
 | `knowledge_base/` | Faits retenus par la mémoire (`facts.db`, SQLite) |
 | `command_history.db` | Historique des requêtes (« Mes requêtes ») |
 | `prompt_templates.json` | Bibliothèque de prompts et commandes `/` |
+| `skills/` | Skills : un dossier par skill (son `SKILL.md` et ses fichiers), et `.skills.json` (identifiants, activé ou non, dates, origine) |
 | `custom_agents.json` | Agents personnalisés |
 | `agent_runs.json` | Les 50 dernières exécutions de la page Agents, rouvrables après un redémarrage |
 | `scheduled_tasks.json`, `scheduler.lock` | Tâches planifiées, et le verrou de celui qui les exécute |

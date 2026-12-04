@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from core import i18n
+from core import skills as skills_module
 from core.agentic_executor import (
     AGENT_TOOLS,
     MEMORY_TOOLS,
@@ -56,6 +57,15 @@ from core.agentic_executor import (
 )
 from core.i18n import tr
 from core.knowledge_base_manager import SCOPE_PROJECT, fact_scope, project_name
+from core.mcp_client import MCPPromptError
+from core.skill_tools import CODE_TOOLS as SKILL_TOOLS
+from core.skill_tools import REFUSED as SKILL_REFUSED
+from core.skill_tools import (SKILL_TOOL_NAMES, call_skill_tool, mentions_skills, named_block,
+                              named_skills, wants_skill_tools)
+from core.skill_tools import expand_command as expand_skill_command
+from core.skill_tools import prompt_block as skills_prompt_block
+from core.skill_tools import topic_block as skills_topic_block
+from core.skills import SkillError
 from relay.code_links import conversation_files, reply_links, workspace_roots
 from utils.logger import setup_logger
 
@@ -93,6 +103,10 @@ _WORKSPACE_LINE = re.compile(r"^- (.+?) \(.*\)$", re.MULTILINE)
 
 # Outils exécutés sur le PC (mémoire de My_AI), quand la mémoire est disponible
 HOST_TOOLS = tuple(tool["name"] for tool in MEMORY_TOOLS)
+# Suppression d'un skill par le modèle : accord demandé sur sa carte (VS Code, page
+# Code, téléphone), refusée faute de réponse dans ce délai (s)
+_SKILL_APPROVAL_TIMEOUT = 300.0
+_SKILL_APPROVAL_OPTIONS = ["allow-once", "deny"]
 # Passages d'un appel de search_memory
 _MAX_MEMORY_RESULTS = 10
 # Échanges précédents lus pour comprendre une demande de mémorisation
@@ -159,8 +173,11 @@ class _Run:
         self.stop_reason: Optional[str] = None
         # Appels d'outils dont l'approbation est demandée à l'utilisateur
         self.approvals: Dict[str, List[str]] = {}
-        # Outils de cette réponse exécutés sur le PC (mémoire disponible)
+        # Outils de cette réponse exécutés sur le PC (mémoire disponible, skills)
         self.host_tools: set = set()
+        # Accords demandés par le PC lui-même (suppression d'un skill) : la réponse
+        # de l'utilisateur les rend (approve), jamais l'extension
+        self.host_approvals: Dict[str, Any] = {}
         # Note [Mémoire] ajoutée au message pour le modèle : sa copie est retirée de
         # la réponse (_without_note)
         self.note = ""
@@ -474,15 +491,68 @@ class CodeHub:
         self._save()
 
     def approve(self, call_id: str, decision: str) -> bool:
-        """Réponse à une demande d'approbation, du PC ou du téléphone."""
+        """Réponse à une demande d'approbation, du PC, du téléphone ou de VS Code (pour
+        un accord demandé par le PC : la suppression d'un skill)."""
         with self._lock:
             run = self._active
             options = run.approvals.get(call_id) if run is not None else None
             if not options or decision not in options:
                 return False
             link = run.link
+            waiting = run.host_approvals.get(call_id)
+        if waiting is not None:
+            future, loop = waiting
+
+            def answer() -> None:
+                if not future.done():
+                    future.set_result(decision)
+            loop.call_soon_threadsafe(answer)
+            return True
         link.send({"type": "tool_approval", "call_id": call_id, "decision": decision})
         return True
+
+    async def _host_approval(self, run: _Run, call_id: str) -> bool:
+        """Accord demandé sur la carte d'un outil exécuté sur le PC (suppression d'un
+        skill) : boutons Autoriser / Refuser sur les trois surfaces, la première
+        réponse l'emporte. Sans réponse dans le délai, ou si la réponse s'arrête :
+        refusé."""
+        loop = asyncio.get_running_loop()
+        future = loop.create_future()
+        with self._lock:
+            part = self._tool_part(run.message_id, call_id)
+            if part is None or self._current_assistant(run) is None:
+                return False
+            run.approvals[call_id] = list(_SKILL_APPROVAL_OPTIONS)
+            run.host_approvals[call_id] = (future, loop)
+            part["status"] = "awaiting-approval"
+            part["options"] = list(_SKILL_APPROVAL_OPTIONS)
+            self._emit("tool", {"message_id": run.message_id, **self._tool_view(part)})
+        try:
+            decision = await asyncio.wait_for(future, timeout=_SKILL_APPROVAL_TIMEOUT)
+        except asyncio.TimeoutError:
+            decision = "deny"
+        finally:
+            with self._lock:
+                run.approvals.pop(call_id, None)
+                run.host_approvals.pop(call_id, None)
+                part = self._tool_part(run.message_id, call_id)
+                if part is not None:
+                    part.pop("options", None)
+        accepted = decision == "allow-once"
+        with self._lock:
+            part = self._tool_part(run.message_id, call_id)
+            if part is not None and self._current_assistant(run) is not None:
+                part["status"] = "running" if accepted else "denied"
+                self._emit("tool", {"message_id": run.message_id, **self._tool_view(part)})
+        return accepted
+
+    def _tool_skill(self, run: _Run, call_id: str, card: Dict[str, Any]) -> None:
+        """Skill créé ou modifié par un outil : sa carte, sur la page Code de la fenêtre
+        (le téléphone et VS Code n'en font rien)."""
+        with self._lock:
+            part = self._tool_part(run.message_id, call_id)
+            if part is not None:
+                part["skill"] = card
 
     def _cancel(self, run: _Run) -> None:
         # L'extension oublie les approbations en attente de cette réponse
@@ -627,17 +697,40 @@ class CodeHub:
             self._finish(run, tr("relay.engineNotReady"), "error")
             return
         loop = asyncio.get_running_loop()
-        # Mémoire de My_AI (core/code_memory.py), si l'appli en a une
+        # « /commande … » déroulée comme dans le chat (core/chat_service.py) : la
+        # bibliothèque de prompts d'abord, puis les skills (_skills_for), puis les prompts
+        # des serveurs MCP. La conversation garde ce qui a été tapé. Le menu « / » de
+        # VS Code les proposait toutes, mais seuls les skills étaient déroulés : le modèle
+        # recevait « /mail Relance le client » tel quel
+        command = await loop.run_in_executor(None, _library_command, text, config)
+        # Skills (core/skill_tools.py) : outils offerts quand des skills existent ou que
+        # le message en parle ; « /nom demande » déroulé, skill nommé joint au message
+        skills = await loop.run_in_executor(None, _skills_for, command or text)
+        if command is None and skills.asked is None:
+            try:
+                command = await loop.run_in_executor(None, _mcp_command, text, config)
+            except MCPPromptError as exc:
+                name = text.split()[0]
+                error = (tr("mcp.promptMissing", command=name, names=", ".join(exc.missing))
+                         if exc.missing else tr("mcp.promptFailed", command=name, error=str(exc)))
+                self._finish(run, error, "error")
+                return
+            if command:
+                skills = await loop.run_in_executor(None, _skills_for, command)
+        asked = skills.asked or command or text
+        # Mémoire de My_AI (core/code_memory.py), si l'appli en a une. Une commande
+        # déroulée n'y est pas lue : le prompt n'est pas ce qu'il a écrit
         memory = config.get("memory")
         roots = workspace_roots(run.link.workspace_info)
         note, facts, later = "", None, None
         if memory is not None:
             run.host_tools = set(HOST_TOOLS)
-            if memory.asks(text):
+            typed = asked == text
+            if typed and memory.asks(text):
                 # « Retiens… », « oublie… » : fait avant la réponse, qui le confirme
                 note = await self._update_memory(run, memory, text, roots, config)
                 run.note = note
-            elif text:
+            elif typed and text:
                 # Une préférence donnée en passant : lue pendant la réponse, sans la
                 # retarder, montrée à sa fin
                 later = asyncio.ensure_future(
@@ -646,7 +739,9 @@ class CodeHub:
                 facts = await loop.run_in_executor(None, memory.facts, roots)
             except Exception as exc:  # pylint: disable=broad-except
                 logger.warning("Conversation Code : faits de la mémoire illisibles (%s)", exc)
-        prompt = text
+        if skills.section is not None:
+            run.host_tools |= set(SKILL_TOOL_NAMES)
+        prompt = asked
         if files:
             room = int((int(config.get("num_ctx", 32768)) - _REPLY_TOKENS) * _CHARS_PER_TOKEN
                        * _ATTACHMENT_SHARE)
@@ -654,11 +749,14 @@ class CodeHub:
                 None, _attachment_blocks, files, config.get("describe_image"), text,
                 max(room, MAX_ATTACHMENT_CHARS // 3),
             )
-            prompt = "\n\n".join(part for part in (text or "Regarde les fichiers joints.", blocks)
+            prompt = "\n\n".join(part for part in (asked or "Regarde les fichiers joints.", blocks)
                                  if part)
+        if skills.named:
+            prompt = f"{prompt}\n\n{skills.named}" if prompt else skills.named
         if note:
             prompt = f"{prompt}\n\n{note}" if prompt else note
-        history = self._prepare_history(run.link, config, memory, roots, facts)
+        history = self._prepare_history(run.link, config, memory, roots, facts,
+                                        skills=skills.section)
         factory = self._executor_factory or AgenticExecutor
         executor = factory(
             ollama_chat_url=config["chat_url"], model=config["model"], num_ctx=config["num_ctx"],
@@ -674,7 +772,7 @@ class CodeHub:
             loop=loop,
             origin=run.origin,
             keep_waiting=lambda call_id: call_id in run.approvals,
-        ), memory, roots)
+        ), memory, roots, skills.library)
         try:
             final_text = await executor.run(
                 user_message=prompt,
@@ -789,21 +887,30 @@ class CodeHub:
     def _prepare_history(
         self, link: VSCodeLink, config: Dict[str, Any], memory: Any = None,
         roots: Sequence[str] = (), facts: Optional[List[Dict[str, Any]]] = None,
+        skills: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
         """Historique du modèle : prompt système à jour, puis borné à la fenêtre de contexte.
 
         Le prompt système ne change que si les dossiers ouverts, la langue ou
-        le jour changent, ou les faits retenus pour le code (_memory_system) :
-        un début de prompt modifié fait relire tout l'historique à Ollama. Au-delà
-        du budget, les plus anciens échanges partent.
+        le jour changent, les faits retenus pour le code (_memory_system) ou les
+        skills : un début de prompt modifié fait relire tout l'historique à
+        Ollama. Au-delà du budget, les plus anciens échanges partent.
+
+        skills : section « Skills » (_skills_for) ; None : pas d'outils skills,
+        le prompt est alors celui d'avant les skills, à l'octet près.
         """
         language = i18n.current_language()
-        tools = AGENT_TOOLS + MEMORY_TOOLS if memory is not None else AGENT_TOOLS
-        base = build_system_prompt(link.workspace_info, tools=tools, language=language)
+        tools = list(AGENT_TOOLS)
+        if memory is not None:
+            tools += MEMORY_TOOLS
+        if skills is not None:
+            tools += SKILL_TOOLS
+        base = build_system_prompt(link.workspace_info, tools=tools, language=language,
+                                   skills=skills or "")
 
         def build(block: str) -> str:
             return build_system_prompt(link.workspace_info, tools=tools, language=language,
-                                       memory=block)
+                                       memory=block, skills=skills or "")
 
         with self._lock:
             history = self._llm_history
@@ -1034,20 +1141,110 @@ class CodeHub:
                 logger.warning("Conversation Code non enregistrée : %s", exc)
 
 
+@dataclass
+class _SkillsTurn:
+    """Ce que les skills apportent à un message de la conversation Code."""
+
+    library: Any = None
+    # Section « Skills » du prompt système ; None : outils skills non offerts
+    section: Optional[str] = None
+    # « /nom demande » déroulé (« Avec le skill nom : demande »), ou None
+    asked: Optional[str] = None
+    # Instructions des skills que le message nomme, jointes à lui
+    named: str = ""
+
+
+def _library_command(text: str, config: Dict[str, Any]) -> Optional[str]:
+    """« /commande arguments » de la bibliothèque de prompts (core/prompt_library.py),
+    déroulée ; None si ce n'en est pas une (fil à part : lecture du fichier)."""
+    library = config.get("prompts")
+    if library is None or not (text or "").lstrip().startswith("/"):
+        return None
+    try:
+        return library.expand(text) or None
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Conversation Code : commande de la bibliothèque non déroulée (%s)", exc)
+        return None
+
+
+def _mcp_command(text: str, config: Dict[str, Any]) -> Optional[str]:
+    """« /serveur:prompt texte » d'un serveur MCP connecté, déroulé ; None si ce n'en est
+    pas un. Lève MCPPromptError si un argument requis manque ou si le serveur refuse."""
+    expand = config.get("expand_prompt")
+    if not callable(expand) or not (text or "").lstrip().startswith("/"):
+        return None
+    return expand(text) or None
+
+
+def _skills_for(text: str) -> _SkillsTurn:
+    """Skills d'un message (fil à part : lecture de data/skills/)."""
+    try:
+        library = skills_module.library()
+        offered = wants_skill_tools(text, library)
+        section = None
+        if offered:
+            section = skills_prompt_block(library) or (
+                skills_topic_block() if mentions_skills(text) else "")
+        asked = expand_skill_command(text, library) if text else None
+        # « /nom demande » nomme le skill : ses instructions suivent le message
+        named = named_block(named_skills(asked or text, library))
+        return _SkillsTurn(library, section, asked, named)
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Conversation Code : skills illisibles (%s)", exc)
+        return _SkillsTurn()
+
+
 class _HubTools:
-    """Outils d'une réponse : ceux de la mémoire sur le PC (HOST_TOOLS), les autres
-    dans l'extension VS Code (RemoteToolExecutor)."""
+    """Outils d'une réponse : ceux de la mémoire et des skills sur le PC
+    (HOST_TOOLS, SKILL_TOOL_NAMES), les autres dans l'extension VS Code
+    (RemoteToolExecutor)."""
 
     def __init__(self, hub: CodeHub, run: _Run, remote: RemoteToolExecutor,
-                 memory: Any, roots: Sequence[str]):
+                 memory: Any, roots: Sequence[str], skills: Any = None):
         self._hub = hub
         self._run = run
         self._remote = remote
         self._memory = memory
         self._roots = list(roots)
+        self._skills = skills
+
+    async def _skill(self, call_id: str, name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Outil skills, sur le PC : une suppression attend l'accord de l'utilisateur
+        sur la carte ; un skill créé ou modifié y laisse sa carte (page Code)."""
+        hub, run = self._hub, self._run
+        loop = asyncio.get_running_loop()
+        approved = False
+        if name == "delete_skill":
+            try:
+                skill = await loop.run_in_executor(
+                    None, self._skills.require, str(data.get("name") or data.get("skill") or ""))
+            except SkillError as exc:
+                return {"content": f"Erreur : {exc.for_model()}", "is_error": True}
+            # pylint: disable=protected-access
+            approved = await hub._host_approval(run, call_id)
+            if not approved:
+                return {"content": SKILL_REFUSED.format(name=skill.name), "is_error": True}
+        else:
+            hub._tool_running(run, call_id)  # pylint: disable=protected-access
+
+        def run_tool():
+            return call_skill_tool(self._skills, name, data, origin="code",
+                                   confirm_delete=(lambda _skill: True) if approved else None)
+
+        result = await loop.run_in_executor(None, run_tool)
+        if result.skill and result.action in ("created", "updated"):
+            card = {"id": str(result.skill.get("id") or ""),
+                    "name": str(result.skill.get("name") or ""),
+                    "description": str(result.skill.get("description") or ""),
+                    "action": result.action}
+            hub._tool_skill(run, call_id, card)  # pylint: disable=protected-access
+        return {"content": result.text, "is_error": result.is_error}
 
     async def call(self, call_id: str, name: str, input_data: Dict[str, Any],
                    timeout: Optional[float] = None) -> Dict[str, Any]:
+        if name in SKILL_TOOL_NAMES and name in self._run.host_tools and self._skills is not None:
+            return await self._skill(call_id, name,
+                                     input_data if isinstance(input_data, dict) else {})
         if self._memory is None or name not in HOST_TOOLS:
             return await self._remote.call(call_id=call_id, name=name, input_data=input_data,
                                            timeout=timeout)

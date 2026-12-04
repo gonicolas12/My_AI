@@ -173,6 +173,17 @@ _DOCUMENT_NUDGE = (
 # Relance unique quand le modèle conclut, après des outils, sans avoir créé le
 # document demandé : des recherches vides épuisaient le budget d'outils, et la
 # réponse arrivait sans fichier.
+# Un skill à créer, modifier ou supprimer (skill_tools.asks_skill_change), et rien
+# d'enregistré : après use_skill, le vrai modèle concluait parfois « l'ajout a bien été
+# enregistré dans le skill » sans avoir appelé update_skill
+_SKILL_CHANGE_TOOLS = frozenset({"create_skill", "update_skill", "delete_skill"})
+_PENDING_SKILL_NUDGE = (
+    "[ORCHESTRATEUR] Rien n'est encore enregistré : aucun outil n'a créé, modifié ou "
+    "supprimé de skill. Appelle MAINTENANT create_skill, update_skill (« append » pour "
+    "ajouter, « old_text » et « new_text » pour changer un passage) ou delete_skill pour "
+    "faire ce qu'il demande. Ne réponds pas en texte."
+)
+
 _PENDING_DOCUMENT_NUDGE = (
     "[ORCHESTRATEUR] Le document demandé n'a pas encore été créé : aucun "
     "fichier n'existe. Appelle MAINTENANT 'generate_document' pour le "
@@ -439,6 +450,23 @@ _FAST_SYNTHESIS_REQUEST = (
     "réponse finale.\n\n{rules}\n\n"
     "Réponds maintenant directement à ma demande, plus haut dans la "
     "conversation, en t'appuyant sur les résultats des outils : {request}"
+)
+
+# Seul un skill a été lu (use_skill, core/skill_tools.py) : la réponse suit ses
+# instructions. Avec les consignes de synthèse (« synthétiser ce qui a été fait »,
+# un document « présenté » sans en recopier le contenu), le vrai modèle décrivait le
+# mail demandé au lieu de l'écrire (« Voici les détails du document : Titre…,
+# Format… »), deux fois sur trois
+_SKILL_ANSWER_REQUEST = (
+    "Les instructions du skill sont ci-dessus : n'appelle plus aucun outil. Réponds "
+    "maintenant à ma demande, plus haut dans la conversation, en suivant ces "
+    "instructions : écris toi-même ce qu'elle demande, en entier, sans résumer ni "
+    "présenter ce que tu as fait : {request}"
+)
+# Un skill lu à côté d'autres outils : les consignes de synthèse restent
+_SKILL_FORM_NOTE = (
+    "\nSuis aussi les instructions du skill lu plus haut : ce qu'il demande d'écrire, "
+    "écris-le en entier."
 )
 
 # Vocabulaire de la boucle d'outils : cité dans une synthèse faite dans sa
@@ -747,6 +775,8 @@ class ChatOrchestrator:
         answer_context: str = "",
         memory_kept: Optional[Callable[[], bool]] = None,
         turn_context: str = "",
+        plan: bool = True,
+        skill_change: bool = False,
     ) -> Optional[str]:
         """
         Lance la boucle agentique ReAct.
@@ -775,6 +805,12 @@ class ChatOrchestrator:
             on_thinking_token:       callback pour streamer le plan dans le widget
                                      raisonnement (même widget que le Thinking Mode)
             is_interrupted_callback: retourne True si l'utilisateur a cliqué STOP
+            plan:                    False : pas de plan interne, même pour une
+                                     demande qui en mériterait un (_should_plan) ;
+                                     un skill appliqué dit déjà quoi faire
+            skill_change:            le message demande de créer, modifier ou
+                                     supprimer un skill : une relance, une seule,
+                                     si la boucle conclut sans l'avoir fait
             memory_kept:             message sans demande de retenir ni d'oublier :
                                      dit, sa lecture par la mémoire finie, si My_AI
                                      en a retenu quelque chose (None pour une
@@ -807,6 +843,8 @@ class ChatOrchestrator:
         # Relance déjà faite pour un document demandé que la boucle, outils
         # utilisés, s'apprêtait à conclure sans l'avoir créé
         document_nudged: bool = False
+        # Relance déjà faite pour un skill à changer que rien n'a enregistré
+        skill_nudged: bool = False
         # Appel au modèle déjà refait après un échec d'Ollama, le document
         # demandé n'existant pas encore
         call_retried: bool = False
@@ -857,7 +895,7 @@ class ChatOrchestrator:
         # On garde le gate `on_thinking_token is not None` : sans widget, la
         # requête est probablement assez simple pour ne pas mériter les 10-15s
         # de latence du plan.
-        if self._should_plan(user_input, tools) and on_thinking_token is not None:
+        if plan and self._should_plan(user_input, tools) and on_thinking_token is not None:
             plan_steps = self._generate_plan_stream(
                 user_input, llm,
                 on_thinking_token=None,  # ← ne stream PAS au widget (interne uniquement)
@@ -1107,6 +1145,26 @@ class ChatOrchestrator:
                         )
                         messages.append({"role": "assistant", "content": raw_content})
                         messages.append({"role": "user", "content": _PENDING_DOCUMENT_NUDGE})
+                        continue
+                    # Skill à créer, modifier ou supprimer, que rien n'a enregistré
+                    # (use_skill lu seulement) : une relance, une seule
+                    if (
+                        skill_change
+                        and not skill_nudged
+                        and _stream_direct is None
+                        and not any(entry.get("tool") in _SKILL_CHANGE_TOOLS
+                                    for entry in tool_calls_log)
+                        and any(tool.get("function", {}).get("name") in _SKILL_CHANGE_TOOLS
+                                for tool in tools_for_call)
+                        and not raw_content.rstrip().endswith("?")
+                    ):
+                        skill_nudged = True
+                        print(
+                            f"🧩 [ChatOrchestrator] Skill à changer, rien d'enregistré "
+                            f"→ relance (tour {tour + 1})"
+                        )
+                        messages.append({"role": "assistant", "content": raw_content})
+                        messages.append({"role": "user", "content": _PENDING_SKILL_NUDGE})
                         continue
                     # Des outils ont été appelés → synthèse streamée + validation
                     print(
@@ -2341,10 +2399,20 @@ class ChatOrchestrator:
             and not memory_kept()
         )
 
+        # Un skill lu (use_skill) : la réponse suit ses instructions, et ne résume
+        # pas ce qui a été fait (_SKILL_ANSWER_REQUEST)
+        skills_read = [entry.get("tool") == "use_skill" for entry in tool_calls_log]
+        skill_only = bool(skills_read) and all(skills_read)
+
         # 1. Dans la foulée de la boucle
-        request = _FAST_SYNTHESIS_REQUEST.format(
-            rules=_SYNTHESIS_RULES, request=_abridged(user_input)
-        )
+        if skill_only:
+            request = _SKILL_ANSWER_REQUEST.format(request=_abridged(user_input))
+        else:
+            request = _FAST_SYNTHESIS_REQUEST.format(
+                rules=_SYNTHESIS_RULES, request=_abridged(user_input)
+            )
+            if any(skills_read):
+                request += _SKILL_FORM_NOTE
         msgs = [*messages, {"role": "user", "content": request}]
         response, rejected = self._synthesis_pass(
             llm, msgs, user_input, tool_calls_log, on_token,
@@ -2357,12 +2425,16 @@ class ChatOrchestrator:
                 f"⚠️  [ChatOrchestrator] Synthèse invalide ({rejected}) "
                 f"→ synthèse à part (rien n'a été affiché)"
             )
-            # 2. Synthèse à part, sans « ## Outils » : elle n'en offre aucun
-            synthesis_system = with_modelfile(_SYNTHESIS_RULES, tools=False) + answer_context
+            # 2. Synthèse à part, sans « ## Outils » : elle n'en offre aucun. Après
+            # un skill lu seul, sans les consignes qui font résumer ce qui a été fait
+            synthesis_system = with_modelfile("" if skill_only else _SYNTHESIS_RULES,
+                                              tools=False) + answer_context
+            note = _NOT_MEMORIZED_NOTE if rejected == _MEMORY_CLAIM else ""
+            if any(skills_read):
+                note += _SKILL_FORM_NOTE
             msgs = self._synthesis_messages(
                 messages, loop_start, synthesis_system, user_input, retry=True,
-                note=_NOT_MEMORIZED_NOTE if rejected == _MEMORY_CLAIM else "",
-                turn_context=turn_context,
+                note=note, turn_context=turn_context,
             )
             # Sans raisonnement natif : celui de la 1re passe est déjà affiché
             response, _ = self._synthesis_pass(

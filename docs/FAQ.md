@@ -17,6 +17,9 @@ Barre latérale (**Ctrl+B**) → **Recherche globale**. La recherche est **séma
 ### Comment utiliser des prompts réutilisables (slash commands) ?
 Tapez **`/`** en début de saisie : un menu propose des commandes (`/code`, `/résume`, `/traduis`…). Vous tapez une **commande courte** (ex. `/code un jeu de morpion`) et l'IA reçoit un **prompt détaillé** — la bulle garde la commande courte. Gérez votre bibliothèque via le bouton **Prompts** en bas de la barre latérale. Ça marche aussi sur mobile et dans VS Code. Détails : [PROMPT_LIBRARY.md](PROMPT_LIBRARY.md).
 
+### Qu'est-ce qu'un skill, et en quoi est-ce différent d'un prompt ?
+Un **skill** est un savoir-faire réutilisable au format **SKILL.md** (celui de Claude et ChatGPT) : un nom, une description qui dit quand s'en servir, des instructions, et parfois des fichiers. Un prompt réécrit votre message quand vous tapez sa commande ; un skill, My_AI l'applique de lui-même quand votre demande correspond à sa description, quand vous le nommez, ou par `/nom-du-skill` (badge « Skill » dans le menu `/`). Panneau **Skills** (dernier bouton en bas de la barre latérale) : créer, modifier, activer, supprimer, importer (`.md`, `.zip`, `.skill`) et exporter. Vous pouvez aussi demander à My_AI, dans le chat ou la conversation Code, de créer, modifier ou supprimer un skill (il demande votre accord avant de supprimer). Détails : [SKILLS.md](SKILLS.md).
+
 ### Comment donner tout un dossier de code (ou de docs) à l'IA ?
 Barre latérale (**Ctrl+B**) → section **Dossiers du projet** → **Attacher un dossier** (ou menu **« + » → Dossier (codebase)**). L'IA garde ce dossier en contexte pour **toutes** les questions du workspace (RAG persistant). L'indexation est **incrémentale et 100% locale**, respecte votre `.gitignore` et ignore `node_modules`/`.git`/`.venv`… Dans **VS Code**, tapez **`@`** pour attacher fichiers/dossiers. Détails : [CODEBASE.md](CODEBASE.md).
 
@@ -318,7 +321,7 @@ En partie. My_AI agit avec **votre compte** : la page ou le ticket porte votre n
 Activez `api.enabled: true` dans `config.yaml`, puis accédez à `http://localhost:8000/api/health` pour vérifier que le serveur tourne. Tous les endpoints sont documentés dans [USAGE.md](USAGE.md#-api-rest-locale).
 
 ### Comment exporter une conversation ?
-Bouton d'export en bas de la barre latérale, ou palette Ctrl+K. Les formats disponibles sont Markdown (.md), HTML (.html, avec thème sombre) et PDF (.pdf), produits par le module `ConversationExporter`. Les fichiers sont sauvegardés dans `outputs/exports/`. Les libellés suivent la langue de l'interface, et le PDF écrit toutes les langues : chinois, japonais, coréen, cyrillique, et l'arabe lié, de droite à gauche.
+Bouton **Exporter** en haut à droite de la conversation affichée, juste à gauche de l'Aide (c'est elle qui s'exporte), ou palette Ctrl+K. Les formats disponibles sont Markdown (.md), HTML (.html, avec thème sombre) et PDF (.pdf), produits par le module `ConversationExporter`. Les fichiers sont sauvegardés dans `outputs/exports/`. Les libellés suivent la langue de l'interface, et le PDF écrit toutes les langues : chinois, japonais, coréen, cyrillique, et l'arabe lié, de droite à gauche.
 
 ### Comment fonctionne la base de connaissances ?
 Elle contient les faits que vous demandez à l'IA de retenir (« retiens que… », « n'oublie pas que… ») et ceux ajoutés à la main dans le panneau Mémoire. Ils sont stockés dans SQLite (`data/knowledge_base/facts.db`), chacun avec sa portée. À chaque réponse du chat, ses faits utiles à votre message (mots en commun, puis les plus récents) sont injectés dans le prompt du modèle. La conversation Code (VS Code, page Code, vue Code du téléphone) reçoit, elle, les faits retenus pour le code : ceux de tous vos projets et ceux du dossier ouvert dans VS Code ; le reste de la mémoire, elle le lit à la demande (`search_memory`). Détails : [MEMORY.md](MEMORY.md).
@@ -330,7 +333,7 @@ Oui ! Le `LanguageDetector` détecte automatiquement la langue de votre message 
 Cliquez sur le bouton **"+"** dans la zone de saisie de l'onglet Agents, sélectionnez vos fichiers, et ils seront automatiquement lus et injectés dans le prompt de l'agent. Dans un workflow multi-agents, tous les agents reçoivent les fichiers joints.
 
 ### L'IA demande-t-elle confirmation avant de supprimer un fichier ?
-Oui ! Depuis la v7.0.0, quand l'IA utilise l'outil MCP `delete_local_file`, une fenêtre de confirmation s'affiche avec le chemin du fichier. Vous devez explicitement cliquer "Oui, supprimer" pour autoriser la suppression.
+Oui ! Depuis la v7.0.0, quand l'IA utilise l'outil MCP `delete_local_file`, une fenêtre de confirmation s'affiche avec le chemin du fichier. Vous devez explicitement cliquer "Oui, supprimer" pour autoriser la suppression. Il en va de même pour un skill (`delete_skill`) : dans la fenêtre, sur le téléphone, ou sur la carte de l'outil dans la conversation Code.
 
 ### Les nouveaux modules v7.0.0 sont-ils obligatoires ?
 Non ! Tous les modules v7.0.0 sont **optionnels** avec dégradation gracieuse. Si une dépendance est manquante (ex: `fastapi` pour l'API REST, `langdetect` pour la détection de langue), un warning est loggé et le module est désactivé. Le reste de l'application fonctionne normalement.

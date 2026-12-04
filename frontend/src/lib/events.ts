@@ -66,6 +66,14 @@ export interface ToolCallView {
   sources?: number;
 }
 
+/** Skill qu'une réponse a créé ou modifié : sa carte sous la réponse (fenêtre seulement) */
+export interface SkillCardView {
+  id: string;
+  name: string;
+  description: string;
+  action: 'created' | 'updated';
+}
+
 export interface MessageView {
   mid: string;
   role: 'user' | 'assistant';
@@ -92,6 +100,8 @@ export interface MessageView {
   memory?: MemoryLink[];
   /** Dossiers de la Mémoire au nom proche de celui de la question, non cités */
   memory_near?: NearFolder[];
+  /** Skills que la réponse a créés ou modifiés (outils du modèle) */
+  skills?: SkillCardView[];
 }
 
 export type TurnKind = 'chat' | 'file' | 'image';
@@ -106,6 +116,7 @@ export interface ActiveTurnView {
   thinking: string;
   tools: ToolCallView[];
   documents: string[];
+  skills?: SkillCardView[];
   status: string;
   filename: string | null;
   started_at: string;
@@ -149,7 +160,18 @@ export interface ToolConfirmView {
   source: string | null;
 }
 
-export type ConfirmView = DeleteConfirmView | ToolConfirmView;
+/** Suppression d'un skill demandée par le modèle (outil delete_skill) */
+export interface SkillDeleteConfirmView {
+  confirm_id: string;
+  kind: 'delete_skill';
+  /** Nom du skill */
+  name: string;
+  description: string | null;
+  /** « mobile » : demandé depuis le téléphone, qui peut aussi répondre */
+  source: string | null;
+}
+
+export type ConfirmView = DeleteConfirmView | ToolConfirmView | SkillDeleteConfirmView;
 
 export interface ConversationSnapshot {
   conversation_id: string | null;
@@ -261,8 +283,10 @@ export interface CodeToolCall {
   output?: string;
   /** Approbation demandée : réponses possibles d'ici ; vide = répondue dans VS Code */
   options?: ApprovalDecision[];
-  /** Exécuté sur le PC (mémoire de My_AI : search_memory, « retiens que… ») */
+  /** Exécuté sur le PC (mémoire de My_AI : search_memory, « retiens que… » ; skills) */
   host?: boolean;
+  /** Skill créé ou modifié par cet appel : sa carte sous la réponse */
+  skill?: SkillCardView;
 }
 
 export type CodePart =
@@ -467,6 +491,11 @@ export interface EventPayloads {
   'memory.jobs': { jobs: MemoryJob[] };
   /** Contenu d'un onglet de la Mémoire changé : le panneau ouvert le relit */
   'memory.changed': { tab: 'facts' | 'document' | 'conversation' };
+  /** Skills changés (panneau, chat, conversation Code, import) : le panneau ouvert les relit */
+  'skills.changed': {
+    action: 'created' | 'updated' | 'deleted' | 'enabled' | 'imported';
+    skill: Record<string, unknown> | null;
+  };
   'models.progress': { fraction: number; status: string };
   'models.log': { line: string };
   'models.done': {
@@ -528,6 +557,8 @@ export interface EventPayloads {
   'confirm.request': ConfirmView;
   'confirm.closed': { confirm_id: string; accepted: boolean };
   'document.created': { path: string; name: string };
+  /** Skills que la réponse en cours a créés ou modifiés (toutes ses cartes) */
+  'skill.saved': { skills: SkillCardView[] };
   'file.created': { path: string; name: string };
   'image.progress': { message: string; fraction: number | null };
   'image.created': { path: string; name: string };
@@ -787,6 +818,7 @@ const CHAT_PREFIXES = new Set([
   'tool',
   'confirm',
   'document',
+  'skill',
   'file',
   'image',
   'attachment',

@@ -17,6 +17,7 @@ import { applyModelDone, applyModelLog, applyModelProgress } from '../stores/mod
 import { notify, showScheduledResult, useApp } from '../stores/app';
 import { applyResourceSample, loadResources, useResources } from '../stores/resources';
 import { loadSchedule, scheduleChanged, useSchedule } from '../stores/schedule';
+import { applySkillsChanged } from '../stores/skills';
 import {
   applyFolderProgress,
   applyFoldersChanged,
@@ -209,6 +210,9 @@ export function startSync(): () => void {
         return;
       case 'memory.changed':
         applyMemoryChanged();
+        return;
+      case 'skills.changed':
+        applySkillsChanged();
         return;
       case 'files.dropped':
         dispatchDroppedPaths((event as ServerEvent<'files.dropped'>).payload.paths);

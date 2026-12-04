@@ -20,8 +20,9 @@ exactement comme avant.
 
 - 🤖 **Mode agentique** — le modèle peut lire, modifier et créer des
   fichiers, lancer des commandes shell, et chercher dans le workspace via
-  neuf outils intégrés, et consulter la mémoire de My_AI (`search_memory`,
-  exécuté sur le PC). Chaque réponse est **une seule bulle, dans
+  neuf outils intégrés, consulter la mémoire de My_AI (`search_memory`,
+  exécuté sur le PC), et utiliser, créer, modifier ou supprimer les skills
+  de My_AI (exécutés sur le PC aussi). Chaque réponse est **une seule bulle, dans
   l'ordre de narration** : son texte, puis les appels d'outils qu'elle
   fait (une ligne chacun, avec son état ; arguments et sortie au clic),
   puis le texte qui suit.
@@ -166,9 +167,24 @@ au modèle jusqu'à ce qu'il produise une réponse finale.
 | `get_active_editor` | Lire le fichier actuellement ouvert et la sélection utilisateur. |
 | `open_file` | Ouvrir un fichier du workspace dans l'éditeur (et révéler une ligne optionnelle). |
 | `search_memory` | Chercher dans la mémoire de My_AI (faits retenus, documents du panneau Mémoire). Exécuté sur le PC, pas par l'extension. |
+| `use_skill` | Lire les instructions d'un skill (ou un de ses fichiers). Exécuté sur le PC. |
+| `create_skill` / `update_skill` | Créer ou modifier un skill. Exécuté sur le PC. |
+| `delete_skill` | Supprimer un skill. Exécuté sur le PC. ⚠ |
 
 ⚠ = demande l'approbation explicite de l'utilisateur (modal, ou boutons
-dans la carte de l'outil pour un message tapé sur le PC ou le téléphone).
+dans la carte de l'outil pour un message tapé sur le PC ou le téléphone ;
+pour `delete_skill`, boutons dans la carte de l'outil, d'où que vienne le
+message).
+
+**Skills** : les skills de My_AI (savoir-faire réutilisables au format
+SKILL.md de Claude et ChatGPT) marchent aussi dans cette vue. Le modèle
+applique un skill de lui-même quand votre demande correspond à sa
+description, quand vous le nommez, ou par `/nom-du-skill votre demande`
+(les skills sont dans le menu `/`, avec un 🧩). Demandez-lui d'en créer,
+d'en modifier ou d'en supprimer un : il le fait sur le PC ; la vue montre
+la ligne de l'outil, et la carte cliquable du skill ne paraît que dans
+l'application desktop. Les outils des skills ne sont offerts que quand des
+skills existent ou que votre message en parle. Voir docs/SKILLS.md du dépôt.
 
 **Mémoire** : « retiens que… », tapé dans la vue, est enregistré par My_AI
 pour le dossier ouvert (« retiens pour tous mes projets que… » : pour
@@ -309,8 +325,10 @@ la fenêtre de contexte du modèle, ses plus anciens échanges sont retirés.
   réseau dans le nom de ses tunnels.
 - Arrêter le Relay sur le PC hôte invalide la clé de chiffrement et les
   tunnels. L'extension le détecte sous ~30 s et passe en « hors ligne ».
-- **Isolation du workspace.** Le mode agentique exécute tous les outils
-  côté client à l'intérieur de l'extension VS Code. L'accès complet au PC
+- **Isolation du workspace.** Le mode agentique exécute ses outils de
+  workspace côté client à l'intérieur de l'extension VS Code ; seuls la
+  mémoire de My_AI (`search_memory`) et les outils des skills s'exécutent
+  sur le PC, sans jamais toucher au disque hors des données de My_AI. L'accès complet au PC
   hôte (les MCP locaux utilisés par l'interface desktop GUI et l'UI
   mobile) **n'est pas** atteignable depuis le chat VS Code. Le modèle ne
   peut toucher qu'aux fichiers accessibles via les outils workspace,

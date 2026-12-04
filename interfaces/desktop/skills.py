@@ -1,0 +1,120 @@
+"""
+Skills de la fenêtre (panneau Skills)
+
+Savoir-faire réutilisables au format SKILL.md (core/skills.py) : liste,
+détail, création à la main, modification, activation, suppression, import
+(.md, .zip, .skill, dossier) et export (.zip, .skill, SKILL.md seul, ou tous
+d'un coup). La bibliothèque est celle du processus, que le chat et la
+conversation Code modifient aussi : chaque changement, d'où qu'il vienne, est
+publié à la fenêtre (skills.changed), qui relit le panneau ouvert.
+"""
+
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from core import skills as skills_module
+from core.skills import SkillConflict, SkillError, SkillLibrary
+from utils.logger import setup_logger
+
+logger = setup_logger("desktop_skills")
+
+# Fichier reçu sans chemin (navigateur, glisser-déposer) : un dossier par envoi
+UPLOAD_DIR = Path("temp") / "skills_import"
+
+
+class SkillsError(Exception):
+    """Action refusée : message affiché. conflict : noms déjà pris (import)."""
+
+    def __init__(self, message: str, conflict: Optional[List[str]] = None):
+        super().__init__(message)
+        self.conflict = conflict or []
+
+
+def _run(func: Callable, *args: Any, **kwargs: Any) -> Any:
+    try:
+        return func(*args, **kwargs)
+    except SkillConflict as exc:
+        raise SkillsError(str(exc), conflict=exc.names) from exc
+    except SkillError as exc:
+        raise SkillsError(str(exc)) from exc
+    except OSError as exc:
+        logger.warning("Skills : %s", exc)
+        raise SkillsError(str(exc)) from exc
+
+
+class SkillsService:
+    """Lecture et modification des skills pour le panneau."""
+
+    def __init__(self, library: Optional[Callable[[], SkillLibrary]] = None):
+        """
+        Args:
+            library: bibliothèque des skills (par défaut celle du processus,
+                core.skills.library)
+        """
+        self._library = library or skills_module.library
+
+    def library(self) -> SkillLibrary:
+        return self._library()
+
+    def list(self) -> List[Dict[str, Any]]:
+        """Tous les skills (résumés, et file_count : leurs autres fichiers), par nom."""
+        views = []
+        for skill in _run(self._library().list):
+            view = skill.summary()
+            view["file_count"] = len(skill.files())
+            views.append(view)
+        return views
+
+    def get(self, skill_id: str) -> Dict[str, Any]:
+        """Un skill entier : instructions, autres champs de l'en-tête, fichiers."""
+        return _run(self._library().require, skill_id).view()
+
+    def create(self, fields: Dict[str, str]) -> Dict[str, Any]:
+        """Nouveau skill saisi dans le panneau."""
+        skill = _run(self._library().create, fields.get("name", ""),
+                     fields.get("description", ""), fields.get("instructions", ""),
+                     origin="manual")
+        return skill.view()
+
+    def update(self, skill_id: str, fields: Dict[str, str]) -> Dict[str, Any]:
+        """Nom, description et instructions modifiés ; fichiers et autres champs gardés."""
+        skill = _run(self._library().update, skill_id, name=fields.get("name"),
+                     description=fields.get("description"),
+                     instructions=fields.get("instructions"))
+        return skill.view()
+
+    def set_enabled(self, skill_id: str, enabled: bool) -> Dict[str, Any]:
+        """Active ou désactive un skill (désactivé, le modèle ne le voit plus)."""
+        return _run(self._library().set_enabled, skill_id, enabled).summary()
+
+    def delete(self, skill_id: str) -> Dict[str, Any]:
+        """Supprime un skill et ses fichiers."""
+        return _run(self._library().delete, skill_id).summary()
+
+    def import_paths(self, paths: Sequence[str], on_conflict: str = "ask") -> Dict[str, Any]:
+        """Importe des fichiers .md, .zip, .skill ou des dossiers.
+
+        Un nom déjà pris, avec on_conflict « ask », lève SkillsError(conflict=noms) :
+        rien n'est écrit, la fenêtre demande s'il faut remplacer ou garder les deux.
+        """
+        return _run(self._library().import_paths, list(paths), on_conflict).view()
+
+    @staticmethod
+    def save_upload(filename: str, data: bytes) -> str:
+        """Fichier reçu sans chemin (navigateur) : écrit à part, son chemin pour l'import."""
+        name = Path(filename or "skill.md").name or "skill.md"
+        folder = UPLOAD_DIR / uuid.uuid4().hex[:12]
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / name
+        target.write_bytes(data)
+        return str(target)
+
+    def export(self, skill_id: str, fmt: str, path: Optional[str]) -> str:
+        """Exporte un skill : au chemin choisi dans le dialogue, sinon dans
+        outputs/exports/skills/."""
+        return str(_run(self._library().export, skill_id, fmt, path or None))
+
+    def export_all(self, path: Optional[str]) -> str:
+        """Tous les skills dans une archive .zip (un dossier par skill)."""
+        return str(_run(self._library().export_all, path or None))

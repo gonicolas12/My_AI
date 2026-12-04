@@ -13,6 +13,7 @@ import type {
   MessageView,
   QueueItem,
   ServerEvent,
+  SkillCardView,
   Source,
   ToolCallView,
   TurnKind,
@@ -33,6 +34,8 @@ export interface LiveTurn {
   thinkingMs: number;
   tools: ToolCallView[];
   documents: string[];
+  /** Skills créés ou modifiés par la réponse : leurs cartes */
+  skills: SkillCardView[];
   /** Étape affichée (génération de fichier ou d'image) */
   status: string;
   progress: number | null;
@@ -97,6 +100,7 @@ function liveFromView(view: ActiveTurnView): LiveTurn {
     thinkingMs: 0,
     tools: view.tools.map((tool) => ({ ...tool })),
     documents: [...view.documents],
+    skills: (view.skills ?? []).map((skill) => ({ ...skill })),
     status: view.status,
     progress: null,
     filename: view.filename,
@@ -152,6 +156,7 @@ function finishedMessage(
   const tools = live.tools.filter((tool) => tool.name !== 'synthesis');
   if (tools.length) message.tool_calls = tools;
   if (live.documents.length) message.documents = [...live.documents];
+  if (live.skills.length) message.skills = live.skills.map((skill) => ({ ...skill }));
   if (live.file?.path) message.file_path = live.file.path;
   return message;
 }
@@ -224,6 +229,7 @@ function applyEvent(state: ChatState, event: ServerEvent): ChatState {
           thinkingMs: 0,
           tools: [],
           documents: [],
+          skills: [],
           status: '',
           progress: null,
           filename: p.filename,
@@ -284,6 +290,13 @@ function applyEvent(state: ChatState, event: ServerEvent): ChatState {
       return withLive(state, (live) =>
         live.documents.includes(path) ? live : { ...live, documents: [...live.documents, path] },
       );
+    }
+    case 'skill.saved': {
+      const { skills } = (event as ServerEvent<'skill.saved'>).payload;
+      return withLive(state, (live) => ({
+        ...live,
+        skills: skills.map((skill) => ({ ...skill })),
+      }));
     }
     case 'file.created': {
       const p = (event as ServerEvent<'file.created'>).payload;

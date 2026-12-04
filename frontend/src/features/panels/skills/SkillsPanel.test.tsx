@@ -1,0 +1,247 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { TooltipProvider } from '../../../components/ui/Tooltip';
+import type { SkillSummary, SkillView } from '../../../lib/api';
+import { usePanels } from '../../../stores/panels';
+import { applySkillsChanged, showSkill, useSkills } from '../../../stores/skills';
+import { skillName } from './skillName';
+import SkillsPanel from './SkillsPanel';
+
+const api = vi.hoisted(() => ({
+  skills: vi.fn(),
+  skill: vi.fn(),
+  createSkill: vi.fn(),
+  updateSkill: vi.fn(),
+  setSkillEnabled: vi.fn(),
+  deleteSkill: vi.fn(),
+  importSkills: vi.fn(),
+  uploadSkill: vi.fn(),
+  exportSkill: vi.fn(),
+  exportSkills: vi.fn(),
+}));
+vi.mock('../../../lib/api', () => ({
+  api,
+  ApiError: class ApiError extends Error {},
+}));
+
+const shell = vi.hoisted(() => ({
+  isDesktop: vi.fn(() => false),
+  canPickFiles: vi.fn(() => false),
+  pickFiles: vi.fn(),
+  saveFile: vi.fn(),
+}));
+vi.mock('../../../lib/shell', () => ({ shell }));
+
+const notify = vi.hoisted(() => vi.fn());
+vi.mock('../../../stores/app', () => ({ notify }));
+
+const MAIL: SkillSummary = {
+  id: 'id-mail',
+  name: 'redaction-mail',
+  description: 'Rédige des e-mails professionnels.',
+  enabled: true,
+  created: '2026-12-04T09:00:00',
+  updated: '2026-12-04T09:00:00',
+  origin: 'chat',
+  file_count: 2,
+};
+const REVIEW: SkillSummary = {
+  ...MAIL,
+  id: 'id-revue',
+  name: 'revue-code',
+  description: 'Relit du code.',
+  enabled: false,
+  origin: 'import',
+  file_count: 0,
+};
+
+const view = (skill: SkillSummary, extra: Partial<SkillView> = {}): SkillView => ({
+  ...skill,
+  instructions: '# Étapes\n\n- Saluer\n- Conclure',
+  meta: { license: 'MIT' },
+  files: [{ path: 'modeles/relance.md', size: 2048 }],
+  ...extra,
+});
+
+function renderPanel() {
+  usePanels.setState({ open: 'skills' });
+  return render(
+    <TooltipProvider>
+      <SkillsPanel />
+    </TooltipProvider>,
+  );
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  useSkills.setState({ revision: 0, focus: null });
+  api.skills.mockResolvedValue({ skills: [MAIL, REVIEW] });
+  api.skill.mockImplementation((id: string) =>
+    Promise.resolve(view(id === MAIL.id ? MAIL : REVIEW)),
+  );
+  api.setSkillEnabled.mockImplementation((id: string, enabled: boolean) =>
+    Promise.resolve({ ...MAIL, id, enabled }),
+  );
+  api.importSkills.mockResolvedValue({ imported: [MAIL], failed: [], conflict: [] });
+  api.uploadSkill.mockImplementation((_file: Blob, name: string) =>
+    Promise.resolve({ path: `C:/temp/${name}` }),
+  );
+});
+
+describe('panneau Skills', () => {
+  it('liste les skills, désactivés compris', async () => {
+    renderPanel();
+    expect(await screen.findByText('redaction-mail')).toBeInTheDocument();
+    expect(screen.getByText('revue-code')).toBeInTheDocument();
+    expect(screen.getByText('Désactivé')).toBeInTheDocument();
+    expect(screen.getByText('2 fichiers')).toBeInTheDocument();
+    expect(
+      screen.getByRole('switch', { name: 'Proposer « redaction-mail » à My_AI' }),
+    ).toBeChecked();
+  });
+
+  it('active ou désactive un skill', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    const toggle = await screen.findByRole('switch', { name: 'Proposer « revue-code » à My_AI' });
+    await user.click(toggle);
+    expect(api.setSkillEnabled).toHaveBeenCalledWith('id-revue', true);
+    expect(toggle).toBeChecked();
+  });
+
+  it('ouvre un skill dans son volet : instructions, fichiers, autres champs', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByText('Rédige des e-mails professionnels.'));
+    const pane = await screen.findByRole('region', { name: 'redaction-mail' });
+    expect(within(pane).getByText('Étapes')).toBeInTheDocument();
+    expect(within(pane).getByText('modeles/relance.md')).toBeInTheDocument();
+    expect(within(pane).getByText('MIT')).toBeInTheDocument();
+    expect(within(pane).getByText(/Créé dans le chat/)).toBeInTheDocument();
+    expect(within(pane).getByText(/« \/redaction-mail »/)).toBeInTheDocument();
+  });
+
+  it('crée un skill à la main, nom normalisé sous le champ', async () => {
+    const user = userEvent.setup();
+    const created = view({ ...MAIL, id: 'id-neuf', name: 'relecture-contrat' });
+    api.createSkill.mockResolvedValue(created);
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /Nouveau skill/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau skill' });
+    await user.type(within(dialog).getByLabelText(/^Nom/), 'Relecture Contrat');
+    expect(within(dialog).getByText('Enregistré sous « relecture-contrat »')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    // Description et instructions manquantes : refusé avant le serveur
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('La description est obligatoire');
+    await user.type(within(dialog).getByLabelText(/^Description/), 'Relit un contrat.');
+    await user.type(within(dialog).getByLabelText(/^Instructions/), '- Lire tout');
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    expect(api.createSkill).toHaveBeenCalledWith({
+      name: 'Relecture Contrat',
+      description: 'Relit un contrat.',
+      instructions: '- Lire tout',
+    });
+    await waitFor(() => expect(api.skill).toHaveBeenCalledWith('id-neuf'));
+  });
+
+  it('importe des fichiers choisis dans le navigateur, et demande avant de remplacer', async () => {
+    const user = userEvent.setup();
+    api.importSkills
+      .mockResolvedValueOnce({
+        imported: [],
+        failed: [],
+        conflict: ['redaction-mail'],
+        message: 'x',
+      })
+      .mockResolvedValueOnce({
+        imported: [MAIL],
+        failed: [{ source: 'casse.zip', error: '« casse.zip » illisible' }],
+        conflict: [],
+      });
+    renderPanel();
+    await screen.findByText('redaction-mail');
+    const input = screen.getByTestId('skills-file-input');
+    await user.upload(input, [
+      new File(['---\nname: redaction-mail\n---'], 'SKILL.md'),
+      new File(['zip'], 'casse.zip'),
+    ]);
+    expect(api.uploadSkill).toHaveBeenCalledTimes(2);
+    expect(api.importSkills).toHaveBeenCalledWith(['C:/temp/SKILL.md', 'C:/temp/casse.zip'], 'ask');
+    const question = await screen.findByRole('dialog', { name: 'Skills déjà présents' });
+    expect(question).toHaveTextContent('Un skill s’appelle déjà redaction-mail'.replace('’', "'"));
+    await user.click(within(question).getByRole('button', { name: 'Garder les deux' }));
+    expect(api.importSkills).toHaveBeenLastCalledWith(
+      ['C:/temp/SKILL.md', 'C:/temp/casse.zip'],
+      'keep',
+    );
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('error', '« casse.zip » illisible'));
+  });
+
+  it('importe par le dialogue du système dans la fenêtre de l’appli', async () => {
+    const user = userEvent.setup();
+    shell.canPickFiles.mockReturnValue(true);
+    shell.pickFiles.mockResolvedValue(['C:/Users/moi/pdf.skill']);
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /Importer/ }));
+    expect(shell.pickFiles).toHaveBeenCalledWith('Skill');
+    await waitFor(() =>
+      expect(api.importSkills).toHaveBeenCalledWith(['C:/Users/moi/pdf.skill'], 'ask'),
+    );
+    shell.canPickFiles.mockReturnValue(false);
+  });
+
+  it('supprime un skill après confirmation', async () => {
+    const user = userEvent.setup();
+    api.deleteSkill.mockResolvedValue({ ok: true });
+    renderPanel();
+    await screen.findByText('redaction-mail');
+    const row = screen.getByText('redaction-mail').closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'Supprimer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Supprimer le skill' });
+    expect(dialog).toHaveTextContent('Supprimer « redaction-mail » et ses fichiers');
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+    expect(api.deleteSkill).toHaveBeenCalledWith('id-mail');
+  });
+
+  it('s’ouvre sur le skill d’une carte de réponse', async () => {
+    showSkill('id-revue', 'revue-code');
+    expect(usePanels.getState().open).toBe('skills');
+    renderPanel();
+    expect(await screen.findByRole('region', { name: 'revue-code' })).toBeInTheDocument();
+    expect(api.skill).toHaveBeenCalledWith('id-revue');
+    expect(useSkills.getState().focus).toBeNull();
+  });
+
+  it('signale le skill d’une carte qui n’existe plus', async () => {
+    showSkill('id-parti', 'ancien-skill');
+    api.skill.mockRejectedValue(new Error('absent'));
+    renderPanel();
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        'warning',
+        'Ce skill n’existe plus : « ancien-skill ».'.replace('’', "'"),
+      ),
+    );
+  });
+
+  it('se relit quand un skill change ailleurs (chat, conversation Code)', async () => {
+    renderPanel();
+    await screen.findByText('redaction-mail');
+    api.skills.mockResolvedValue({ skills: [MAIL] });
+    act(() => applySkillsChanged());
+    await waitFor(() => expect(screen.queryByText('revue-code')).toBeNull());
+  });
+});
+
+describe('nom d’un skill', () => {
+  it('suit la norme comme le serveur', () => {
+    expect(skillName('Rédaction de mails PRO')).toBe('redaction-de-mails-pro');
+    expect(skillName('  --code__review--  ')).toBe('code-review');
+    expect(skillName('メール作成')).toBe('メール作成');
+    expect(skillName('ガイド')).toBe('ガイド');
+    expect(skillName('написание писем')).toBe('написание-писем');
+    expect(skillName('x'.repeat(80))).toBe('x'.repeat(64));
+  });
+});

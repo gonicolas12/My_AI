@@ -16,6 +16,7 @@ import {
   FolderPlus,
   MoveRight,
   PenLine,
+  Puzzle,
   Search,
   Sparkles,
   Trash2,
@@ -42,6 +43,10 @@ const ICONS: Record<string, LucideIcon> = {
   move_local_file: MoveRight,
   delete_local_file: Trash2,
   create_directory: FolderPlus,
+  use_skill: Puzzle,
+  create_skill: Puzzle,
+  update_skill: Puzzle,
+  delete_skill: Puzzle,
   synthesis: Sparkles,
 };
 
