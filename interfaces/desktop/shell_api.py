@@ -85,7 +85,10 @@ def attach_filters(kind: str) -> Tuple[Tuple[str, ...], bool]:
         "Image": ((images, "PNG (*.png)", "JPEG (*.jpg;*.jpeg)", "GIF (*.gif)", "BMP (*.bmp)",
                    "WebP (*.webp)", every), False),
         ALL_KINDS: ((supported, pdf, word, excel, powerpoint, code, images, every), True),
-        SKILL_KINDS: ((_filter("dialog.skills", "*.md;*.zip;*.skill"), "SKILL.md (*.md)",
+        # Le nom d'un filtre n'est fait que de lettres, de chiffres et d'espaces
+        # (webview.util.parse_file_type) : « SKILL.md (*.md) » faisait refuser tout
+        # le dialogue, et le bouton Importer ne faisait rien
+        SKILL_KINDS: ((_filter("dialog.skills", "*.md;*.zip;*.skill"), "Markdown (*.md)",
                        "ZIP (*.zip)", "Skill (*.skill)", every), True),
     }
     return filters.get(kind, ((every,), True))

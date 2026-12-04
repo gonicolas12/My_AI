@@ -22,9 +22,9 @@ from core import i18n
 from interfaces.desktop import window as desktop_window
 from interfaces.desktop.devserver import ViteServer
 from interfaces.desktop.lifecycle import UI_DEFAULTS, DesktopApp, DesktopState
-from interfaces.desktop.shell_api import (ALL_KINDS, ATTACH_KINDS, ShellApi, attach_filters,
-                                          export_filters, external_url, open_external,
-                                          workflow_filters)
+from interfaces.desktop.shell_api import (ALL_KINDS, ATTACH_KINDS, SKILL_KINDS, ShellApi,
+                                          attach_filters, export_filters, external_url,
+                                          open_external, workflow_filters)
 from interfaces.desktop.window import (WindowGeometry, app_origins, colorref,
                                        dropped_paths, is_app_url, watch_drops)
 
@@ -248,12 +248,16 @@ def test_title_bar_colors_go_to_the_window():
 
 
 def test_dialog_filters_follow_the_pywebview_format():
-    """pywebview refuse tout le dialogue si un seul filtre est mal formé."""
+    """pywebview refuse tout le dialogue si un seul filtre est mal formé : « SKILL.md
+    (*.md) » (un point dans le nom) faisait que le bouton Importer du panneau Skills
+    n'ouvrait rien."""
     util = pytest.importorskip("webview.util")
     for language in i18n.SUPPORTED_LANGUAGES:
         i18n.set_language(language)
-        filters = [f for kind in (*ATTACH_KINDS, ALL_KINDS) for f in attach_filters(kind)[0]]
-        filters += [f for fmt in ("markdown", "html", "pdf", "json") for f in export_filters(fmt)]
+        filters = [f for kind in (*ATTACH_KINDS, ALL_KINDS, SKILL_KINDS)
+                   for f in attach_filters(kind)[0]]
+        filters += [f for fmt in ("markdown", "html", "pdf", "json", "zip", "skill", "md")
+                    for f in export_filters(fmt)]
         filters += list(workflow_filters())
         for file_type in filters:
             util.parse_file_type(file_type)
@@ -285,6 +289,10 @@ def test_file_dialogs_go_through_the_window(monkeypatch):
                                      "file_types": attach_filters("PDF")[0]})
     api.pick_files("Image")
     assert window.calls[-1][1]["allow_multiple"] is False  # une seule image, comme Tk
+    # Panneau Skills : plusieurs fichiers .md, .zip ou .skill à la fois
+    api.pick_files(SKILL_KINDS)
+    assert window.calls[-1] == (10, {"allow_multiple": True,
+                                     "file_types": attach_filters(SKILL_KINDS)[0]})
     window.result = "C:/Projet"
     assert api.pick_folder() == "C:/Projet" and window.calls[-1][0] == 20
     window.result = None
