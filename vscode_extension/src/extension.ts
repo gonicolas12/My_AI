@@ -91,7 +91,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }
 
   // First activation: optionally move the view to the Secondary Side Bar
-  // (right side, like Copilot Chat). VS Code persists view location across
+  // (right side). VS Code persists view location across
   // restarts, so we only do this once.
   await maybeAutoMoveToSecondarySidebar(context);
 }
@@ -209,7 +209,7 @@ async function maybeAutoMoveToSecondarySidebar(
   const keepLabel = t('Keep on the left');
   const choice = await vscode.window.showInformationMessage(
     t(
-      'My_AI Relay: open the chat in the Secondary Side Bar (right side, like Copilot Chat)?',
+      'My_AI Relay: open the chat in the Secondary Side Bar (right side)?',
     ),
     moveLabel,
     keepLabel,

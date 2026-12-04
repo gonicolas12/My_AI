@@ -2,7 +2,7 @@
 
 Les **skills** sont des **savoir-faire réutilisables** que My_AI suit quand une demande y correspond : « rédiger un mail professionnel », « relire du code selon nos règles », « préparer un compte rendu de réunion »… Un skill a un **nom**, une **description** qui dit quand s'en servir, des **instructions** en Markdown, et parfois d'autres fichiers (références, modèles, scripts).
 
-C'est le format **SKILL.md** des Agent Skills, celui de **Claude**, de **ChatGPT** et de la norme ouverte [agentskills.io](https://agentskills.io) : un skill fait chez eux s'importe dans My_AI, et un skill de My_AI s'exporte chez eux. **100 % local** : vos skills restent sur votre machine.
+C'est le format ouvert **SKILL.md** des Agent Skills ([agentskills.io](https://agentskills.io)) : un skill écrit à ce format s'importe dans My_AI, d'où qu'il vienne, et un skill de My_AI s'exporte tel quel. **100 % local** : vos skills restent sur votre machine.
 
 ---
 
@@ -38,7 +38,7 @@ description: Rédige des e-mails professionnels clairs. À utiliser quand l'util
 - Termine par une formule de politesse
 ```
 
-My_AI ne garde que le **nom et la description** des skills activés en tête de chaque échange. Il ne lit les **instructions** que quand il en a besoin (la « divulgation progressive » de Claude). Un skill s'applique de trois façons :
+My_AI ne garde que le **nom et la description** des skills activés en tête de chaque échange. Il ne lit les **instructions** que quand il en a besoin (la « divulgation progressive »). Un skill s'applique de trois façons :
 
 | Comment | Ce qui se passe |
 |---|---|
@@ -70,8 +70,8 @@ Les fichiers d'un skill vont dans son dossier, sous-dossiers compris (`reference
 - **Nouveau skill** : nom (le nom enregistré s'affiche pendant la saisie), description, instructions en Markdown. **Ctrl+Entrée** enregistre.
 - **Un clic sur un skill** ouvre son volet, à droite : description, origine (créé ici, importé, créé dans le chat, créé dans la conversation Code), date, instructions rendues, fichiers, autres champs de l'en-tête. Le volet a ses boutons **Modifier**, **Exporter** et **Supprimer**.
 - **L'interrupteur** d'une ligne active ou désactive le skill : désactivé, My_AI ne le voit plus et ne le propose plus dans `/`. Le skill reste, et vous pouvez toujours le nommer pour vous en servir.
-- **Importer** : le dialogue du système, avec les fichiers `.md` (un SKILL.md), `.zip` et `.skill` (archives qui contiennent un ou plusieurs SKILL.md, comme celles de Claude). Vous pouvez aussi **glisser** des fichiers, ou le dossier d'un skill, sur le panneau. Un skill dont le nom est déjà pris déclenche une question : **Remplacer** (le skill existant garde son identifiant et son état) ou **Garder les deux** (`nom-2`).
-- **Exporter** un skill : **archive .zip** (son dossier entier : le format que demandent Claude et ChatGPT), **fichier .skill** (le même contenu) ou **SKILL.md seul**. **Tout exporter** : une archive .zip avec un dossier par skill, qui se réimporte d'un coup.
+- **Importer** : le dialogue du système, avec les fichiers `.md` (un SKILL.md), `.zip` et `.skill` (archives qui contiennent un ou plusieurs SKILL.md). Vous pouvez aussi **glisser** des fichiers, ou le dossier d'un skill, sur le panneau. Un skill dont le nom est déjà pris déclenche une question : **Remplacer** (le skill existant garde son identifiant et son état) ou **Garder les deux** (`nom-2`).
+- **Exporter** un skill : **archive .zip** (son dossier entier, la forme habituelle d'un skill), **fichier .skill** (le même contenu) ou **SKILL.md seul**. **Tout exporter** : une archive .zip avec un dossier par skill, qui se réimporte d'un coup.
 - Ce que le chat ou la conversation Code changent paraît aussitôt dans le panneau ouvert.
 
 Un `.md` sans en-tête YAML s'importe aussi : son nom vient du premier titre (sinon du nom du fichier), sa description du premier paragraphe.
@@ -111,7 +111,7 @@ Les deux s'appellent par `/`, mais ce n'est pas la même chose :
 | Ce que c'est | Un modèle de message, avec `{arguments}` | Un savoir-faire : instructions et description |
 | Quand il sert | Seulement quand vous tapez sa commande | Aussi quand My_AI juge qu'une demande y correspond, ou quand vous le nommez |
 | Fichiers | Non | Oui (références, modèles, scripts) |
-| Format | Propre à My_AI | SKILL.md : s'échange avec Claude, ChatGPT… |
+| Format | Propre à My_AI | SKILL.md, format ouvert : s'importe et s'exporte |
 | Géré par My_AI | Non | Oui : il les crée, les modifie et les supprime en discutant |
 
 Un prompt et un skill du même nom : `/nom` lance le prompt, et le skill n'est pas listé dans `/` (il reste utilisable en le nommant, ou automatiquement). Voir [PROMPT_LIBRARY.md](PROMPT_LIBRARY.md).
@@ -175,7 +175,7 @@ Non. Ils vivent dans `data/skills/` (dossier **gitignored**). Le téléphone et 
 **Puis-je copier un skill à la main dans `data/skills/` ?**
 Oui : un dossier qui contient un `SKILL.md` apparaît au prochain affichage du panneau. Son nom est celui du dossier.
 
-**Un skill de Claude marche-t-il tel quel ?**
+**Un skill venu d'ailleurs marche-t-il tel quel ?**
 Ses instructions et ses fichiers, oui. My_AI n'exécute pas les scripts ; un skill qui en dépend se lit comme une procédure, que My_AI applique avec ses propres outils.
 
 **My_AI peut-il supprimer un skill sans me demander ?**

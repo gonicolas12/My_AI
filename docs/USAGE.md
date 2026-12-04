@@ -261,12 +261,12 @@ Vous> /code un jeu de morpion en Python
 
 ### 🧩 Skills
 
-Des **savoir-faire réutilisables** au format **SKILL.md** de Claude et ChatGPT : un nom, une
+Des **savoir-faire réutilisables** au format ouvert **SKILL.md** : un nom, une
 description qui dit quand s'en servir, des instructions en Markdown, et parfois des fichiers.
 
 - **Panneau Skills** (dernier bouton en bas de la barre latérale) : créer, modifier, activer ou
-  désactiver, supprimer ; **importer** des fichiers `.md`, `.zip` ou `.skill` (ceux de Claude,
-  ChatGPT, Mistral…), aussi par glisser-déposer ; **exporter** en `.zip`, `.skill` ou SKILL.md seul,
+  désactiver, supprimer ; **importer** des fichiers `.md`, `.zip` ou `.skill`,
+  aussi par glisser-déposer ; **exporter** en `.zip`, `.skill` ou SKILL.md seul,
   ou tous d'un coup.
 - **En parlant à My_AI**, dans le chat comme dans la conversation Code : « crée un skill qui… »,
   « dans le skill revue-code, ajoute… », « supprime le skill pdf-outils » (il demande votre accord
@@ -301,7 +301,7 @@ Attachez un **dossier entier** à votre workspace pour que l'IA le garde en cont
 
 - Au survol d'un **message envoyé**, le bouton **« Modifier »** permet de réécrire votre demande puis de **regénérer** la réponse ; au survol d'une **réponse**, **« Régénérer »** en produit une nouvelle variante sans rien modifier.
 - L'ancienne version est **conservée** (réponse, réflexion et documents compris) : naviguez entre les variantes d'un même tour avec **‹ k/n ›**.
-- Éditer un message en milieu de conversation **remplace l'aval** (branchement façon ChatGPT) — vous êtes prévenu avant ; l'aval reste attaché à l'ancienne variante.
+- Éditer un message en milieu de conversation **remplace l'aval** (branchement de la conversation) — vous êtes prévenu avant ; l'aval reste attaché à l'ancienne variante.
 
 ### 🔗 Citations web cliquables
 

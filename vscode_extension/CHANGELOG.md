@@ -5,6 +5,15 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.1] — 2026-12-04
+
+Text only: My_AI speaks for itself. Only texts change from 1.8.0.
+
+### Changed
+- **Wording.** The offer to move the chat to the Secondary Side Bar, and its
+  setting, just say "right side"; the README describes skills in the open
+  SKILL.md format, without comparing My_AI with other assistants.
+
 ## [1.8.0] — 2026-12-04
 
 My_AI's skills in the Code conversation.

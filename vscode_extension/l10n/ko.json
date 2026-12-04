@@ -106,7 +106,7 @@
   "Click to open My_AI Relay": "클릭하여 My_AI Relay 열기",
   "Move now": "지금 이동",
   "Keep on the left": "왼쪽에 두기",
-  "My_AI Relay: open the chat in the Secondary Side Bar (right side, like Copilot Chat)?": "My_AI Relay: 보조 사이드바(오른쪽, Copilot Chat처럼)에서 채팅을 열까요?",
+  "My_AI Relay: open the chat in the Secondary Side Bar (right side)?": "My_AI Relay: 보조 사이드바(오른쪽)에서 채팅을 열까요?",
   "My_AI wants to access \"{0}\" via {1}, outside the VS Code workspace. Allow?": "My_AI가 {1}을(를) 사용해 VS Code 작업 영역 밖의 ‘{0}’에 접근하려고 합니다. 허용할까요?",
   "Default: deny": "기본값: 거부",
   "My_AI wants to WRITE file \"{0}\". Continue?": "My_AI가 ‘{0}’ 파일에 쓰려고 합니다. 계속할까요?",

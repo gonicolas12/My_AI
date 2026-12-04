@@ -1,7 +1,7 @@
 /*
  * Skills : savoir-faire réutilisables que My_AI suit quand une demande y
- * correspond (core/skills.py), au format SKILL.md de Claude, de ChatGPT et de
- * la norme Agent Skills.
+ * correspond (core/skills.py), au format SKILL.md de la norme ouverte Agent
+ * Skills.
  *
  * Le panneau les liste (activé ou non), les crée et les modifie à la main, les
  * importe (.md, .zip, .skill, dossier : bouton Importer ou fichiers glissés sur

@@ -1,8 +1,7 @@
 /*
  * Import et export des skills (panneau Skills).
  *
- * Import : fichiers .md (SKILL.md), archives .zip et .skill (celles de Claude,
- * de ChatGPT, de Mistral…), dossiers. Dans la fenêtre de l'appli, par leur
+ * Import : fichiers .md (SKILL.md), archives .zip et .skill, dossiers. Dans la fenêtre de l'appli, par leur
  * chemin (dialogue du système, fichiers glissés) ; dans un navigateur, ou pour
  * un fichier sans chemin, leur contenu part d'abord au serveur.
  *

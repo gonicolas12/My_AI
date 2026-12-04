@@ -215,8 +215,8 @@ def prompt_block(library: Optional[SkillLibrary]) -> str:
 def topic_block() -> str:
     """Message qui parle de skills alors qu'aucun n'existe : ce que c'est, pour create_skill."""
     return ("Skills : My_AI garde des savoir-faire réutilisables (nom, description qui dit "
-            "quand s'en servir, instructions en Markdown), au format SKILL.md de Claude et "
-            "ChatGPT. L'utilisateur n'en a aucun pour l'instant ; create_skill en crée un "
+            "quand s'en servir, instructions en Markdown), au format ouvert SKILL.md. "
+            "L'utilisateur n'en a aucun pour l'instant ; create_skill en crée un "
             "quand il le demande.")
 
 

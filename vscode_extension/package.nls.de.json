@@ -19,7 +19,7 @@
   "command.revealInFinder": "Im Finder anzeigen",
   "command.openContainingFolder": "Enthaltenden Ordner öffnen",
   "configuration.title": "My_AI Relay",
-  "configuration.openInSecondarySidebar.description": "Bei der ersten Aktivierung anbieten, die Ansicht My_AI Relay in die sekundäre Seitenleiste zu verschieben (rechts, wie Copilot Chat). Deaktivieren Sie dies, wenn Sie den üblichen Platz links bevorzugen. VS Code merkt sich Ihre manuellen Änderungen nach der ersten Verschiebung.",
+  "configuration.openInSecondarySidebar.description": "Bei der ersten Aktivierung anbieten, die Ansicht My_AI Relay in die sekundäre Seitenleiste zu verschieben (rechts). Deaktivieren Sie dies, wenn Sie den üblichen Platz links bevorzugen. VS Code merkt sich Ihre manuellen Änderungen nach der ersten Verschiebung.",
   "configuration.healthCheckIntervalSeconds.description": "Abstand zwischen zwei Statusprüfungen des Relay (Sekunden). Erkennt, wenn der Host das Relay stoppt, und trennt dann automatisch.",
   "configuration.autoReconnect.description": "Wenn aktiviert, prüft die Erweiterung die Tunnel nach einer Trennung weiter und verbindet sich automatisch neu, sobald das Relay wieder erreichbar ist.",
   "configuration.requestTimeoutSeconds.description": "Zeitlimit pro HTTP-Anfrage (Status, Zugangscode, Prompts, Datei-Upload) in Sekunden."

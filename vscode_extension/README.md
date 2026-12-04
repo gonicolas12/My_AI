@@ -114,7 +114,7 @@ also asks for the access code shown under the QR code (step 3).
 2. Open the **My_AI Relay** view in the Activity Bar (the small assistant
    icon, by default on the left). On first activation the extension will
    ask if you want to move the chat to the **Secondary Side Bar** (right
-   side, like GitHub Copilot Chat) — accept and VS Code will remember the
+   side) — accept and VS Code will remember the
    placement.
 3. Click **Paste connection string…** (or run *My_AI Relay: Connect* from the
    Command Palette) and paste the string from step 2.
@@ -161,8 +161,8 @@ answer.
 card for a message typed on the PC or the phone; for `delete_skill`, buttons
 in the tool card wherever the message was typed).
 
-**Skills**: My_AI's skills (reusable know-how in the SKILL.md format of Claude
-and ChatGPT) work in this view too. The model applies a skill on its own when
+**Skills**: My_AI's skills (reusable know-how in the open SKILL.md format)
+work in this view too. The model applies a skill on its own when
 your request matches its description, when you name it, or with
 `/skill-name your request` (skills show in the `/` menu with a 🧩). Ask it to
 create, update or delete one and it does it on the PC; the view shows the tool

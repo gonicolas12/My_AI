@@ -848,7 +848,7 @@ def test_oauth_page_tells_the_result_in_the_colours_of_my_ai():
     assert "&lt;b&gt;x&lt;/b&gt;" in failed and "<b>x</b>" not in failed
 
 
-def test_remote_fields_from_vs_code_and_claude_desktop_configs():
+def test_remote_fields_from_vs_code_and_other_client_configs():
     vscode = mcp_client.MCPServerConfig.from_dict(
         "gh", {"type": "http", "url": "https://api.example/mcp",
                "headers": {"Authorization": "Bearer ${env:GH_TOKEN}"}})

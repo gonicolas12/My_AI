@@ -19,7 +19,7 @@
   "command.revealInFinder": "Показать в Finder",
   "command.openContainingFolder": "Открыть содержащую папку",
   "configuration.title": "My_AI Relay",
-  "configuration.openInSecondarySidebar.description": "При первой активации предлагает переместить представление My_AI Relay во вспомогательную боковую панель (справа, как Copilot Chat). Отключите, если предпочитаете стандартное место слева. VS Code запоминает ваши ручные изменения после первого перемещения.",
+  "configuration.openInSecondarySidebar.description": "При первой активации предлагает переместить представление My_AI Relay во вспомогательную боковую панель (справа). Отключите, если предпочитаете стандартное место слева. VS Code запоминает ваши ручные изменения после первого перемещения.",
   "configuration.healthCheckIntervalSeconds.description": "Интервал между проверками состояния Relay (в секундах). Позволяет заметить, что хост остановил Relay, и автоматически отключиться.",
   "configuration.autoReconnect.description": "Если включено, после отключения расширение продолжает проверять туннели и автоматически переподключается, как только Relay снова доступен.",
   "configuration.requestTimeoutSeconds.description": "Тайм-аут одного HTTP-запроса (состояние, код доступа, промпты, загрузка файлов), в секундах."

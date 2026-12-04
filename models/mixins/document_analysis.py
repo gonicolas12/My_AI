@@ -136,7 +136,7 @@ class DocumentAnalysisMixin:
     def _create_universal_summary(
         self, content: str, filename: str, doc_type: str
     ) -> str:
-        """Génère un résumé de document style Claude avec plusieurs modèles"""
+        """Génère un résumé de document structuré, avec plusieurs modèles"""
 
         # Choisir un style de résumé aléatoirement ou en fonction du contenu
         word_count = len(content.split())
@@ -340,7 +340,7 @@ class DocumentAnalysisMixin:
 
         themes = self._analyze_content_themes(content)
         key_sentences = self._extract_key_sentences(content, 5)
-        sections = self._split_content_sections_claude(content)
+        sections = self._split_content_sections_structured(content)
         word_count = len(content.split())
 
         # **Titre en gras**
@@ -1571,7 +1571,7 @@ class DocumentAnalysisMixin:
         return "J'ai du code en mémoire mais je ne sais pas lequel vous intéresse. Précisez votre question !"
 
     def _explain_code_naturally(self, code: str, filename: str, language: str) -> str:
-        """Explique le code avec un résumé rédigé dans le style Claude"""
+        """Explique le code avec un résumé structuré"""
 
         # Analyse du code
         analysis = self._analyze_code_structure(language)
@@ -2077,10 +2077,10 @@ class DocumentAnalysisMixin:
         """Analyse générale du code"""
         return self._explain_code_functionality(user_input, stored_docs)
 
-    # ===== FONCTIONS D'ASSISTANCE CLAUDE POUR LES NOUVEAUX STYLES DE RÉSUMÉ =====
+    # ===== FONCTIONS D'ASSISTANCE DES RÉSUMÉS STRUCTURÉS =====
 
-    def _extract_key_points_claude(self, content: str) -> str:
-        """Extrait les points clés style Claude"""
+    def _extract_key_points_structured(self, content: str) -> str:
+        """Extrait les points clés"""
         sentences = [
             s.strip() for s in re.split(r"[.!?]+", content) if len(s.strip()) > 20
         ][:6]
@@ -2094,15 +2094,15 @@ class DocumentAnalysisMixin:
             "\n".join(points[:4]) if points else "• Points clés à analyser en cours..."
         )
 
-    def _extract_main_themes_claude(self, content: str) -> str:
-        """Extrait les thèmes principaux style Claude"""
+    def _extract_main_themes_structured(self, content: str) -> str:
+        """Extrait les thèmes principaux"""
         themes = self._analyze_content_themes(content)
         if themes:
             return f"**Thèmes identifiés :** {', '.join(themes).title()}\n**Focus principal :** {themes[0].title()}"
         return "**Analyse thématique en cours...**"
 
-    def _extract_important_info_claude(self, content: str) -> str:
-        """Extrait les informations importantes style Claude"""
+    def _extract_important_info_structured(self, content: str) -> str:
+        """Extrait les informations importantes"""
         key_sentences = self._extract_key_sentences(content, 3)
         if key_sentences:
             info = "\n".join(
@@ -2114,8 +2114,8 @@ class DocumentAnalysisMixin:
             return info
         return "📌 Informations importantes en cours d'extraction..."
 
-    def _get_document_purpose_claude(self, content: str) -> str:
-        """Détermine l'objectif du document style Claude"""
+    def _get_document_purpose_structured(self, content: str) -> str:
+        """Détermine l'objectif du document"""
         content_lower = content.lower()
         if any(word in content_lower for word in ["procédure", "guide", "manuel"]):
             return "un guide pratique avec des instructions détaillées"
@@ -2128,8 +2128,8 @@ class DocumentAnalysisMixin:
         else:
             return "des informations et données diverses"
 
-    def _extract_essential_elements_claude(self, content: str) -> str:
-        """Extrait les éléments essentiels style Claude"""
+    def _extract_essential_elements_structured(self, content: str) -> str:
+        """Extrait les éléments essentiels"""
         key_points = self._extract_key_sentences(content, 4)
         elements = []
         for i, point in enumerate(key_points, 1):
@@ -2140,8 +2140,8 @@ class DocumentAnalysisMixin:
             else "**Éléments en cours d'identification...**"
         )
 
-    def _extract_actionable_items_claude(self, content: str) -> str:
-        """Extrait les éléments actionnables style Claude"""
+    def _extract_actionable_items_structured(self, content: str) -> str:
+        """Extrait les éléments actionnables"""
         action_words = [
             "doit",
             "devra",
@@ -2169,8 +2169,8 @@ class DocumentAnalysisMixin:
             else "⚡ Actions recommandées à identifier..."
         )
 
-    def _generate_conclusion_claude(self, content: str) -> str:
-        """Génère une conclusion style Claude"""
+    def _generate_conclusion_structured(self, content: str) -> str:
+        """Génère une conclusion"""
         word_count = len(content.split())
         themes = self._analyze_content_themes(content)
 
@@ -2188,23 +2188,23 @@ class DocumentAnalysisMixin:
 
         return conclusion
 
-    def _split_content_sections_claude(self, content: str) -> list:
-        """Divise le contenu en sections style Claude"""
+    def _split_content_sections_structured(self, content: str) -> list:
+        """Divise le contenu en sections"""
         # Diviser par paragraphes ou par sauts de ligne doubles
         sections = re.split(r"\n\s*\n", content)
         return [section.strip() for section in sections if len(section.strip()) > 50][
             :5
         ]
 
-    def _extract_main_theme_claude(self, content: str) -> str:
-        """Extrait le thème principal style Claude"""
+    def _extract_main_theme_structured(self, content: str) -> str:
+        """Extrait le thème principal"""
         themes = self._analyze_content_themes(content)
         if themes:
             return f"**{themes[0].upper()} :** {content[:150]}{'...' if len(content) > 150 else ''}"
         return f"**CONTENU PRINCIPAL :** {content[:150]}{'...' if len(content) > 150 else ''}"
 
-    def _extract_key_developments_claude(self, content: str) -> str:
-        """Extrait les développements clés style Claude"""
+    def _extract_key_developments_structured(self, content: str) -> str:
+        """Extrait les développements clés"""
         sentences = self._extract_key_sentences(content, 5)
         developments = []
         for i, sentence in enumerate(sentences, 1):
@@ -2217,8 +2217,8 @@ class DocumentAnalysisMixin:
             else "**Développements en cours d'analyse...**"
         )
 
-    def _extract_technical_details_claude(self, content: str) -> str:
-        """Extrait les détails techniques style Claude"""
+    def _extract_technical_details_structured(self, content: str) -> str:
+        """Extrait les détails techniques"""
         technical_words = [
             "système",
             "méthode",
@@ -2246,8 +2246,8 @@ class DocumentAnalysisMixin:
             else "🔧 Aspects techniques en cours d'identification..."
         )
 
-    def _analyze_themes_claude(self, content: str) -> str:
-        """Analyse thématique style Claude"""
+    def _analyze_themes_structured(self, content: str) -> str:
+        """Analyse thématique"""
         themes = self._analyze_content_themes(content)
         analysis = []
 
@@ -2264,8 +2264,8 @@ class DocumentAnalysisMixin:
             else "**Analyse thématique en préparation...**"
         )
 
-    def _extract_implications_claude(self, content: str) -> str:
-        """Extrait les implications style Claude"""
+    def _extract_implications_structured(self, content: str) -> str:
+        """Extrait les implications"""
         implication_words = [
             "implique",
             "conséquence",
@@ -2294,8 +2294,8 @@ class DocumentAnalysisMixin:
 
         return "\n".join(implications)
 
-    def _create_bullet_points_claude(self, content: str) -> str:
-        """Crée des points bullet style Claude"""
+    def _create_bullet_points_structured(self, content: str) -> str:
+        """Crée des points bullet"""
         key_sentences = self._extract_key_sentences(content, 5)
         bullets = []
 
@@ -2315,8 +2315,8 @@ class DocumentAnalysisMixin:
             else "⚡ Points essentiels en cours d'extraction..."
         )
 
-    def _extract_keywords_claude(self, content: str) -> str:
-        """Extrait les mots-clés style Claude"""
+    def _extract_keywords_structured(self, content: str) -> str:
+        """Extrait les mots-clés"""
         words = re.findall(r"\b[A-Za-zÀ-ÿ]{4,}\b", content.lower())
         word_freq = {}
 
@@ -2349,8 +2349,8 @@ class DocumentAnalysisMixin:
             else "Mots-clés en cours d'identification..."
         )
 
-    def _extract_quick_facts_claude(self, content: str) -> str:
-        """Extrait des faits rapides style Claude"""
+    def _extract_quick_facts_structured(self, content: str) -> str:
+        """Extrait des faits rapides"""
         # Rechercher des chiffres, dates, noms propres
         numbers = re.findall(r"\b\d+(?:[.,]\d+)?\b", content)
         dates = re.findall(r"\b\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}\b", content)
