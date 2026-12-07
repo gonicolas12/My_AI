@@ -256,10 +256,14 @@ export interface HistoryEntry {
 export type ExportFormat = 'markdown' | 'html' | 'pdf';
 
 export interface SlashCommand {
+  /** D'où vient la commande, montré à côté d'elle : prompt de la bibliothèque, skill, serveur MCP */
+  kind?: 'prompt' | 'skill' | 'mcp';
   /** Prompt d'un serveur MCP (« /serveur:prompt ») : son serveur */
   server?: string;
   /** Skill (« /nom-du-skill demande ») : ses instructions, puis la demande */
   skill?: boolean;
+  /** Skill : son nom (la commande est « skill:nom » quand un prompt porte ce nom) */
+  name?: string;
   command: string;
   title: string;
   description: string;
@@ -463,7 +467,10 @@ export interface SkillSummary {
 export interface SkillView extends SkillSummary {
   instructions: string;
   meta: Record<string, string>;
+  /** Autres fichiers, chemins relatifs au dossier du skill (« / ») */
   files: { path: string; size: number }[];
+  /** Dossier du skill, chemin complet (aperçu d'un de ses fichiers) */
+  folder: string;
 }
 
 export interface SkillFields {
@@ -845,6 +852,19 @@ export const api = {
     post<{ path: string }>(`/api/skills/${enc(id)}/export`, { format, path }),
   exportSkills: (path: string | null) =>
     post<{ path: string }>('/api/skills/export', { format: 'zip', path }),
+  /** Fichiers ou dossiers du PC ajoutés au skill (dialogue, glisser-déposer dans la fenêtre) */
+  addSkillFiles: (id: string, paths: string[]) =>
+    post<SkillView>(`/api/skills/${enc(id)}/files`, { paths }),
+  /** Fichier sans chemin (navigateur) ajouté au skill sous ce nom */
+  uploadSkillFile: (id: string, file: Blob, name: string) => {
+    const form = new FormData();
+    form.append('file', file, name);
+    form.append('path', name);
+    return post<SkillView>(`/api/skills/${enc(id)}/files/upload`, form);
+  },
+  /** Fichiers retirés du skill (chemins relatifs à son dossier) */
+  removeSkillFiles: (id: string, paths: string[]) =>
+    post<SkillView>(`/api/skills/${enc(id)}/files/remove`, { paths }),
 
   mcp: () => request<McpListing>('GET', '/api/mcp'),
   setMcpEnabled: (name: string, enabled: boolean) =>

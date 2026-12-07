@@ -375,6 +375,7 @@ def test_rating_route_records_once(desktop):
 def test_slash_commands_are_searched_by_prefix(desktop):
     found = desktop.client.get("/api/prompts/commands?prefix=co", headers=AUTH).json()
     assert found == {"commands": [{"command": "code", "title": "Génération de code",
-                                   "description": "Génère un programme complet et commenté"}]}
+                                   "description": "Génère un programme complet et commenté",
+                                   "kind": "prompt"}]}
     assert desktop.client.get("/api/prompts/commands?prefix=zz",
                               headers=AUTH).json() == {"commands": []}

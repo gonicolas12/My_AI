@@ -11,6 +11,9 @@ Routes des skills (skills.py, panneau Skills)
   POST   /api/skills/upload              reçoit un fichier sans chemin (navigateur), à importer
   POST   /api/skills/{id}/export         l'exporte (.zip, .skill, .md)
   POST   /api/skills/export              les exporte tous (.zip)
+  POST   /api/skills/{id}/files          lui ajoute des fichiers ou dossiers du PC
+  POST   /api/skills/{id}/files/upload   lui ajoute un fichier reçu sans chemin (navigateur)
+  POST   /api/skills/{id}/files/remove   lui retire des fichiers
 
 Un import qui trouve des noms déjà pris (on_conflict « ask ») n'écrit rien et
 renvoie ces noms (conflict) : la fenêtre demande s'il faut remplacer les skills
@@ -19,12 +22,12 @@ existants ou garder les deux.
 
 from typing import TYPE_CHECKING, List, Literal, Optional
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from core.i18n import tr
-from core.skills import DESCRIPTION_MAX, INSTRUCTIONS_MAX, TOTAL_MAX
+from core.skills import DESCRIPTION_MAX, FILE_MAX, FILES_MAX, INSTRUCTIONS_MAX, TOTAL_MAX
 from interfaces.desktop.skills import SkillsError
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -57,6 +60,15 @@ class ExportBody(BaseModel):
 
     format: Literal["zip", "skill", "md"] = "zip"
     path: Optional[str] = None  # None : outputs/exports/skills/
+
+
+class FilesBody(BaseModel):
+    """POST /api/skills/{id}/files : fichiers ou dossiers du PC à ajouter (folder :
+    sous-dossier du skill où les ranger) ; POST /api/skills/{id}/files/remove :
+    fichiers du skill à retirer (chemins relatifs à son dossier)."""
+
+    paths: List[str] = Field(default_factory=list, max_length=FILES_MAX)
+    folder: str = Field(default="", max_length=500)
 
 
 async def _run(func, *args):
@@ -137,3 +149,22 @@ def register(api: FastAPI, app: "DesktopApp") -> None:
         path = await _run(app.skills.export, skill_id, body.format, body.path)
         app.notify("success", tr("skills.exported", path=path))
         return {"path": path}
+
+    @api.post("/api/skills/{skill_id}/files")
+    async def add_skill_files(skill_id: str, body: FilesBody):
+        return await _run(app.skills.add_files, skill_id, body.paths, body.folder)
+
+    @api.post("/api/skills/{skill_id}/files/upload")
+    async def upload_skill_file(skill_id: str, file: UploadFile = File(...),
+                                path: str = Form(default="", max_length=500)):
+        data = await file.read(FILE_MAX + 1)
+        name = path or file.filename or ""
+        if len(data) > FILE_MAX:
+            raise HTTPException(status_code=413,
+                                detail=tr("skills.error.fileTooBig", source=name,
+                                          size=FILE_MAX // (1024 * 1024)))
+        return await _run(app.skills.add_upload, skill_id, name, data)
+
+    @api.post("/api/skills/{skill_id}/files/remove")
+    async def remove_skill_files(skill_id: str, body: FilesBody):
+        return await _run(app.skills.remove_files, skill_id, body.paths)

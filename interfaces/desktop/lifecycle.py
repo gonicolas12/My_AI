@@ -23,9 +23,9 @@ import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from core import i18n
+from core import i18n, skill_tools
 from core.chat_service import ChatError, ChatService
 from core.i18n import tr
 from interfaces.desktop.agents import AgentsService
@@ -163,9 +163,10 @@ class DesktopApp:
         self._memory: Optional[MemoryService] = None
         self._prompts: Optional[PromptsService] = None
         self._skills: Optional[SkillsService] = None
-        # Des skills existent : les outils skills sont offerts au modèle du chat
-        # (relu d'avance quand cela change, _skills_changed)
-        self._has_skills: Optional[bool] = None
+        # Des skills existent, un skill activé a un script : ce qui décide des outils
+        # skills offerts au modèle du chat (relu d'avance quand cela change,
+        # _skills_changed ; core/skill_tools.tool_state)
+        self._skill_tools: Optional[Tuple[bool, bool]] = None
         self._services_lock = threading.RLock()
 
         self._lock = threading.Lock()
@@ -510,22 +511,23 @@ class DesktopApp:
                 library = self._skills.library()
                 library.add_listener(self._skills_changed)
                 try:
-                    self._has_skills = bool(library.list())
+                    self._skill_tools = skill_tools.tool_state(library)
                 except Exception:  # pylint: disable=broad-except
-                    self._has_skills = None
+                    self._skill_tools = None
             return self._skills
 
     def _skills_changed(self, action: str, skill: Dict[str, Any]) -> None:
         """Un skill a changé : le panneau ouvert se relit. Le premier skill créé, ou
-        le dernier supprimé, change les outils offerts au modèle du chat : son
-        prompt est relu d'avance (AIEngine.prime_chat_prompt)."""
+        le dernier supprimé, et le premier skill activé avec un script, ou le dernier,
+        changent les outils offerts au modèle du chat : son prompt est relu d'avance
+        (AIEngine.prime_chat_prompt)."""
         self.bus.publish("skills.changed", {"action": action, "skill": skill})
         try:
-            has_skills = bool(self.skills.library().list())
+            state = skill_tools.tool_state(self.skills.library())
         except Exception:  # pylint: disable=broad-except
             return
-        previous, self._has_skills = self._has_skills, has_skills
-        if previous is not None and previous != has_skills and self.chat is not None:
+        previous, self._skill_tools = self._skill_tools, state
+        if previous is not None and previous != state and self.chat is not None:
             self.chat.prime_prompt()
 
     def notify(self, level: str, message: str) -> None:

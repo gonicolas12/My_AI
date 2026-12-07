@@ -67,6 +67,7 @@
     create_skill: { icon: 'puzzle', label: 'code.tool.create_skill' },
     update_skill: { icon: 'puzzle', label: 'code.tool.update_skill' },
     delete_skill: { icon: 'puzzle', label: 'code.tool.delete_skill' },
+    run_skill_script: { icon: 'square-terminal', label: 'code.tool.run_skill_script' },
   };
   // Appel qui ne s'est pas simplement terminé : son état, à côté du libellé
   var STATUS_TEXTS = {
@@ -110,7 +111,10 @@
         : part.name === 'search_memory' ? input.query
           : (part.name === 'remember_fact' || part.name === 'forget_fact') ? input.fact
             : /_skill$/.test(part.name || '') ? input.name
-              : (input.path || (part.name === 'list_dir' ? '.' : ''));
+              // Script d'un skill et ses arguments (« scripts/controler.py fiche.json »)
+              : part.name === 'run_skill_script'
+                ? [input.script || ''].concat(Array.isArray(input.args) ? input.args : []).join(' ')
+                : (input.path || (part.name === 'list_dir' ? '.' : ''));
     var line = String(value || '').replace(/\s+/g, ' ').trim();
     return line.length > TARGET_LENGTH ? line.slice(0, TARGET_LENGTH) + '…' : line;
   }

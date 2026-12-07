@@ -1018,16 +1018,24 @@ function showConfirmCard(data) {
   card.className = 'message ai confirm-card';
   var bubble = document.createElement('div');
   bubble.className = 'bubble';
-  // Suppression d'un skill par le modèle : ni serveur, ni arguments, ni « toujours »
+  // Suppression d'un skill par le modèle : ni serveur, ni arguments, ni « toujours » ;
+  // lancement d'un script d'un skill : le script et ses arguments, ni « toujours »
   var skill = data.kind === 'delete_skill';
+  var script = data.kind === 'run_skill_script';
   var title = document.createElement('div');
   title.className = 'confirm-title';
   title.setAttribute('dir', 'auto');
-  title.textContent = skill
-    ? T('confirm.deleteSkill', { name: data.name || data.title || '?' })
-    : T('confirm.title', { tool: data.title || data.tool || '?', server: data.server || '?' });
+  if (script) {
+    title.textContent = T('confirm.runScript', {
+      script: data.tool || '?', name: data.name || data.title || '?'
+    });
+  } else {
+    title.textContent = skill
+      ? T('confirm.deleteSkill', { name: data.name || data.title || '?' })
+      : T('confirm.title', { tool: data.title || data.tool || '?', server: data.server || '?' });
+  }
   bubble.appendChild(title);
-  if (data.description) {
+  if (data.description && !script) {
     var description = document.createElement('div');
     description.className = 'confirm-desc';
     description.setAttribute('dir', 'auto');
@@ -1037,11 +1045,19 @@ function showConfirmCard(data) {
   if (data.destructive) {
     var warning = document.createElement('div');
     warning.className = 'confirm-warning';
-    warning.textContent = T(skill ? 'confirm.deleteSkillWarning' : 'confirm.destructive');
+    warning.textContent = T(script ? 'confirm.runScriptWarning'
+      : skill ? 'confirm.deleteSkillWarning' : 'confirm.destructive');
     bubble.appendChild(warning);
   }
   var args = skill ? {} : (data.arguments || {});
-  if (Object.keys(args).length) {
+  if (script) {
+    var line = [data.tool || ''].concat(Array.isArray(args.args) ? args.args : []).join(' ');
+    var command = document.createElement('pre');
+    command.className = 'confirm-args';
+    command.setAttribute('dir', 'ltr');
+    command.textContent = line;
+    bubble.appendChild(command);
+  } else if (Object.keys(args).length) {
     var pre = document.createElement('pre');
     pre.className = 'confirm-args';
     pre.textContent = JSON.stringify(args, null, 2);
@@ -1067,14 +1083,16 @@ function showConfirmCard(data) {
     actions.appendChild(button);
   }
   answer(T('confirm.deny'), 'secondary', false, false);
-  if (skill) {
+  if (script) {
+    answer(T('confirm.runScriptYes'), 'primary', true, false);
+  } else if (skill) {
     answer(T('confirm.deleteSkillYes'), 'primary', true, false);
   } else {
     answer(T('confirm.always'), 'secondary', true, true);
     answer(T('confirm.once'), 'primary', true, false);
   }
   bubble.appendChild(actions);
-  card.innerHTML = skill ? '<div class="ai-icon">&#x1F9E9;</div>'
+  card.innerHTML = (skill || script) ? '<div class="ai-icon">&#x1F9E9;</div>'
     : '<div class="ai-icon">&#x1F50C;</div>';
   card.appendChild(bubble);
   messagesEl.appendChild(card);
@@ -1644,6 +1662,24 @@ function slashNormalize(s) {
   return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
+// Badge d'une commande : d'où elle vient (prompt de la bibliothèque, skill, serveur MCP)
+function slashKindLabel(item) {
+  var kind = item.kind || (item.server ? 'mcp' : item.skill ? 'skill' : 'prompt');
+  if (kind === 'skill') return T('slash.kind.skill');
+  if (kind === 'mcp') return T('slash.kind.mcp');
+  return T('slash.kind.prompt');
+}
+
+// « /mail » trouve le prompt /mail et le skill du même nom, proposé sous « /skill:mail » ;
+// « /skill: » trouve chaque skill
+function slashMatches(item, pref) {
+  var names = [item.command, item.name];
+  if (item.skill && item.name) names.push('skill:' + item.name);
+  return names.some(function (value) {
+    return value && slashNormalize(value).indexOf(pref) === 0;
+  });
+}
+
 function ensureSlashMenu() {
   if (slashMenuEl) return slashMenuEl;
   slashMenuEl = document.createElement('div');
@@ -1684,13 +1720,21 @@ function renderSlashMenu() {
     var row = document.createElement('div');
     row.className = 'slash-item' + (i === slashIndex ? ' active' : '');
 
-    var cmd = document.createElement('div');
+    // La commande, et un badge qui dit d'où elle vient (prompt, skill, MCP)
+    var head = document.createElement('div');
+    head.className = 'slash-head';
+    var cmd = document.createElement('span');
     cmd.className = 'slash-cmd';
     cmd.textContent = '/' + (item.command || '');
-    row.appendChild(cmd);
+    head.appendChild(cmd);
+    var kind = document.createElement('span');
+    kind.className = 'slash-kind';
+    kind.textContent = slashKindLabel(item);
+    head.appendChild(kind);
+    row.appendChild(head);
 
-    // Skill : sa description seule, marquée de sa pièce de puzzle
-    var sub = item.skill ? '🧩 ' + (item.description || '')
+    // Skill : sa description seule (il n'a pas de titre)
+    var sub = item.skill ? (item.description || '')
       : (item.title || '') + (item.description ? ' — ' + item.description : '');
     if (sub.trim()) {
       var desc = document.createElement('div');
@@ -1719,8 +1763,12 @@ function updateSlashMenu() {
     return;
   }
   var pref = slashNormalize(m[1]);
+  // « /skill:… » tapé : chaque skill proposé sous sa commande explicite, comme sur le PC
+  var explicit = pref.indexOf('skill:') === 0;
   slashItems = slashPrompts.filter(function (p) {
-    return p.command && slashNormalize(p.command).indexOf(pref) === 0;
+    return p.command && slashMatches(p, pref);
+  }).map(function (p) {
+    return explicit && p.skill && p.name ? Object.assign({}, p, { command: 'skill:' + p.name }) : p;
   }).slice(0, 8);
   if (!slashItems.length) {
     hideSlashMenu();

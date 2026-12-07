@@ -102,9 +102,9 @@ except ImportError:
 
 try:
     from .skill_tools import CHAT_TOOLS as _SKILL_CHAT_TOOLS
-    from .skill_tools import (SKILL_TOOL_NAMES, applies_skill, asks_skill_change,
-                              call_skill_tool, mentions_skills, named_block, named_skills,
-                              wants_skill_tools)
+    from .skill_tools import (SKILL_TOOL_NAMES, Attachments, applies_skill,
+                              asks_skill_change, call_skill_tool, mentions_skills, named_block,
+                              named_skills, wants_skill_tools, without_script_tool)
     from .skill_tools import prompt_block as _skills_prompt_block
     from .skill_tools import run_for_chat as _run_skill_for_chat
     from .skill_tools import topic_block as _skills_topic_block
@@ -411,6 +411,12 @@ class AIEngine:
         # edit_document doit retrouver le fichier réel à partir du seul nom
         # que le modèle cite dans son appel d'outil.
         self._attached_documents: Dict[str, str] = {}
+        # Fichiers joints au message en cours et à la conversation, (chemin, nom
+        # affiché) : create_skill et update_skill les rangent dans le skill
+        self._skill_attachments: Tuple[List[Tuple[str, str]], List[Tuple[str, str]]] = ([], [])
+        # Skills du tour en cours (nommés dans le message, lus avec use_skill) : un
+        # read_local_file sur l'un de leurs fichiers le lit dans le skill
+        self._skills_in_turn: List[str] = []
 
         # Initialiser le gestionnaire MCP et enregistrer les outils locaux
         self.mcp_manager = MCPManager()
@@ -1111,6 +1117,10 @@ class AIEngine:
         def read_local_file(path: str) -> str:
             """Lit le contenu d'un fichier local (PDF, DOCX, code, texte)."""
             limit = self._document_char_budget()
+            # Un fichier d'un skill du tour, cherché par son chemin relatif au skill
+            skill_text = self._skill_file_text(path)
+            if skill_text is not None:
+                return skill_text
             # Vérifier d'abord la mémoire interne (documents déjà chargés en session)
             file_name = Path(path).name
             try:
@@ -1707,11 +1717,12 @@ class AIEngine:
 
         # ----------------------------------------------------------------
         # 7. Skills : savoir-faire de l'utilisateur (core/skills.py), lus,
-        # créés, modifiés ou supprimés par le modèle. Offerts seulement quand
-        # des skills existent ou que le message en parle (_offered_tools), et
-        # exécutés par tool_executor (accord avant une suppression, carte de la
-        # réponse) ; ces fonctions servent les appels sans fenêtre (CLI, API),
-        # où aucune suppression n'est faite faute de qui confirmer.
+        # créés, modifiés ou supprimés par le modèle, et leurs scripts lancés.
+        # Offerts seulement quand des skills existent ou que le message en parle
+        # (run_skill_script : quand un skill activé a un script ; _offered_tools),
+        # et exécutés par tool_executor (accord avant une suppression ou un
+        # lancement, carte de la réponse) ; ces fonctions servent les appels sans
+        # fenêtre (CLI, API), où rien n'est supprimé ni lancé faute de qui confirmer.
         # ----------------------------------------------------------------
         if _SKILLS_AVAILABLE:
             for definition in _SKILL_CHAT_TOOLS:
@@ -3418,6 +3429,14 @@ Que voulez-vous que je fasse pour vous ?""",
                 index[os.path.basename(path).lower()] = path
         self._attached_documents = index
 
+    def set_skill_attachments(self, message, conversation=()) -> None:
+        """Déclare les fichiers joints au message en cours et ceux de la
+        conversation, (chemin, nom affiché) : un skill créé ou modifié par ce
+        message les range dans son dossier (core/skill_tools.Attachments)."""
+        def pairs(items):
+            return [(str(path), str(name)) for path, name in items or () if path and name]
+        self._skill_attachments = (pairs(message), pairs(conversation))
+
     def _resolve_attached_document(self, path: str) -> Optional[str]:
         """
         Résout le chemin d'un document cité par le modèle.
@@ -4020,8 +4039,12 @@ Que voulez-vous que je fasse pour vous ?""",
         d'avant les skills, à l'octet près (cache d'Ollama, choix des outils) ;
         avec des skills, ils sont offerts à chaque message, toujours les mêmes.
         """
-        if not _SKILLS_AVAILABLE or wants_skill_tools(message, self._skills()):
+        if not _SKILLS_AVAILABLE:
             return tools
+        library = self._skills()
+        if wants_skill_tools(message, library):
+            # run_skill_script : seulement quand un skill activé a un script
+            return without_script_tool(tools, library)
         return [tool for tool in tools
                 if tool.get("function", {}).get("name") not in SKILL_TOOL_NAMES]
 
@@ -4042,16 +4065,82 @@ Que voulez-vous que je fasse pour vous ?""",
                 block = _skills_topic_block()
             parts.append(block)
         named = named_skills(user_input, library)
+        self._skills_in_turn = [skill.name for skill in named]
         if named:
             parts.append(named_block(named))
         return "\n\n".join(part for part in parts if part)
 
     def _run_skill_tool(self, tool_name: str, arguments: Dict[str, Any], on_tool_call=None,
-                        on_tool_result=None, on_tool_confirm=None, on_skill=None) -> str:
+                        on_tool_result=None, on_tool_confirm=None, on_skill=None,
+                        on_document=None, is_interrupted_callback=None) -> str:
         """Outil skills de la boucle du chat (core/skill_tools.run_for_chat) : ligne de
-        l'outil, accord avant une suppression, carte du skill sous la réponse."""
+        l'outil, accord avant une suppression ou le lancement d'un script, carte du
+        skill sous la réponse ; les fichiers joints vont au skill créé ou modifié, ou
+        au dossier de travail d'un script, dont les fichiers produits ont leur carte.
+        Arrêter la réponse arrête le script."""
+        if tool_name == "use_skill":
+            name = str(arguments.get("name") or arguments.get("skill") or "").strip()
+            in_turn = getattr(self, "_skills_in_turn", None)
+            if in_turn is None:
+                in_turn = self._skills_in_turn = []
+            if name and name not in in_turn:
+                in_turn.append(name)
+        message, conversation = getattr(self, "_skill_attachments", ([], []))
         return _run_skill_for_chat(self._skills(), tool_name, arguments, on_tool_call,
-                                   on_tool_result, on_tool_confirm, on_skill)
+                                   on_tool_result, on_tool_confirm, on_skill,
+                                   attachments=Attachments(list(message), list(conversation)),
+                                   on_document=on_document,
+                                   should_stop=is_interrupted_callback)
+
+    def _skill_file_text(self, path: str) -> Optional[str]:
+        """
+        read_local_file sur un fichier d'un skill du tour (nommé dans le message, ou
+        lu avec use_skill) : son texte, lu dans le skill. Le vrai modèle les cherchait
+        sur le disque par leur chemin relatif (« references/regles.md »), ou à un
+        chemin inventé (« C:\\…\\skills\\fiche-produit\\references\\regles.md »). None
+        si ce n'en est pas un : un fichier qui existe à ce chemin est lu, lui.
+        """
+        in_turn = list(getattr(self, "_skills_in_turn", None) or [])
+        if not _SKILLS_AVAILABLE or not in_turn or not path:
+            return None
+        try:
+            if Path(path).expanduser().is_file():
+                return None
+        except (OSError, ValueError):
+            pass
+        library = self._skills()
+        if library is None:
+            return None
+        for name in in_turn:
+            skill = library.get(name)
+            found = skill.find_file(path) if skill is not None else None
+            if found is None:
+                continue
+            try:
+                text = library.read_file(skill.name, found)
+            except Exception as exc:  # pylint: disable=broad-except
+                return f"Erreur : {exc}"
+            return (f"Fichier « {found} » du skill « {skill.name} » (la prochaine fois, "
+                    f"use_skill avec file) :\n\n"
+                    f"{self._clip_document(text, self._document_char_budget())}")
+        return None
+
+    def _document_skill_tools(self, tools: List[Dict], user_input: str) -> List[Dict]:
+        """
+        Documents joints à la conversation : la réponse se fait sans outils (leur
+        texte est déjà dans le prompt), sauf ceux des skills quand le message nomme
+        un skill ou demande d'en créer, modifier ou supprimer un. « Crée un skill
+        avec ce fichier » ne pouvait sinon rien créer, et un skill appliqué à une
+        pièce jointe ne pouvait pas lire ses propres fichiers.
+        """
+        if not _SKILLS_AVAILABLE:
+            return []
+        library = self._skills()
+        if library is None or not (asks_skill_change(user_input)
+                                   or named_skills(user_input, library)):
+            return []
+        return [tool for tool in tools
+                if tool.get("function", {}).get("name") in SKILL_TOOL_NAMES]
 
     def _note_mcp_use(self, tool_name: str) -> None:
         """Un outil de serveur MCP vient de servir : la conversation se sert de ce serveur."""
@@ -4366,8 +4455,9 @@ Que voulez-vous que je fasse pour vous ?""",
                 doc_sections = self._document_sections(user_input, full_context["stored_documents"])
                 if doc_sections:
                     # Le contenu est déjà injecté dans le prompt : aucun outil nécessaire.
-                    # Vider tools pour forcer une réponse directe sans appel d'outil.
-                    tools = []
+                    # Vider tools pour forcer une réponse directe sans appel d'outil,
+                    # sauf ceux des skills pour un message qui en applique ou en change un
+                    tools = self._document_skill_tools(tools, user_input)
                     documents_injected = True
             tools_offered = bool(tools) and not self._is_conversational(user_input)
             # Skills : la liste des skills activés (outils offerts), les instructions
@@ -4481,7 +4571,8 @@ Que voulez-vous que je fasse pour vous ?""",
                     return "[Interrompu par l'utilisateur]"
                 if tool_name in SKILL_TOOL_NAMES:
                     return self._run_skill_tool(tool_name, arguments, on_tool_call,
-                                                on_tool_result, on_tool_confirm, on_skill)
+                                                on_tool_result, on_tool_confirm, on_skill,
+                                                on_document, is_interrupted_callback)
                 if tool_name == "web_search":
                     # La requête du modèle, nettoyée avant affichage et exécution.
                     # Elle était remplacée par une requête tirée du message entier,
@@ -4554,8 +4645,13 @@ Que voulez-vous que je fasse pour vous ?""",
                     answer_context=answer_context,
                     turn_context=turn_context,
                     memory_kept=memory_kept,
-                    # Un skill appliqué (« /nom », skill nommé) dit déjà quoi faire
-                    plan=not (_SKILLS_AVAILABLE and applies_skill(user_input, self._skills())),
+                    # Un skill appliqué (« /nom », skill nommé) dit déjà quoi faire. Un
+                    # skill à créer ou modifier non plus : pour « Crée un skill… à partir
+                    # de ce catalogue », le plan prévoyait « Écrire la fiche dans
+                    # fiche-produit.txt » (2 fois sur 2), que le modèle recopiait dans les
+                    # instructions du skill
+                    plan=not (_SKILLS_AVAILABLE and (applies_skill(user_input, self._skills())
+                                                     or asks_skill_change(user_input))),
                     # Un skill à changer : relancé une fois s'il n'est pas enregistré
                     skill_change=_SKILLS_AVAILABLE and asks_skill_change(user_input),
                 )

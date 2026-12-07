@@ -382,8 +382,9 @@ export default function SkillsPanel() {
       description={t('skills.description')}
       width={820}
       flush
-      dropTarget={drop}
-      glow={glow}
+      // Formulaire ouvert : ce qu'on y dépose lui est joint, rien n'est importé
+      dropTarget={editing ? undefined : drop}
+      glow={glow && !editing}
       onEscapeKeyDown={(event) => {
         // Échap referme d'abord le volet du skill
         if (selected && !closing) {

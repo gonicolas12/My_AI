@@ -324,21 +324,27 @@ def create_app(app: "DesktopApp", server: DesktopServer) -> FastAPI:
                 matches = await run_in_threadpool(library.search, prefix)
             except Exception:  # pylint: disable=broad-except
                 matches = []
+        # kind : d'où vient la commande (prompt de la bibliothèque, skill, prompt d'un
+        # serveur MCP), que le menu montre à côté de chacune
         commands = [
             {"command": item.get("command") or "", "title": item.get("title") or "",
-             "description": item.get("description") or ""}
+             "description": item.get("description") or "", "kind": "prompt"}
             for item in matches if item.get("command")
         ]
         # Skills activés : « /nom-du-skill demande » (core/skill_tools.expand_command) ;
-        # une commande de la bibliothèque du même nom passe devant
-        taken = {item["command"] for item in commands}
+        # un prompt de la bibliothèque du même nom garde « /nom », le skill est proposé
+        # sous « /skill:nom »
+        try:
+            taken = [item.get("command") or "" for item in library.list()] \
+                if library is not None and hasattr(library, "list") else []
+        except Exception:  # pylint: disable=broad-except
+            taken = [item["command"] for item in commands]
         try:
             skill_commands = await run_in_threadpool(
-                skill_tools.commands, app.skills.library(), prefix)
+                skill_tools.commands, app.skills.library(), prefix, taken)
         except Exception:  # pylint: disable=broad-except
             skill_commands = []
-        commands += [{**item, "skill": True} for item in skill_commands
-                     if item["command"] not in taken]
+        commands += [{**item, "skill": True, "kind": "skill"} for item in skill_commands]
         # Prompts des serveurs MCP connectés : « /serveur:prompt »
         prompt_commands = getattr(getattr(app.engine, "mcp_manager", None), "prompt_commands",
                                   None)
@@ -346,7 +352,8 @@ def create_app(app: "DesktopApp", server: DesktopServer) -> FastAPI:
             try:
                 commands += [
                     {"command": item["command"], "title": item["title"],
-                     "description": item["description"], "server": item["server"]}
+                     "description": item["description"], "server": item["server"],
+                     "kind": "mcp"}
                     for item in prompt_commands(prefix)
                 ]
             except Exception:  # pylint: disable=broad-except

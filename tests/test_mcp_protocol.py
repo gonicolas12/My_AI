@@ -414,7 +414,8 @@ def test_window_lists_mcp_prompts_with_the_slash_commands(monkeypatch):
     try:
         commands = client.get("/api/prompts/commands?prefix=files", headers=AUTH).json()["commands"]
         assert commands[0] == {"command": "filesystem:resume", "title": "Résumé",
-                               "description": "Résume un texte", "server": "filesystem"}
+                               "description": "Résume un texte", "server": "filesystem",
+                               "kind": "mcp"}
     finally:
         manager.disconnect_all_sync()
 
@@ -439,7 +440,7 @@ def test_phone_lists_mcp_prompts_with_the_slash_commands(monkeypatch, tmp_path):
         assert [p["command"] for p in prompts] == ["filesystem:resume", "filesystem:bonjour"]
         assert prompts[0] == {"id": "mcp:filesystem:resume", "command": "filesystem:resume",
                               "title": "Résumé", "description": "Résume un texte",
-                              "content": "", "server": "filesystem"}
+                              "content": "", "server": "filesystem", "kind": "mcp"}
     finally:
         manager.disconnect_all_sync()
         RelayBridge().reset()

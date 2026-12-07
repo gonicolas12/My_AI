@@ -5,6 +5,23 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.2] — 2026-12-07
+
+Skill scripts in the Code conversation, and a clearer « / » menu.
+
+### Added
+- **Skill scripts.** When a skill's instructions call for one of its scripts
+  (`python scripts/check.py file.json`), the model can run it with the new
+  `run_skill_script` tool. It runs on the PC, in the skill's work folder, and
+  only after you approve that run in the tool card ("Allow once" / "Deny");
+  the tool line reads "Skill script: …".
+
+### Changed
+- **« / » menu.** Each suggestion shows where it comes from: Prompt, Skill or
+  MCP. A skill named like one of your prompts is no longer hidden: typing
+  `/mail` suggests both, the prompt as `/mail` and the skill as `/skill:mail`.
+  `/skill:` lists every skill.
+
 ## [1.8.1] — 2026-12-04
 
 Text only: My_AI speaks for itself. Only texts change from 1.8.0.

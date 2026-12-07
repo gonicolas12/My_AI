@@ -61,7 +61,9 @@ temp/demo_server/PORT/prompt_templates.json. Les Skills sont la vraie
 bibliothèque (core/skills.py), vide au lancement, dans
 temp/demo_server/PORT/data/skills/ (dossier de travail du serveur) : le mot
 « skill » dans le chat en crée un, avec sa carte sous la réponse (« modifie le
-skill », « supprime le skill » : le premier, la suppression après accord).
+skill », « supprime le skill » : le premier, la suppression après accord ;
+« script du skill » : le script d'un skill de vérification de numéros CAS,
+lancé pour de vrai après accord, son fichier écrit en carte).
 
 Page Agents : le vrai AgentRelayService (plan d'exécution, événements, une
 exécution à la fois), avec un orchestrateur et un modèle scénarisés, qui ne
@@ -421,6 +423,20 @@ DEMO_SKILL = (
     "# Rédaction d'un mail professionnel\n\n- Un objet court et précis\n"
     "- Salue la personne par son nom\n- Une idée par paragraphe, la demande en premier\n"
     "- Termine par une formule de politesse et ta signature",
+)
+# Skill à script du scénario « script » : nom, description, instructions, script
+SCRIPT_SKILL = (
+    "verif-cas",
+    "Vérifie la clé de contrôle d'un numéro CAS. À utiliser quand l'utilisateur demande "
+    "si un numéro CAS est valide.",
+    "# Vérification d'un numéro CAS\n\nLance `python scripts/verifier.py <numéro CAS>`, "
+    "puis réponds avec ce qu'il affiche.",
+    "import sys\nfrom pathlib import Path\n\ncas = sys.argv[1]\n"
+    "digits = cas.replace('-', '')\n"
+    "total = sum((i + 1) * int(d) for i, d in enumerate(reversed(digits[:-1])))\n"
+    "valid = total % 10 == int(digits[-1])\n"
+    "print(f\"{cas} : clé {'valide' if valid else 'invalide'}\")\n"
+    "Path('rapport.txt').write_text(f'{cas};{valid}\\n', encoding='utf-8')\n",
 )
 
 DEMO_FOLDER = ("site_vitrine", [
@@ -1023,8 +1039,22 @@ class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
         def run(name, arguments):
             return run_skill_for_chat(skill_library(), name, arguments, kwargs["on_tool_call"],
                                       kwargs["on_tool_result"], kwargs["on_tool_confirm"],
-                                      kwargs["on_skill"])
+                                      kwargs["on_skill"], on_document=kwargs.get("on_document"))
 
+        if "script" in text:
+            # Un skill avec un script : lancé pour de vrai (Python de l'appli), après
+            # l'accord de l'utilisateur ; le fichier qu'il écrit a sa carte
+            if SCRIPT_SKILL[0] not in names:
+                skill_library().create(*SCRIPT_SKILL[:3])
+                skill_library().add_files(SCRIPT_SKILL[0], {
+                    "scripts/verifier.py": SCRIPT_SKILL[3].encode("utf-8")})
+            result = run("run_skill_script", {"name": SCRIPT_SKILL[0],
+                                              "script": "scripts/verifier.py",
+                                              "args": ["64-17-5"]})
+            if result.startswith("[Appel refusé"):
+                return stream("D'accord, je n'ai pas lancé le script.")
+            return stream("Le script du skill **verif-cas** dit que le numéro CAS **64-17-5** "
+                          "est valide.")
         if "supprime" in text and names:
             result = run("delete_skill", {"name": names[0]})
             if result.startswith("[Appel refusé"):

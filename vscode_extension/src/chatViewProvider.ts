@@ -712,6 +712,10 @@ function getWebviewStrings(): Record<string, string> {
     'webview.input.placeholder': t('Type your message…'),
     'webview.input.attachTooltip': t('Attach a file or image'),
     'webview.mention.attachFolder': t('attach this folder'),
+    // Badge of each « / » suggestion: where the command comes from
+    'webview.slash.prompt': t('Prompt'),
+    'webview.slash.skill': t('Skill'),
+    'webview.slash.mcp': 'MCP',
     'webview.send.stopTooltip': t('Stop generation'),
     'webview.code.insert': t('Insert'),
     'webview.code.copy': t('Copy'),
@@ -756,6 +760,7 @@ function getWebviewStrings(): Record<string, string> {
     'code.tool.create_skill': t('Creating the skill {target}'),
     'code.tool.update_skill': t('Updating the skill {target}'),
     'code.tool.delete_skill': t('Deleting the skill {target}'),
+    'code.tool.run_skill_script': t('Skill script: {target}'),
     'code.tool.input': t('Input'),
     'code.tool.output': t('Output'),
     'code.tool.empty': t('(empty)'),

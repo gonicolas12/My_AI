@@ -19,6 +19,7 @@ import {
   Puzzle,
   Search,
   Sparkles,
+  SquareTerminal,
   Trash2,
   Wrench,
   type LucideIcon,
@@ -47,6 +48,7 @@ const ICONS: Record<string, LucideIcon> = {
   create_skill: Puzzle,
   update_skill: Puzzle,
   delete_skill: Puzzle,
+  run_skill_script: SquareTerminal,
   synthesis: Sparkles,
 };
 

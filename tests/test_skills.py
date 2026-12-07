@@ -411,8 +411,161 @@ def test_skill_views_for_the_window(lib):
     view = lib.get("s").view()
     assert view["instructions"] == "Corps" and view["files"] == [{"path": "a.md", "size": 1}]
     assert view["meta"] == {"metadata": "{version: '1.0'}"}
+    # Chemin complet du dossier : la fenêtre ouvre l'aperçu d'un fichier
+    assert Path(view["folder"]).is_absolute() and (Path(view["folder"]) / "a.md").is_file()
     assert set(lib.get("s").summary()) == {"id", "name", "description", "enabled", "created",
                                            "updated", "origin"}
+
+
+def test_files_are_found_the_way_the_model_writes_them(lib):
+    """Le vrai modèle cherchait « references/regles.md » sur le disque, ou à un chemin
+    inventé : chemin relatif, chemin complet, fin d'un chemin inventé, nom seul."""
+    skill = lib.create("fiche", MAIL, STEPS)
+    lib.add_files("fiche", {"references/regles.md": b"r", "assets/modele.md": b"m",
+                            "a/notes.txt": b"1", "b/notes.txt": b"2"})
+    skill = lib.get("fiche")
+    folder = skill.folder.resolve()
+    assert skill.find_file("references/regles.md") == "references/regles.md"
+    assert skill.find_file("references\\REGLES.md") == "references/regles.md"
+    assert skill.find_file("./assets/modele.md") == "assets/modele.md"
+    assert skill.find_file(str(folder / "references" / "regles.md")) == "references/regles.md"
+    assert skill.find_file("C:/Users/x/skills/fiche/references/regles.md") \
+        == "references/regles.md"
+    assert skill.find_file("modele.md") == "assets/modele.md"
+    # Deux fichiers du même nom : il faut dire lequel
+    assert skill.find_file("notes.txt") is None
+    assert skill.find_file("b/notes.txt") == "b/notes.txt"
+    assert skill.find_file("absent.md") is None and skill.find_file("") is None
+    assert lib.read_file("fiche", "C:\\inventé\\fiche\\references\\regles.md") == "r"
+
+
+def test_add_and_remove_files(lib, tmp_path):
+    lib.create("fiche", MAIL, STEPS)
+    heard = []
+    lib.add_listener(lambda action, skill: heard.append((action, skill["name"])))
+    source = tmp_path / "catalogue.csv"
+    source.write_text("ref,nom\nREF-1,Lampe\n", encoding="utf-8")
+    before = lib.get("fiche").updated
+    skill = lib.add_files("fiche", {"references/catalogue.csv": source,
+                                    "assets/modele.md": "## {nom}".encode("utf-8")})
+    assert [path for path, _size in skill.files()] == ["assets/modele.md",
+                                                       "references/catalogue.csv"]
+    assert lib.read_file("fiche", "references/catalogue.csv").startswith("ref,nom")
+    assert heard == [("updated", "fiche")] and skill.updated >= before
+    # Même chemin : remplacé
+    lib.add_files("fiche", {"assets/modele.md": b"v2"})
+    assert lib.read_file("fiche", "assets/modele.md") == "v2"
+    assert lib.get("fiche").instructions == STEPS
+    # Retiré : le dossier vidé part avec lui, SKILL.md reste
+    skill = lib.remove_files("fiche", ["assets/modele.md"])
+    assert [path for path, _size in skill.files()] == ["references/catalogue.csv"]
+    assert not (skill.folder / "assets").exists() and (skill.folder / SKILL_FILE).is_file()
+    with pytest.raises(SkillError) as missing:
+        lib.remove_files("fiche", ["absent.md"])
+    assert missing.value.key == "skills.error.fileNotFound"
+
+
+def test_added_files_follow_the_rules_of_an_import(lib, tmp_path, monkeypatch):
+    lib.create("fiche", MAIL, STEPS)
+    for path, key in (("SKILL.md", "skills.error.reservedFile"),
+                      ("refs/skill.md", "skills.error.reservedFile"),
+                      ("../voisin.md", "skills.error.badFilePath"),
+                      ("C:/Windows/x.md", "skills.error.badFilePath"),
+                      ("", "skills.error.badFilePath")):
+        with pytest.raises(SkillError) as refused:
+            lib.add_files("fiche", {path: b"x"})
+        assert refused.value.key == key, path
+    with pytest.raises(SkillError) as absent:
+        lib.add_files("fiche", {"a.md": tmp_path / "absent.md"})
+    assert absent.value.key == "skills.error.missingFile"
+    monkeypatch.setattr(skills, "FILE_MAX", 10)
+    with pytest.raises(SkillError) as big:
+        lib.add_files("fiche", {"gros.bin": b"x" * 11})
+    assert big.value.key == "skills.error.fileTooBig" and "gros.bin" in str(big.value)
+    monkeypatch.setattr(skills, "FILES_MAX", 2)
+    lib.add_files("fiche", {"a.md": b"a", "b.md": b"b"})
+    with pytest.raises(SkillError) as many:
+        lib.add_files("fiche", {"c.md": b"c"})
+    assert many.value.key == "skills.error.tooManyFiles"
+    monkeypatch.setattr(skills, "FILES_MAX", 500)
+    monkeypatch.setattr(skills, "TOTAL_MAX", 15)
+    with pytest.raises(SkillError) as total:
+        lib.add_files("fiche", {"c.md": b"c" * 10, "d.md": b"d" * 10})
+    assert total.value.key == "skills.error.tooBig"
+    # Rien n'est écrit quand l'ajout est refusé
+    assert [path for path, _size in lib.get("fiche").files()] == ["a.md", "b.md"]
+
+
+def test_add_paths_keeps_the_folders(lib, tmp_path):
+    lib.create("fiche", MAIL, STEPS)
+    refs = tmp_path / "references"
+    (refs / "sous").mkdir(parents=True)
+    (refs / "regles.md").write_text("r", encoding="utf-8")
+    (refs / "sous" / "b.md").write_text("b", encoding="utf-8")
+    (refs / "Thumbs.db").write_bytes(b"x")
+    logo = tmp_path / "logo.png"
+    logo.write_bytes(b"\x89PNG")
+    skill = lib.add_paths("fiche", [str(refs), str(logo)])
+    assert [path for path, _size in skill.files()] == [
+        "logo.png", "references/regles.md", "references/sous/b.md"]
+    skill = lib.add_paths("fiche", [str(logo)], folder="assets")
+    assert "assets/logo.png" in [path for path, _size in skill.files()]
+    with pytest.raises(SkillError) as missing:
+        lib.add_paths("fiche", [str(tmp_path / "absent.txt")])
+    assert missing.value.key == "skills.error.missingFile"
+
+
+def test_documents_and_other_texts_are_read(lib, monkeypatch):
+    """PDF, Word, Excel, PowerPoint : leur texte (processors/attachments.py), extrait une
+    fois tant qu'ils ne changent pas ; texte UTF-16 ; une image n'est pas du texte."""
+    from processors import attachments  # pylint: disable=import-outside-toplevel
+
+    calls = []
+
+    def extract(path, file_type=""):
+        calls.append(Path(path).name)
+        return f"Texte de {Path(path).name}"
+
+    monkeypatch.setattr(attachments, "read_attachment_text", extract)
+    lib.create("fiche", MAIL, STEPS)
+    lib.add_files("fiche", {"references/procedure.pdf": b"%PDF-1.4 \x00\x01",
+                            "notes.txt": "Notes en UTF-16".encode("utf-16"),
+                            "config.conf": b"cle = valeur",
+                            "logo.png": b"\x89PNG\r\n", "data.bin": b"\x00\x01\x02"})
+    assert lib.read_file("fiche", "procedure.pdf") == "Texte de procedure.pdf"
+    assert lib.read_file("fiche", "references/procedure.pdf") == "Texte de procedure.pdf"
+    assert calls == ["procedure.pdf"]
+    assert lib.read_file("fiche", "notes.txt") == "Notes en UTF-16"
+    assert lib.read_file("fiche", "config.conf") == "cle = valeur"
+    for name in ("logo.png", "data.bin"):
+        with pytest.raises(SkillError) as binary:
+            lib.read_file("fiche", name)
+        assert binary.value.key == "skills.error.binaryFile", name
+
+    def broken(path, file_type=""):
+        raise ValueError("Aucun texte reconnu dans ce PDF")
+
+    monkeypatch.setattr(attachments, "read_attachment_text", broken)
+    lib.add_files("fiche", {"scan.pdf": b"%PDF-1.4"})
+    with pytest.raises(SkillError) as unreadable:
+        lib.read_file("fiche", "scan.pdf")
+    assert unreadable.value.key == "skills.error.unreadableFile"
+    assert "Aucun texte reconnu" in str(unreadable.value)
+
+
+def test_kinds_and_short_texts_for_the_model(lib):
+    assert [skills.file_kind(path) for path in (
+        "references/a.md", "scripts/run.js", "check.py", "assets/x.py", "doc.docx", "img.PNG",
+        "LICENSE", "x.conf")] == ["text", "script", "script", "text", "document", "image",
+                                  "text", "other"]
+    lib.create("fiche", MAIL, STEPS)
+    lib.add_files("fiche", {"court.md": b"court", "long.md": b"x" * 500,
+                            "binaire.conf": b"\x00\x01"})
+    skill = lib.get("fiche")
+    assert skill.read_text("court.md", 100) == "court"
+    assert skill.read_text("long.md", 100) is None
+    assert skill.read_text("binaire.conf", 100) is None and not skill.is_text("binaire.conf")
+    assert skill.read_text("absent.md", 100) is None
 
 
 def test_skills_dir_is_the_tests_own(lib):

@@ -156,15 +156,19 @@ answer.
 | `use_skill` | Read a skill's instructions (or one of its files). Runs on the PC. |
 | `create_skill` / `update_skill` | Create or update a skill. Runs on the PC. |
 | `delete_skill` | Delete a skill. Runs on the PC. ⚠ |
+| `run_skill_script` | Run one of a skill's scripts (`scripts/…`), in the skill's work folder on the PC, when its instructions call for it. Runs on the PC. ⚠ |
 
 ⚠ = requires explicit user approval (modal dialog, or buttons in the tool
-card for a message typed on the PC or the phone; for `delete_skill`, buttons
-in the tool card wherever the message was typed).
+card for a message typed on the PC or the phone; for `delete_skill` and
+`run_skill_script`, buttons in the tool card wherever the message was typed,
+for every run of a script).
 
 **Skills**: My_AI's skills (reusable know-how in the open SKILL.md format)
 work in this view too. The model applies a skill on its own when
 your request matches its description, when you name it, or with
-`/skill-name your request` (skills show in the `/` menu with a 🧩). Ask it to
+`/skill-name your request`. Each suggestion of the `/` menu says where it
+comes from (Prompt, Skill or MCP); a skill named like one of your prompts is
+`/skill:skill-name`. Ask it to
 create, update or delete one and it does it on the PC; the view shows the tool
 line, while the clickable skill card only appears in the desktop app. The
 skill tools are only offered once skills exist or your message talks about

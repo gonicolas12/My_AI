@@ -25,7 +25,7 @@ L'IA a un accès direct encadré à votre PC pour travailler selon ses plans :
 - `read_local_file` : Analyse et relit le contenu de n'importe quel de vos fichiers locaux.
 - `delete_local_file` : Supprime un fichier **avec confirmation utilisateur**.
 - `search_memory` : cherche dans la mémoire de My_AI (faits retenus, documents du panneau Mémoire). Retenir ne passe par aucun outil : My_AI lit dans vos messages ce qu'il faut retenir (voir [MEMORY.md](MEMORY.md#-mémoriser-depuis-le-chat)).
-- `use_skill`, `create_skill`, `update_skill`, `delete_skill` : lisent, créent, modifient et suppriment les **skills** (savoir-faire au format SKILL.md). Ils ne sont offerts que quand des skills existent ou que le message en parle ; `delete_skill` demande votre accord. Voir [SKILLS.md](SKILLS.md).
+- `use_skill`, `create_skill`, `update_skill`, `delete_skill` : lisent, créent, modifient et suppriment les **skills** (savoir-faire au format SKILL.md). Ils ne sont offerts que quand des skills existent ou que le message en parle ; `delete_skill` demande votre accord. `run_skill_script` lance un script d'un skill, avec votre accord à chaque lancement, quand un skill activé en a un. Voir [SKILLS.md](SKILLS.md).
 - Et bien d'autres outils (recherche web, génération de documents, calcul…).
 
 ### 2. Serveurs MCP externes
@@ -233,7 +233,7 @@ Le champ `confirm` de chaque serveur règle ce comportement (menu MCP, Modifier,
 | `always` | avant chaque outil du serveur |
 | `never` | jamais : à réserver aux serveurs de confiance, d'autant que le téléphone, par le Relay, a accès aux mêmes outils |
 
-Les outils intégrés de My_AI ne passent pas par là ; `delete_local_file` a sa propre confirmation. `delete_skill` (supprimer un skill) emprunte la même demande d'accord que les outils MCP, sous sa propre forme : « Supprimer le skill « … » ? », sans « Toujours autoriser », dans la fenêtre et sur le téléphone.
+Les outils intégrés de My_AI ne passent pas par là ; `delete_local_file` a sa propre confirmation. `delete_skill` (supprimer un skill) et `run_skill_script` (lancer un script d'un skill) empruntent la même demande d'accord que les outils MCP, sous leur propre forme : « Supprimer le skill « … » ? », « Lancer le script « … » ? » (avec le skill et les arguments), sans « Toujours autoriser », dans la fenêtre et sur le téléphone.
 
 ## ⚠️ Confirmation de Suppression
 
@@ -254,7 +254,7 @@ Quand l'IA décide d'utiliser l'outil `delete_local_file` pour supprimer un fich
 
 ## 🧩 Note sur l'extension VS Code
 
-Depuis la **v1.1.0** de l'extension VS Code, un client connecté depuis VS Code n'utilise **PAS** les MCP locaux décrits ci-dessus. À la place, le Relay aiguille la conversation vers un mode agentique dédié (`core/agentic_executor.py`) qui expose un **set d'outils distinct** (`read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep`, `run_command`, `get_active_editor`, `open_file`) dont l'**exécution est déléguée à l'extension** côté client. Exceptions, exécutées sur le PC : `search_memory`, qui lit la **mémoire de My_AI** (faits retenus, documents du panneau Mémoire), jamais le disque, et les outils des **skills** (`use_skill`, `create_skill`, `update_skill`, `delete_skill` ; une suppression attend l'accord sur la carte de l'outil). Voir [SKILLS.md](SKILLS.md).
+Depuis la **v1.1.0** de l'extension VS Code, un client connecté depuis VS Code n'utilise **PAS** les MCP locaux décrits ci-dessus. À la place, le Relay aiguille la conversation vers un mode agentique dédié (`core/agentic_executor.py`) qui expose un **set d'outils distinct** (`read_file`, `write_file`, `edit_file`, `list_dir`, `glob`, `grep`, `run_command`, `get_active_editor`, `open_file`) dont l'**exécution est déléguée à l'extension** côté client. Exceptions, exécutées sur le PC : `search_memory`, qui lit la **mémoire de My_AI** (faits retenus, documents du panneau Mémoire), jamais le disque, et les outils des **skills** (`use_skill`, `create_skill`, `update_skill`, `delete_skill`, `run_skill_script` ; une suppression ou un script attend l'accord sur la carte de l'outil). Voir [SKILLS.md](SKILLS.md).
 
 Cette séparation est intentionnelle : elle garantit que l'utilisateur de l'extension ne voit que son **workspace VS Code** et la mémoire de My_AI, et pas l'intégralité du PC hôte (auquel le GUI desktop et le mobile ont accès via les MCP). C'est aussi pour ça que les outils VS Code sont sandboxés au workspace par défaut, avec un modal d'approbation obligatoire pour toute sortie de ce périmètre. La mémoire y est cloisonnée par portée : voir [MEMORY.md](MEMORY.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
 

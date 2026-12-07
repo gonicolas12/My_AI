@@ -173,7 +173,8 @@ export function AttachmentPreviewDialog() {
       }}
     >
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="dialog-scrim fixed inset-0 z-40 bg-scrim" />
+        {/* z-50 : ouverte depuis un panneau (fichiers d'un skill), le voile le couvre aussi */}
+        <RadixDialog.Overlay className="dialog-scrim fixed inset-0 z-50 bg-scrim" />
         <RadixDialog.Content
           className="dialog-rise fixed top-1/2 left-1/2 z-50 flex h-[min(900px,calc(100vh-48px))] w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-lg border border-line bg-bg-2 text-fg shadow-lg focus:outline-none"
           style={{ maxWidth: DIALOG_WIDTH }}

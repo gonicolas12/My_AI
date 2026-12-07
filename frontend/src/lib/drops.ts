@@ -8,7 +8,8 @@
  * arrive et la zone choisie reçoit les chemins.
  */
 
-export type DropZone = 'chat' | 'agents' | 'code' | 'memory' | 'skills';
+/** skills : import de skills (panneau) ; skillFiles : fichiers joints à un skill (formulaire) */
+export type DropZone = 'chat' | 'agents' | 'code' | 'memory' | 'skills' | 'skillFiles';
 
 /** Délai maximal entre le dépôt et l'arrivée des chemins (ms) */
 const DROP_WINDOW = 5000;
