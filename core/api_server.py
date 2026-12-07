@@ -80,7 +80,7 @@ class APIServer:
     du moteur IA (ai_engine) avec le reste de l'application.
     """
 
-    _APP_VERSION = "9.3.0"
+    _APP_VERSION = "9.4.0"
 
     def __init__(
         self,

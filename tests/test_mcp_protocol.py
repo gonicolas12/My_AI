@@ -729,7 +729,7 @@ def test_servers_know_my_ai_by_its_name_version_site_and_logo(serve):
         "name": "My_AI", "title": "My_AI", "version": mcp_identity.version(),
         "websiteUrl": "https://github.com/gonicolas12/My_AI",
         "icons": [{"src": mcp_identity.LOGO, "mimeType": "image/png", "sizes": ["256x256"]}]}
-    assert mcp_identity.version().count(".") == 2  # ai.version de config.yaml, « 9.3.0 »
+    assert mcp_identity.version().count(".") == 2
 
 
 def test_the_logo_address_serves_the_app_logo_from_the_repository():

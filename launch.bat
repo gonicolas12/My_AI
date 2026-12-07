@@ -20,7 +20,7 @@ echo %ORANGE%%BOLD%/_/  /_/\__, /___/_/  ^|_/___/   %RESET%
 echo %ORANGE%%BOLD%       /____/                  %RESET%
 echo.
 echo %ORANGE%====================================%RESET%
-echo %BOLD%           Version 9.3.0%RESET%
+echo %BOLD%           Version 9.4.0%RESET%
 echo %ORANGE%====================================%RESET%
 echo.
 
