@@ -1027,6 +1027,8 @@ class RelayServer:
                             "title": t.get("title"),
                             "description": t.get("description", ""),
                             "content": t.get("content", ""),
+                            # D'où vient la commande, que le menu « / » montre
+                            "kind": "prompt",
                         }
                         for t in lib.list()
                         if t.get("command")
@@ -1034,16 +1036,17 @@ class RelayServer:
                 except Exception as exc:  # pragma: no cover - dégradation gracieuse
                     logger.warning("Lecture prompts échouée: %s", exc)
             # Skills activés (« /nom-du-skill demande ») : le PC les déroule à l'envoi
-            # (core/skill_tools.expand_command) ; une commande de la bibliothèque du
-            # même nom passe devant
-            taken = {item["command"] for item in prompts}
+            # (core/skill_tools.expand_command) ; un prompt de la bibliothèque du même
+            # nom garde « /nom », le skill est proposé sous « /skill:nom » (name : son
+            # nom, par lequel le téléphone et VS Code le trouvent aussi)
+            taken = [item["command"] for item in prompts]
             try:
                 prompts += [
-                    {"id": f"skill:{item['command']}", "command": item["command"],
-                     "title": item["title"], "description": item["description"],
-                     "content": "", "skill": True}
-                    for item in skill_commands(skill_library())
-                    if item["command"] not in taken
+                    {"id": f"skill:{item['name']}", "command": item["command"],
+                     "name": item["name"], "title": item["title"],
+                     "description": item["description"], "content": "", "skill": True,
+                     "kind": "skill"}
+                    for item in skill_commands(skill_library(), "", taken)
                 ]
             except Exception as exc:  # pragma: no cover - dégradation gracieuse
                 logger.warning("Skills non lus : %s", exc)
@@ -1056,7 +1059,7 @@ class RelayServer:
                     prompts += [
                         {"id": f"mcp:{item['command']}", "command": item["command"],
                          "title": item["title"], "description": item["description"],
-                         "content": "", "server": item["server"]}
+                         "content": "", "server": item["server"], "kind": "mcp"}
                         for item in prompt_commands()
                     ]
                 except Exception as exc:  # pragma: no cover - dégradation gracieuse

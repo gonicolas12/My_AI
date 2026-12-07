@@ -1047,6 +1047,22 @@
     return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   }
 
+  // Badge d'une commande : d'où elle vient (prompt de la bibliothèque, skill, serveur MCP)
+  function slashKindLabel(item) {
+    const kind = item.kind || (item.server ? 'mcp' : item.skill ? 'skill' : 'prompt');
+    if (kind === 'skill') return t('webview.slash.skill');
+    if (kind === 'mcp') return t('webview.slash.mcp');
+    return t('webview.slash.prompt');
+  }
+
+  // « /mail » trouve le prompt /mail et le skill du même nom, proposé sous « /skill:mail » ;
+  // « /skill: » trouve chaque skill
+  function slashMatches(item, pref) {
+    const names = [item.command, item.name];
+    if (item.skill && item.name) names.push('skill:' + item.name);
+    return names.some((value) => value && slashNormalize(value).indexOf(pref) === 0);
+  }
+
   function ensureSlashMenu() {
     if (slashMenuEl) return slashMenuEl;
     slashMenuEl = document.createElement('div');
@@ -1084,13 +1100,21 @@
       const row = document.createElement('div');
       row.className = 'slash-item' + (i === slashIndex ? ' active' : '');
 
-      const cmd = document.createElement('div');
+      // La commande, et un badge qui dit d'où elle vient (comme le téléphone)
+      const head = document.createElement('div');
+      head.className = 'slash-head';
+      const cmd = document.createElement('span');
       cmd.className = 'slash-cmd';
       cmd.textContent = '/' + (item.command || '');
-      row.appendChild(cmd);
+      head.appendChild(cmd);
+      const kind = document.createElement('span');
+      kind.className = 'slash-kind';
+      kind.textContent = slashKindLabel(item);
+      head.appendChild(kind);
+      row.appendChild(head);
 
-      // Skill : sa description seule, marquée de sa pièce de puzzle (comme le téléphone)
-      const sub = item.skill ? '🧩 ' + (item.description || '')
+      // Skill : sa description seule (il n'a pas de titre)
+      const sub = item.skill ? (item.description || '')
         : (item.title || '') + (item.description ? ' — ' + item.description : '');
       if (sub.trim()) {
         const desc = document.createElement('div');
@@ -1110,8 +1134,11 @@
     const m = /^\/(\S*)$/.exec(inputEl.value);
     if (!m || !slashPrompts.length) { hideSlashMenu(); return; }
     const pref = slashNormalize(m[1]);
+    // « /skill:… » tapé : chaque skill proposé sous sa commande explicite, comme sur le PC
+    const explicit = pref.indexOf('skill:') === 0;
     slashItems = slashPrompts
-      .filter((p) => p.command && slashNormalize(p.command).indexOf(pref) === 0)
+      .filter((p) => p.command && slashMatches(p, pref))
+      .map((p) => (explicit && p.skill && p.name ? { ...p, command: 'skill:' + p.name } : p))
       .slice(0, 8);
     if (!slashItems.length) { hideSlashMenu(); return; }
     slashIndex = 0;

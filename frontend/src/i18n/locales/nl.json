@@ -112,6 +112,8 @@
   "chat.queue.remove": "Uit de wachtrij verwijderen",
   "chat.slash.label": "Opdrachten",
   "chat.slash.skill": "Skill",
+  "chat.slash.prompt": "Prompt",
+  "chat.slash.mcp": "MCP",
   "common.continue": "Doorgaan",
   "common.preview": "Voorbeeld",
   "chat.scrollToBottom": "Naar beneden",

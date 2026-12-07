@@ -110,6 +110,8 @@
   "chat.queue.remove": "移出队列",
   "chat.slash.label": "命令",
   "chat.slash.skill": "技能",
+  "chat.slash.prompt": "提示词",
+  "chat.slash.mcp": "MCP",
   "common.continue": "继续",
   "common.preview": "预览",
   "chat.scrollToBottom": "回到底部",

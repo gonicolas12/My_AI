@@ -9,7 +9,7 @@ C'est le format ouvert **SKILL.md** des Agent Skills ([agentskills.io](https://a
 ## 📍 Où les trouver
 
 - **Panneau Skills** : dernier bouton en bas de la barre latérale (icône de pièce de puzzle), ou la palette **Ctrl+K** › « Skills ». On y crée, modifie, active, désactive, supprime, importe et exporte ses skills.
-- **Menu `/`** : tapez **`/`** en tout début de message (fenêtre, téléphone, extension VS Code). Les skills activés y figurent avec un badge « Skill » (🧩 sur le téléphone et dans VS Code), à côté des prompts.
+- **Menu `/`** : tapez **`/`** en tout début de message (fenêtre, téléphone, extension VS Code). Les skills activés y figurent à côté des prompts, et chaque suggestion porte un badge qui dit d'où elle vient : **Prompt**, **Skill** ou **MCP**.
 - **Cartes sous les réponses** (fenêtre desktop) : un skill que My_AI vient de créer ou de modifier a sa carte sous la réponse, dans le chat comme sur la page Code. Un clic ouvre le panneau Skills sur lui.
 
 ---
@@ -151,7 +151,7 @@ Les deux s'appellent par `/`, mais ce n'est pas la même chose :
 | Format | Propre à My_AI | SKILL.md, format ouvert : s'importe et s'exporte |
 | Géré par My_AI | Non | Oui : il les crée, les modifie et les supprime en discutant |
 
-Un prompt et un skill du même nom : `/nom` lance le prompt, et le skill n'est pas listé dans `/` (il reste utilisable en le nommant, ou automatiquement). Voir [PROMPT_LIBRARY.md](PROMPT_LIBRARY.md).
+Un prompt et un skill du même nom, `mail` par exemple : taper `/mail` propose les deux, chacun avec son badge. `/mail` lance le prompt, `/skill:mail` le skill. `/skill:` liste tous les skills sous cette forme, et `/skill:nom` lance toujours le skill, qu'un prompt porte son nom ou non. Voir [PROMPT_LIBRARY.md](PROMPT_LIBRARY.md).
 
 ---
 
@@ -181,7 +181,8 @@ core/skill_tools.py   ── outils du modèle (chat : schémas Ollama ; Code : 
    ├─ wants_skill_tools               # offerts si des skills existent ou si le message en parle
    ├─ prompt_block / named_block      # liste des skills activés, instructions d'un skill nommé
    ├─ files_block / search_text       # fichiers d'un skill pour le modèle, lignes cherchées
-   ├─ expand_command                  # « /nom demande »
+   ├─ expand_command                  # « /nom demande », « /skill:nom demande »
+   ├─ commands                        # menu « / » : homonyme d'un prompt sous « skill:nom »
    ├─ wants_script_tool / tool_state  # run_skill_script offert si un skill activé a un script
    └─ call_skill_tool / run_for_chat  # exécution, fichiers joints, accord avant une suppression ou un script
 core/skill_scripts.py ── lancement des scripts (run_skill_script)

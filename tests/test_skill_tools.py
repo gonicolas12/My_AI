@@ -106,8 +106,29 @@ def test_slash_command_of_a_skill(lib):
     assert command_skill("/mail x", lib) is None
     assert skill_tools.commands(lib) == []
     lib.set_enabled("mail", True)
-    assert skill_tools.commands(lib, "/ma") == [{"command": "mail", "title": "",
+    assert skill_tools.commands(lib, "/ma") == [{"command": "mail", "name": "mail", "title": "",
                                                 "description": MAIL}]
+
+
+def test_a_skill_named_like_a_prompt_keeps_its_own_command(lib):
+    """Un prompt /mail et un skill mail : le menu « / » propose les deux, le skill sous
+    « /skill:mail », que le chat et la conversation Code déroulent en skill."""
+    lib.create("mail", MAIL, STEPS)
+    lib.create("redaction-mail", MAIL, STEPS)
+    assert skill_tools.commands(lib, "/ma", taken=["code", "Mail"]) == [
+        {"command": "skill:mail", "name": "mail", "title": "", "description": MAIL}]
+    # Sans homonyme, le skill garde « /nom »
+    assert [item["command"] for item in skill_tools.commands(lib, "/red", taken=["mail"])] == [
+        "redaction-mail"]
+    # « /skill: » : chaque skill, sous sa commande explicite
+    assert sorted(item["command"] for item in skill_tools.commands(lib, "/skill:")) == [
+        "skill:mail", "skill:redaction-mail"]
+    assert [item["command"] for item in skill_tools.commands(lib, "/Skill:red")] == [
+        "skill:redaction-mail"]
+    skill, request = command_skill("/skill:mail Relance Paul", lib)
+    assert (skill.name, request) == ("mail", "Relance Paul")
+    assert expand_command("/skill:mail Relance Paul", lib) == "Avec le skill mail : Relance Paul"
+    assert expand_command("/skill:inconnu texte", lib) is None
 
 
 def test_a_skill_applied_by_command_or_by_name_needs_no_plan(lib):
@@ -1131,7 +1152,8 @@ def client_fixture():
                                                     {"level": level, "message": message})
     server = DesktopServer(app)
     server.port = PORT
-    return SimpleNamespace(http=TestClient(server.fastapi, base_url=BASE), events=events)
+    return SimpleNamespace(http=TestClient(server.fastapi, base_url=BASE), events=events,
+                           app=app)
 
 
 def _archive(entries):
@@ -1242,10 +1264,64 @@ def test_skill_file_routes_and_their_preview(client, tmp_path):
                      json={"paths": ["absent.md"]}).status_code == 409
 
 
+class _Prompts:
+    """Bibliothèque de prompts réduite à ce que lisent les menus « / »."""
+
+    def __init__(self, items):
+        self.items = items
+
+    def search(self, prefix):
+        return [item for item in self.items if item["command"].startswith(prefix)]
+
+    def list(self):
+        return list(self.items)
+
+
 def test_slash_commands_list_the_skills(client, lib):
     lib.create("mail", MAIL, STEPS)
     commands = client.http.get("/api/prompts/commands?prefix=ma", headers=AUTH).json()["commands"]
-    assert {"command": "mail", "title": "", "description": MAIL, "skill": True} in commands
+    assert commands == [{"command": "mail", "name": "mail", "title": "", "description": MAIL,
+                         "skill": True, "kind": "skill"}]
+    # Un prompt /mail : les deux proposés, chacun dit d'où il vient
+    client.app.engine = SimpleNamespace(prompt_library=_Prompts([
+        {"command": "mail", "title": "Mail client", "description": "Relance"}]))
+    commands = client.http.get("/api/prompts/commands?prefix=mail",
+                               headers=AUTH).json()["commands"]
+    assert commands == [
+        {"command": "mail", "title": "Mail client", "description": "Relance", "kind": "prompt"},
+        {"command": "skill:mail", "name": "mail", "title": "", "description": MAIL,
+         "skill": True, "kind": "skill"},
+    ]
+
+
+def test_phone_and_vscode_get_a_skill_named_like_a_prompt(lib, tmp_path, monkeypatch):
+    """GET /api/prompts du Relay (téléphone, VS Code) : le prompt /mail et le skill sous
+    « skill:mail », avec son nom (leurs menus filtrent aussi par lui) et d'où vient
+    chacun."""
+    from relay.relay_bridge import RelayBridge  # pylint: disable=import-outside-toplevel
+    from relay.relay_server import RelayServer  # pylint: disable=import-outside-toplevel
+
+    lib.create("mail", MAIL, STEPS)
+    lib.create("redaction-mail", MAIL, STEPS)
+    RelayBridge().reset()
+    prompts = _Prompts([{"id": "p1", "command": "mail", "title": "Mail client",
+                         "description": "Relance", "content": "Relance {arguments}"}])
+    relay = RelayServer(config={}, ai_engine=SimpleNamespace(prompt_library=prompts))
+    monkeypatch.setattr(relay, "_upload_dir", tmp_path)
+    client = TestClient(relay._app)  # pylint: disable=protected-access
+    try:
+        unlocked = client.post(f"/api/unlock?token={relay.auth_token}",
+                               json=relay.encrypt_json({"code": relay.access_code}))
+        session = relay.decrypt_json(unlocked.json())["session"]
+        listing = client.get(f"/api/prompts?token={relay.auth_token}&session={session}")
+        items = relay.decrypt_json(listing.json())["prompts"]
+    finally:
+        RelayBridge().reset()
+    assert [(item["command"], item["kind"]) for item in items] == [
+        ("mail", "prompt"), ("skill:mail", "skill"), ("redaction-mail", "skill")]
+    assert items[1] == {"id": "skill:mail", "command": "skill:mail", "name": "mail",
+                        "title": "", "description": MAIL, "content": "", "skill": True,
+                        "kind": "skill"}
 
 
 def test_window_hears_skill_changes_from_anywhere(lib, monkeypatch):

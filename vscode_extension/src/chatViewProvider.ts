@@ -712,6 +712,10 @@ function getWebviewStrings(): Record<string, string> {
     'webview.input.placeholder': t('Type your message…'),
     'webview.input.attachTooltip': t('Attach a file or image'),
     'webview.mention.attachFolder': t('attach this folder'),
+    // Badge of each « / » suggestion: where the command comes from
+    'webview.slash.prompt': t('Prompt'),
+    'webview.slash.skill': t('Skill'),
+    'webview.slash.mcp': 'MCP',
     'webview.send.stopTooltip': t('Stop generation'),
     'webview.code.insert': t('Insert'),
     'webview.code.copy': t('Copy'),

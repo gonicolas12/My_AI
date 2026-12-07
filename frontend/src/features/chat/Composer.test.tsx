@@ -115,6 +115,32 @@ describe('slash commands', () => {
     expect(useComposer.getState().draft).toBe('/notes:resume ');
   });
 
+  it('disent d’où vient chaque commande, et proposent un prompt et un skill du même nom', async () => {
+    const user = userEvent.setup();
+    api.slashCommands.mockResolvedValue({
+      commands: [
+        { command: 'mail', title: 'Mail client', description: 'Relance', kind: 'prompt' },
+        {
+          command: 'skill:mail',
+          name: 'mail',
+          title: '',
+          description: 'Rédige des mails',
+          skill: true,
+          kind: 'skill',
+        },
+      ],
+    });
+    renderComposer();
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), '/mail');
+    const options = await screen.findAllByRole('option');
+    expect(options).toHaveLength(2);
+    expect(within(options[0]!).getByText('Prompt')).toBeInTheDocument();
+    expect(within(options[1]!).getByText('Skill')).toBeInTheDocument();
+    // Le skill choisi : « /skill:mail », que le serveur déroule en skill
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(useComposer.getState().draft).toBe('/skill:mail ');
+  });
+
   it('se ferment avec Échap, et Entrée ne choisit plus rien ensuite', async () => {
     const user = userEvent.setup();
     renderComposer();

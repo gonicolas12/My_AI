@@ -45,7 +45,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from core import skill_scripts
 from core.skill_scripts import missing_interpreter, runnable_files
@@ -615,16 +615,23 @@ def named_block(skills: Sequence[Skill]) -> str:
 # ── Commande « /nom » ────────────────────────────────────────────────────────
 
 _COMMAND_RE = re.compile(r"^/(\S+)\s*(.*)$", re.DOTALL)
+# « /skill:nom » : toujours le skill, même quand un prompt de la bibliothèque s'appelle
+# « /nom » (celui-ci passe devant pour « /nom »)
+COMMAND_PREFIX = "skill:"
 
 
 def command_skill(text: str, library: Optional[SkillLibrary]) -> Optional[Tuple[Skill, str]]:
-    """« /nom texte » : le skill activé de ce nom et le texte, ou None."""
+    """« /nom texte » ou « /skill:nom texte » : le skill activé de ce nom et le texte,
+    ou None."""
     if library is None or not text:
         return None
     match = _COMMAND_RE.match(text.lstrip())
     if not match:
         return None
-    skill = library.get(match.group(1))
+    name = match.group(1)
+    if name.lower().startswith(COMMAND_PREFIX):
+        name = name[len(COMMAND_PREFIX):]
+    skill = library.get(name)
     if skill is None or not skill.enabled:
         return None
     return skill, match.group(2).strip()
@@ -686,11 +693,23 @@ def asks_skill_change(text: str) -> bool:
     return _HOW_RE.search(folded) is None and _CHANGE_RE.search(folded) is not None
 
 
-def commands(library: Optional[SkillLibrary], prefix: str = "") -> List[Dict[str, str]]:
-    """Skills activés pour l'autocomplétion « / » (fenêtre, téléphone)."""
+def commands(library: Optional[SkillLibrary], prefix: str = "",
+             taken: Iterable[str] = ()) -> List[Dict[str, str]]:
+    """
+    Skills activés pour l'autocomplétion « / » (fenêtre, téléphone, VS Code).
+
+    command : ce que le menu insère ; name : le nom du skill (le téléphone et VS
+    Code filtrent par lui aussi). taken : commandes de la bibliothèque de prompts.
+    Un skill du même nom qu'une d'elles reste dans le menu, sous « skill:nom » :
+    « /nom » lance le prompt, « /skill:nom » le skill (command_skill). Un préfixe
+    « skill: » liste les skills sous cette forme.
+    """
     if library is None:
         return []
-    wanted = _loose_key(prefix.lstrip("/"))
+    typed = prefix.lstrip("/")
+    explicit = typed.lower().startswith(COMMAND_PREFIX)
+    wanted = _loose_key(typed[len(COMMAND_PREFIX):] if explicit else typed)
+    clashes = {_loose_key(command) for command in taken if command}
     found = []
     try:
         skills = library.enabled()
@@ -699,8 +718,11 @@ def commands(library: Optional[SkillLibrary], prefix: str = "") -> List[Dict[str
     for skill in skills:
         if wanted and not _loose_key(skill.name).startswith(wanted):
             continue
+        command = skill.name
+        if explicit or _loose_key(skill.name) in clashes:
+            command = f"{COMMAND_PREFIX}{skill.name}"
         # Pas de titre : la commande est déjà le nom du skill
-        found.append({"command": skill.name, "title": "",
+        found.append({"command": command, "name": skill.name, "title": "",
                       "description": skill.description})
     return found
 

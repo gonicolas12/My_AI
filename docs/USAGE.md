@@ -253,6 +253,7 @@ Vous> /code un jeu de morpion en Python
 ```
 
 - Naviguez au clavier (↑/↓), validez (Entrée/Tab) ou cliquez ; la saisie devient `/commande `, puis vous tapez votre texte.
+- Chaque suggestion porte un badge : **Prompt** (votre bibliothèque), **Skill** ou **MCP** (prompt d'un serveur connecté).
 - À l'**envoi**, la commande courte est **expansée** en un prompt détaillé pour le modèle — la bulle de chat garde la commande courte.
 - **Commandes par défaut** : `/code`, `/résume`, `/traduis`, `/explique`, `/corrige`, `/reformule`.
 - **Gérez votre bibliothèque** : bouton **Prompts** en bas de la barre latérale (créer/éditer/supprimer des templates, avec placeholder `{arguments}`).
@@ -282,7 +283,8 @@ description qui dit quand s'en servir, des instructions en Markdown, et parfois 
   page Code) ; un clic ouvre le panneau sur lui.
 
 > Skills et prompts s'appellent tous deux par `/`, mais un prompt réécrit votre message alors qu'un
-> skill est un savoir-faire que My_AI applique. Détails : [SKILLS.md](SKILLS.md).
+> skill est un savoir-faire que My_AI applique. Un skill du même nom qu'un prompt est proposé
+> sous `/skill:nom`. Détails : [SKILLS.md](SKILLS.md).
 
 ### 📁 Contexte projet « @codebase »
 

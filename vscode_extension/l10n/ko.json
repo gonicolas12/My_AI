@@ -26,6 +26,8 @@
   "Type your message…": "메시지를 입력하세요…",
   "Attach a file or image": "파일 또는 이미지 첨부",
   "attach this folder": "이 폴더 첨부",
+  "Prompt": "프롬프트",
+  "Skill": "스킬",
   "Stop generation": "생성 중지",
   "Insert": "삽입",
   "Copy": "복사",

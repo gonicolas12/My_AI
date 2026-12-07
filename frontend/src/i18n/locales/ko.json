@@ -110,6 +110,8 @@
   "chat.queue.remove": "대기열에서 제거",
   "chat.slash.label": "명령",
   "chat.slash.skill": "스킬",
+  "chat.slash.prompt": "프롬프트",
+  "chat.slash.mcp": "MCP",
   "common.continue": "계속",
   "common.preview": "미리 보기",
   "chat.scrollToBottom": "맨 아래로",

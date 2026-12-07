@@ -112,6 +112,8 @@
   "chat.queue.remove": "Aus der Warteschlange entfernen",
   "chat.slash.label": "Befehle",
   "chat.slash.skill": "Skill",
+  "chat.slash.prompt": "Prompt",
+  "chat.slash.mcp": "MCP",
   "common.continue": "Weiter",
   "common.preview": "Vorschau",
   "chat.scrollToBottom": "Nach unten",

@@ -26,6 +26,8 @@
   "Type your message…": "メッセージを入力…",
   "Attach a file or image": "ファイルまたは画像を添付",
   "attach this folder": "このフォルダーを添付",
+  "Prompt": "プロンプト",
+  "Skill": "スキル",
   "Stop generation": "生成を停止",
   "Insert": "挿入",
   "Copy": "コピー",

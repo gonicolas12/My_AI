@@ -1662,6 +1662,24 @@ function slashNormalize(s) {
   return (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 }
 
+// Badge d'une commande : d'où elle vient (prompt de la bibliothèque, skill, serveur MCP)
+function slashKindLabel(item) {
+  var kind = item.kind || (item.server ? 'mcp' : item.skill ? 'skill' : 'prompt');
+  if (kind === 'skill') return T('slash.kind.skill');
+  if (kind === 'mcp') return T('slash.kind.mcp');
+  return T('slash.kind.prompt');
+}
+
+// « /mail » trouve le prompt /mail et le skill du même nom, proposé sous « /skill:mail » ;
+// « /skill: » trouve chaque skill
+function slashMatches(item, pref) {
+  var names = [item.command, item.name];
+  if (item.skill && item.name) names.push('skill:' + item.name);
+  return names.some(function (value) {
+    return value && slashNormalize(value).indexOf(pref) === 0;
+  });
+}
+
 function ensureSlashMenu() {
   if (slashMenuEl) return slashMenuEl;
   slashMenuEl = document.createElement('div');
@@ -1702,13 +1720,21 @@ function renderSlashMenu() {
     var row = document.createElement('div');
     row.className = 'slash-item' + (i === slashIndex ? ' active' : '');
 
-    var cmd = document.createElement('div');
+    // La commande, et un badge qui dit d'où elle vient (prompt, skill, MCP)
+    var head = document.createElement('div');
+    head.className = 'slash-head';
+    var cmd = document.createElement('span');
     cmd.className = 'slash-cmd';
     cmd.textContent = '/' + (item.command || '');
-    row.appendChild(cmd);
+    head.appendChild(cmd);
+    var kind = document.createElement('span');
+    kind.className = 'slash-kind';
+    kind.textContent = slashKindLabel(item);
+    head.appendChild(kind);
+    row.appendChild(head);
 
-    // Skill : sa description seule, marquée de sa pièce de puzzle
-    var sub = item.skill ? '🧩 ' + (item.description || '')
+    // Skill : sa description seule (il n'a pas de titre)
+    var sub = item.skill ? (item.description || '')
       : (item.title || '') + (item.description ? ' — ' + item.description : '');
     if (sub.trim()) {
       var desc = document.createElement('div');
@@ -1737,8 +1763,12 @@ function updateSlashMenu() {
     return;
   }
   var pref = slashNormalize(m[1]);
+  // « /skill:… » tapé : chaque skill proposé sous sa commande explicite, comme sur le PC
+  var explicit = pref.indexOf('skill:') === 0;
   slashItems = slashPrompts.filter(function (p) {
-    return p.command && slashNormalize(p.command).indexOf(pref) === 0;
+    return p.command && slashMatches(p, pref);
+  }).map(function (p) {
+    return explicit && p.skill && p.name ? Object.assign({}, p, { command: 'skill:' + p.name }) : p;
   }).slice(0, 8);
   if (!slashItems.length) {
     hideSlashMenu();

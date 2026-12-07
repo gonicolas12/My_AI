@@ -256,10 +256,14 @@ export interface HistoryEntry {
 export type ExportFormat = 'markdown' | 'html' | 'pdf';
 
 export interface SlashCommand {
+  /** D'où vient la commande, montré à côté d'elle : prompt de la bibliothèque, skill, serveur MCP */
+  kind?: 'prompt' | 'skill' | 'mcp';
   /** Prompt d'un serveur MCP (« /serveur:prompt ») : son serveur */
   server?: string;
   /** Skill (« /nom-du-skill demande ») : ses instructions, puis la demande */
   skill?: boolean;
+  /** Skill : son nom (la commande est « skill:nom » quand un prompt porte ce nom) */
+  name?: string;
   command: string;
   title: string;
   description: string;

@@ -1,9 +1,25 @@
 import { Slash } from 'lucide-react';
 import { useRef } from 'react';
 
-import { useT } from '../../i18n';
+import { type MessageKey, useT } from '../../i18n';
 import type { SlashCommand } from '../../lib/api';
 import { cn } from '../../lib/cn';
+
+type CommandKind = NonNullable<SlashCommand['kind']>;
+
+/** Ce que montre le badge de chaque commande : d'où elle vient */
+const KIND_LABELS: Record<CommandKind, MessageKey> = {
+  prompt: 'chat.slash.prompt',
+  skill: 'chat.slash.skill',
+  mcp: 'chat.slash.mcp',
+};
+
+/** D'où vient une commande (un serveur d'avant « kind » : ses autres champs le disent) */
+function commandKind(command: SlashCommand): CommandKind {
+  if (command.kind) return command.kind;
+  if (command.server) return 'mcp';
+  return command.skill ? 'skill' : 'prompt';
+}
 
 interface SlashMenuProps {
   id: string;
@@ -29,7 +45,8 @@ export function SlashMenu({ id, commands, active, onHover, onChoose }: SlashMenu
     >
       {commands.map((command, index) => (
         <div
-          key={command.command}
+          // Un serveur MCP « skill » aurait aussi des commandes « skill:… »
+          key={`${commandKind(command)}:${command.command}`}
           id={`${id}-${index}`}
           role="option"
           aria-selected={index === active}
@@ -50,16 +67,14 @@ export function SlashMenu({ id, commands, active, onHover, onChoose }: SlashMenu
             <Slash size={12} className="me-0.5 opacity-70" />
             {command.command}
           </span>
-          {command.server || command.skill ? (
-            <span
-              className={cn(
-                'shrink-0 rounded-sm px-1 text-2xs font-medium',
-                index === active ? 'bg-on-accent/20 text-on-accent' : 'bg-bg-3 text-fg-2',
-              )}
-            >
-              {command.server ? 'MCP' : t('chat.slash.skill')}
-            </span>
-          ) : null}
+          <span
+            className={cn(
+              'shrink-0 rounded-sm px-1 text-2xs font-medium',
+              index === active ? 'bg-on-accent/20 text-on-accent' : 'bg-bg-3 text-fg-2',
+            )}
+          >
+            {t(KIND_LABELS[commandKind(command)])}
+          </span>
           <span className={cn('truncate', index === active ? 'text-on-accent' : 'text-fg-2')}>
             {command.title}
             {command.description ? (

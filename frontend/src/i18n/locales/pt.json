@@ -112,6 +112,8 @@
   "chat.queue.remove": "Remover da fila",
   "chat.slash.label": "Comandos",
   "chat.slash.skill": "Skill",
+  "chat.slash.prompt": "Prompt",
+  "chat.slash.mcp": "MCP",
   "common.continue": "Continuar",
   "common.preview": "Visualização",
   "chat.scrollToBottom": "Voltar ao fim",

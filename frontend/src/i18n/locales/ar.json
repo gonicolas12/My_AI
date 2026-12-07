@@ -120,6 +120,8 @@
   "chat.queue.remove": "إزالة من قائمة الانتظار",
   "chat.slash.label": "الأوامر",
   "chat.slash.skill": "مهارة",
+  "chat.slash.prompt": "مطالبة",
+  "chat.slash.mcp": "MCP",
   "common.continue": "متابعة",
   "common.preview": "معاينة",
   "chat.scrollToBottom": "العودة إلى الأسفل",

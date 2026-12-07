@@ -116,6 +116,8 @@
   "chat.queue.remove": "Убрать из очереди",
   "chat.slash.label": "Команды",
   "chat.slash.skill": "Навык",
+  "chat.slash.prompt": "Промпт",
+  "chat.slash.mcp": "MCP",
   "common.continue": "Продолжить",
   "common.preview": "Просмотр",
   "chat.scrollToBottom": "Вниз",

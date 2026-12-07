@@ -694,7 +694,9 @@ Rôle:
 ├─ named_skills / named_block : instructions d'un skill nommé dans le message
 ├─ files_block : fichiers du skill (liste, texte des courts que les instructions
 │    citent) avec ses instructions ; use_skill file / part / query (search_text)
-├─ expand_command : « /nom demande » → « Avec le skill nom : demande » (skill nommé)
+├─ expand_command : « /nom demande » → « Avec le skill nom : demande » (skill nommé) ;
+│    « /skill:nom » aussi : commands le propose ainsi dans le menu « / » quand un
+│    prompt de la bibliothèque porte son nom
 └─ call_skill_tool / run_for_chat : exécution, fichiers joints au message rangés
    dans le skill (Attachments), accord avant une suppression ou un script
    (confirm.request delete_skill, run_skill_script), on_skill → carte de la

@@ -187,10 +187,21 @@ html, body {
 }
 .slash-item:last-child { border-bottom: none; }
 .slash-item.active { background: var(--accent); }
-.slash-cmd { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.slash-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.slash-cmd {
+  font-size: 14px; font-weight: 600; color: var(--text-primary);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Badge : d'où vient la commande (prompt, skill, MCP) */
+.slash-kind {
+  flex-shrink: 0; font-size: 11px; font-weight: 600; line-height: 18px;
+  padding: 0 6px; border-radius: 6px;
+  background: var(--bg-tertiary); color: var(--text-secondary);
+}
 .slash-desc { font-size: 12px; color: var(--text-secondary); }
 .slash-item.active .slash-cmd,
 .slash-item.active .slash-desc { color: #ffffff; }
+.slash-item.active .slash-kind { background: rgba(255, 255, 255, 0.22); color: #ffffff; }
 
 .input-wrapper {
   flex: 1; background: var(--bg-primary); border: 1px solid var(--border);

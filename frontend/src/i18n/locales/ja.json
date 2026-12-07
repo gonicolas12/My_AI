@@ -110,6 +110,8 @@
   "chat.queue.remove": "キューから外す",
   "chat.slash.label": "コマンド",
   "chat.slash.skill": "スキル",
+  "chat.slash.prompt": "プロンプト",
+  "chat.slash.mcp": "MCP",
   "common.continue": "続行",
   "common.preview": "プレビュー",
   "chat.scrollToBottom": "一番下へ",
