@@ -29,8 +29,12 @@ def local_math(expr: str) -> Any:
     }
 
     def _eval(node):
-        if isinstance(node, ast.Num):  # <number>
-            return node.n
+        # ast.Num n'existe plus depuis Python 3.14 : un nombre est un ast.Constant,
+        # comme une chaîne ou un booléen, qui restent refusés
+        if isinstance(node, ast.Constant):
+            if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
+                raise ValueError("Expression non autorisée")
+            return node.value
         elif isinstance(node, ast.BinOp):  # <left> <operator> <right>
             op_type = type(node.op)
             if op_type in allowed_operators:
@@ -47,7 +51,7 @@ def local_math(expr: str) -> Any:
             if isinstance(node.func.value, ast.Name) and node.func.value.id == "math":
                 func = getattr(math, node.func.attr, None)
                 if func and all(
-                    isinstance(arg, (ast.Num, ast.UnaryOp, ast.BinOp))
+                    isinstance(arg, (ast.Constant, ast.UnaryOp, ast.BinOp))
                     for arg in node.args
                 ):
                     return func(*[_eval(arg) for arg in node.args])
