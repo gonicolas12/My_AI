@@ -1018,16 +1018,24 @@ function showConfirmCard(data) {
   card.className = 'message ai confirm-card';
   var bubble = document.createElement('div');
   bubble.className = 'bubble';
-  // Suppression d'un skill par le modèle : ni serveur, ni arguments, ni « toujours »
+  // Suppression d'un skill par le modèle : ni serveur, ni arguments, ni « toujours » ;
+  // lancement d'un script d'un skill : le script et ses arguments, ni « toujours »
   var skill = data.kind === 'delete_skill';
+  var script = data.kind === 'run_skill_script';
   var title = document.createElement('div');
   title.className = 'confirm-title';
   title.setAttribute('dir', 'auto');
-  title.textContent = skill
-    ? T('confirm.deleteSkill', { name: data.name || data.title || '?' })
-    : T('confirm.title', { tool: data.title || data.tool || '?', server: data.server || '?' });
+  if (script) {
+    title.textContent = T('confirm.runScript', {
+      script: data.tool || '?', name: data.name || data.title || '?'
+    });
+  } else {
+    title.textContent = skill
+      ? T('confirm.deleteSkill', { name: data.name || data.title || '?' })
+      : T('confirm.title', { tool: data.title || data.tool || '?', server: data.server || '?' });
+  }
   bubble.appendChild(title);
-  if (data.description) {
+  if (data.description && !script) {
     var description = document.createElement('div');
     description.className = 'confirm-desc';
     description.setAttribute('dir', 'auto');
@@ -1037,11 +1045,19 @@ function showConfirmCard(data) {
   if (data.destructive) {
     var warning = document.createElement('div');
     warning.className = 'confirm-warning';
-    warning.textContent = T(skill ? 'confirm.deleteSkillWarning' : 'confirm.destructive');
+    warning.textContent = T(script ? 'confirm.runScriptWarning'
+      : skill ? 'confirm.deleteSkillWarning' : 'confirm.destructive');
     bubble.appendChild(warning);
   }
   var args = skill ? {} : (data.arguments || {});
-  if (Object.keys(args).length) {
+  if (script) {
+    var line = [data.tool || ''].concat(Array.isArray(args.args) ? args.args : []).join(' ');
+    var command = document.createElement('pre');
+    command.className = 'confirm-args';
+    command.setAttribute('dir', 'ltr');
+    command.textContent = line;
+    bubble.appendChild(command);
+  } else if (Object.keys(args).length) {
     var pre = document.createElement('pre');
     pre.className = 'confirm-args';
     pre.textContent = JSON.stringify(args, null, 2);
@@ -1067,14 +1083,16 @@ function showConfirmCard(data) {
     actions.appendChild(button);
   }
   answer(T('confirm.deny'), 'secondary', false, false);
-  if (skill) {
+  if (script) {
+    answer(T('confirm.runScriptYes'), 'primary', true, false);
+  } else if (skill) {
     answer(T('confirm.deleteSkillYes'), 'primary', true, false);
   } else {
     answer(T('confirm.always'), 'secondary', true, true);
     answer(T('confirm.once'), 'primary', true, false);
   }
   bubble.appendChild(actions);
-  card.innerHTML = skill ? '<div class="ai-icon">&#x1F9E9;</div>'
+  card.innerHTML = (skill || script) ? '<div class="ai-icon">&#x1F9E9;</div>'
     : '<div class="ai-icon">&#x1F50C;</div>';
   card.appendChild(bubble);
   messagesEl.appendChild(card);

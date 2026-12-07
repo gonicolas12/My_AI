@@ -65,6 +65,7 @@
   "Creating the skill {target}": "إنشاء المهارة {target}",
   "Updating the skill {target}": "تعديل المهارة {target}",
   "Deleting the skill {target}": "حذف المهارة {target}",
+  "Skill script: {target}": "سكربت المهارة: {target}",
   "Input": "المعطيات",
   "Output": "النتيجة",
   "(empty)": "(فارغ)",

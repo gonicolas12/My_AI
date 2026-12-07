@@ -46,7 +46,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from core import i18n
+from core import i18n, skill_scripts
 from core import skills as skills_module
 from core.agentic_executor import (
     AGENT_TOOLS,
@@ -60,12 +60,14 @@ from core.knowledge_base_manager import SCOPE_PROJECT, fact_scope, project_name
 from core.mcp_client import MCPPromptError
 from core.skill_tools import CODE_TOOLS as SKILL_TOOLS
 from core.skill_tools import REFUSED as SKILL_REFUSED
-from core.skill_tools import (SKILL_TOOL_NAMES, call_skill_tool, mentions_skills, named_block,
-                              named_skills, wants_skill_tools)
+from core.skill_tools import Attachments as SkillAttachments
+from core.skill_tools import (REFUSED_SCRIPT, SCRIPT_TOOL, SKILL_TOOL_NAMES, call_skill_tool,
+                              mentions_skills, named_block, named_skills, wants_script_tool,
+                              wants_skill_tools)
 from core.skill_tools import expand_command as expand_skill_command
 from core.skill_tools import prompt_block as skills_prompt_block
 from core.skill_tools import topic_block as skills_topic_block
-from core.skills import SkillError
+from core.skills import MODEL_TEXT_MAX, SkillError
 from relay.code_links import conversation_files, reply_links, workspace_roots
 from utils.logger import setup_logger
 
@@ -107,6 +109,9 @@ HOST_TOOLS = tuple(tool["name"] for tool in MEMORY_TOOLS)
 # Code, téléphone), refusée faute de réponse dans ce délai (s)
 _SKILL_APPROVAL_TIMEOUT = 300.0
 _SKILL_APPROVAL_OPTIONS = ["allow-once", "deny"]
+# Lectures du projet (VS Code) qui, en échec, se cherchent dans les fichiers des skills
+# de la réponse (_HubTools._skill_file)
+_PROJECT_READS = ("read_file", "open_file")
 # Passages d'un appel de search_memory
 _MAX_MEMORY_RESULTS = 10
 # Échanges précédents lus pour comprendre une demande de mémorisation
@@ -181,6 +186,12 @@ class _Run:
         # Note [Mémoire] ajoutée au message pour le modèle : sa copie est retirée de
         # la réponse (_without_note)
         self.note = ""
+        # Fichiers joints au message, (chemin sur le PC, nom) : un skill créé ou
+        # modifié par cette réponse les range chez lui (core/skill_tools.Attachments)
+        self.attachments: List[Tuple[str, str]] = []
+        # Skills de cette réponse (nommés dans le message, lus avec use_skill) : un fichier
+        # que VS Code ne trouve pas dans le projet se cherche dans les leurs
+        self.skills_in_turn: List[str] = []
 
 
 def _now() -> str:
@@ -697,6 +708,7 @@ class CodeHub:
             self._finish(run, tr("relay.engineNotReady"), "error")
             return
         loop = asyncio.get_running_loop()
+        run.attachments = [(str(path), str(name)) for path, name in files or () if path]
         # « /commande … » déroulée comme dans le chat (core/chat_service.py) : la
         # bibliothèque de prompts d'abord, puis les skills (_skills_for), puis les prompts
         # des serveurs MCP. La conversation garde ce qui a été tapé. Le menu « / » de
@@ -718,6 +730,7 @@ class CodeHub:
             if command:
                 skills = await loop.run_in_executor(None, _skills_for, command)
         asked = skills.asked or command or text
+        run.skills_in_turn = list(skills.names)
         # Mémoire de My_AI (core/code_memory.py), si l'appli en a une. Une commande
         # déroulée n'y est pas lue : le prompt n'est pas ce qu'il a écrit
         memory = config.get("memory")
@@ -756,7 +769,7 @@ class CodeHub:
         if note:
             prompt = f"{prompt}\n\n{note}" if prompt else note
         history = self._prepare_history(run.link, config, memory, roots, facts,
-                                        skills=skills.section)
+                                        skills=skills.section, scripts=skills.scripts)
         factory = self._executor_factory or AgenticExecutor
         executor = factory(
             ollama_chat_url=config["chat_url"], model=config["model"], num_ctx=config["num_ctx"],
@@ -887,7 +900,7 @@ class CodeHub:
     def _prepare_history(
         self, link: VSCodeLink, config: Dict[str, Any], memory: Any = None,
         roots: Sequence[str] = (), facts: Optional[List[Dict[str, Any]]] = None,
-        skills: Optional[str] = None,
+        skills: Optional[str] = None, scripts: bool = False,
     ) -> List[Dict[str, Any]]:
         """Historique du modèle : prompt système à jour, puis borné à la fenêtre de contexte.
 
@@ -897,14 +910,15 @@ class CodeHub:
         Ollama. Au-delà du budget, les plus anciens échanges partent.
 
         skills : section « Skills » (_skills_for) ; None : pas d'outils skills,
-        le prompt est alors celui d'avant les skills, à l'octet près.
+        le prompt est alors celui d'avant les skills, à l'octet près. scripts : un
+        skill activé a un script, run_skill_script est offert.
         """
         language = i18n.current_language()
         tools = list(AGENT_TOOLS)
         if memory is not None:
             tools += MEMORY_TOOLS
         if skills is not None:
-            tools += SKILL_TOOLS
+            tools += [tool for tool in SKILL_TOOLS if scripts or tool["name"] != SCRIPT_TOOL]
         base = build_system_prompt(link.workspace_info, tools=tools, language=language,
                                    skills=skills or "")
 
@@ -1152,6 +1166,10 @@ class _SkillsTurn:
     asked: Optional[str] = None
     # Instructions des skills que le message nomme, jointes à lui
     named: str = ""
+    # Noms de ces skills : un fichier du projet introuvable se cherche dans leurs fichiers
+    names: Tuple[str, ...] = ()
+    # Un skill activé a un script : run_skill_script est offert
+    scripts: bool = False
 
 
 def _library_command(text: str, config: Dict[str, Any]) -> Optional[str]:
@@ -1187,8 +1205,10 @@ def _skills_for(text: str) -> _SkillsTurn:
                 skills_topic_block() if mentions_skills(text) else "")
         asked = expand_skill_command(text, library) if text else None
         # « /nom demande » nomme le skill : ses instructions suivent le message
-        named = named_block(named_skills(asked or text, library))
-        return _SkillsTurn(library, section, asked, named)
+        found = named_skills(asked or text, library)
+        return _SkillsTurn(library, section, asked, named_block(found),
+                           tuple(skill.name for skill in found),
+                           offered and wants_script_tool(library))
     except Exception as exc:  # pylint: disable=broad-except
         logger.warning("Conversation Code : skills illisibles (%s)", exc)
         return _SkillsTurn()
@@ -1209,29 +1229,48 @@ class _HubTools:
         self._skills = skills
 
     async def _skill(self, call_id: str, name: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Outil skills, sur le PC : une suppression attend l'accord de l'utilisateur
-        sur la carte ; un skill créé ou modifié y laisse sa carte (page Code)."""
+        """Outil skills, sur le PC : une suppression ou le lancement d'un script attend
+        l'accord de l'utilisateur sur la carte ; un skill créé ou modifié y laisse sa
+        carte (page Code)."""
         hub, run = self._hub, self._run
         loop = asyncio.get_running_loop()
         approved = False
-        if name == "delete_skill":
+        if name in ("delete_skill", SCRIPT_TOOL):
+            skill_name = str(data.get("name") or data.get("skill") or "")
             try:
-                skill = await loop.run_in_executor(
-                    None, self._skills.require, str(data.get("name") or data.get("skill") or ""))
+                if name == SCRIPT_TOOL:
+                    # Un script qui ne peut pas tourner ne demande rien à l'utilisateur
+                    skill, script, _command = await loop.run_in_executor(
+                        None, skill_scripts.resolve, self._skills, skill_name,
+                        str(data.get("script") or data.get("file") or data.get("path") or ""))
+                else:
+                    skill = await loop.run_in_executor(None, self._skills.require, skill_name)
             except SkillError as exc:
                 return {"content": f"Erreur : {exc.for_model()}", "is_error": True}
             # pylint: disable=protected-access
             approved = await hub._host_approval(run, call_id)
             if not approved:
-                return {"content": SKILL_REFUSED.format(name=skill.name), "is_error": True}
+                refused = (SKILL_REFUSED.format(name=skill.name) if name == "delete_skill" else
+                           REFUSED_SCRIPT.format(script=script, name=skill.name))
+                return {"content": refused, "is_error": True}
         else:
             hub._tool_running(run, call_id)  # pylint: disable=protected-access
 
+        def stopped() -> bool:
+            future = run.future
+            return run.discarded or run.finished or bool(future and future.cancelled())
+
         def run_tool():
             return call_skill_tool(self._skills, name, data, origin="code",
-                                   confirm_delete=(lambda _skill: True) if approved else None)
+                                   confirm_delete=(lambda _skill: True) if approved else None,
+                                   attachments=SkillAttachments(list(run.attachments)),
+                                   confirm_script=(lambda *_args: True) if approved else None,
+                                   should_stop=stopped)
 
         result = await loop.run_in_executor(None, run_tool)
+        if name == "use_skill" and result.skill and result.skill.get("name") \
+                and result.skill["name"] not in run.skills_in_turn:
+            run.skills_in_turn.append(str(result.skill["name"]))
         if result.skill and result.action in ("created", "updated"):
             card = {"id": str(result.skill.get("id") or ""),
                     "name": str(result.skill.get("name") or ""),
@@ -1240,14 +1279,46 @@ class _HubTools:
             hub._tool_skill(run, call_id, card)  # pylint: disable=protected-access
         return {"content": result.text, "is_error": result.is_error}
 
+    def _skill_file(self, input_data: Any) -> Optional[str]:
+        """
+        Fichier que VS Code n'a pas trouvé dans le projet, s'il est à un skill de cette
+        réponse (nommé dans le message, lu avec use_skill) : son texte, lu dans le skill.
+        Le vrai modèle ouvrait « assets/modele.md » d'un skill dans le projet, puis
+        parcourait le projet (list_dir, glob) et répondait sans rien. None sinon.
+        """
+        data = input_data if isinstance(input_data, dict) else {}
+        wanted = str(data.get("path") or data.get("file") or "").strip()
+        library = self._skills
+        if not wanted or library is None or not self._run.skills_in_turn:
+            return None
+        for skill_name in list(self._run.skills_in_turn):
+            skill = library.get(skill_name)
+            found = skill.find_file(wanted) if skill is not None else None
+            if found is None:
+                continue
+            try:
+                text = library.read_file(skill.name, found)
+            except SkillError as exc:
+                return f"Erreur : {exc.for_model()}"
+            return (f"Fichier « {found} » du skill « {skill.name} » (il n'est pas dans le "
+                    f"projet : la prochaine fois, use_skill avec file) :\n\n"
+                    f"{_clip(text, MODEL_TEXT_MAX)}")
+        return None
+
     async def call(self, call_id: str, name: str, input_data: Dict[str, Any],
                    timeout: Optional[float] = None) -> Dict[str, Any]:
         if name in SKILL_TOOL_NAMES and name in self._run.host_tools and self._skills is not None:
             return await self._skill(call_id, name,
                                      input_data if isinstance(input_data, dict) else {})
         if self._memory is None or name not in HOST_TOOLS:
-            return await self._remote.call(call_id=call_id, name=name, input_data=input_data,
-                                           timeout=timeout)
+            result = await self._remote.call(call_id=call_id, name=name, input_data=input_data,
+                                             timeout=timeout)
+            if name in _PROJECT_READS and result.get("is_error"):
+                found = await asyncio.get_running_loop().run_in_executor(
+                    None, self._skill_file, input_data)
+                if found is not None:
+                    return {"content": found, "is_error": False}
+            return result
         self._hub._tool_running(self._run, call_id)  # pylint: disable=protected-access
         data = input_data if isinstance(input_data, dict) else {}
         query = str(data.get("query") or "").strip()

@@ -65,6 +65,7 @@
   "Creating the skill {target}": "Skill {target} aanmaken",
   "Updating the skill {target}": "Skill {target} wijzigen",
   "Deleting the skill {target}": "Skill {target} verwijderen",
+  "Skill script: {target}": "Script van de skill: {target}",
   "Input": "Argumenten",
   "Output": "Resultaat",
   "(empty)": "(leeg)",

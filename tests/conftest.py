@@ -3,7 +3,7 @@
 import pytest
 
 import core.chat_memory as chat_memory
-from core import mcp_client, mcp_oauth, mcp_servers, skills
+from core import mcp_client, mcp_oauth, mcp_servers, skill_scripts, skills
 from interfaces.desktop import skills as desktop_skills
 
 
@@ -22,12 +22,13 @@ def _isolated_mcp_files(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def _isolated_skills(monkeypatch, tmp_path):
-    """Skills (data/skills/), leurs exports et les fichiers reçus du navigateur :
-    dans le dossier du test. La bibliothèque du processus (skills.library) suit
-    SKILLS_DIR : chaque test a la sienne, vide."""
+    """Skills (data/skills/), leurs exports, les fichiers reçus du navigateur et les
+    dossiers de travail de leurs scripts : dans le dossier du test. La bibliothèque
+    du processus (skills.library) suit SKILLS_DIR : chaque test a la sienne, vide."""
     monkeypatch.setattr(skills, "SKILLS_DIR", tmp_path / "data" / "skills")
     monkeypatch.setattr(skills, "EXPORT_DIR", tmp_path / "outputs" / "exports" / "skills")
     monkeypatch.setattr(desktop_skills, "UPLOAD_DIR", tmp_path / "temp" / "skills_import")
+    monkeypatch.setattr(skill_scripts, "WORK_ROOT", tmp_path / "outputs" / "skills")
 
 
 @pytest.fixture(autouse=True)

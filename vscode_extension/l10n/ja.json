@@ -65,6 +65,7 @@
   "Creating the skill {target}": "スキル {target} を作成",
   "Updating the skill {target}": "スキル {target} を変更",
   "Deleting the skill {target}": "スキル {target} を削除",
+  "Skill script: {target}": "スキルのスクリプト: {target}",
   "Input": "引数",
   "Output": "結果",
   "(empty)": "(空)",

@@ -65,8 +65,9 @@ Contenu principal
 - `command_history.py` — Historique des requêtes (`data/command_history.db`) : suivi, recherche et rejeu ; section « Mes requêtes » de la barre latérale.
 - `folder_indexer.py` — Dossier entier (code ou documents) rattaché à un workspace et indexé au fil de ses changements : l'IA le garde sous la main pour toutes les questions du workspace.
 - `prompt_library.py` — Bibliothèque de prompts réutilisables et de commandes `/`, avec leurs champs `{nom}` (`data/prompt_templates.json`).
-- `skills.py` — Skills : savoir-faire au format ouvert SKILL.md des Agent Skills, un dossier par skill dans `data/skills/` ; création, modification, activation, suppression, import (`.md`, `.zip`, `.skill`, dossiers ; conflits de noms) et export (`.zip`, `.skill`, SKILL.md seul).
-- `skill_tools.py` — Outils skills du modèle (`use_skill`, `create_skill`, `update_skill`, `delete_skill`), pour le chat et la conversation Code : quand les offrir, liste des skills activés, instructions d'un skill nommé dans le message, commande `/nom-du-skill`, accord avant une suppression.
+- `skills.py` — Skills : savoir-faire au format ouvert SKILL.md des Agent Skills, un dossier par skill dans `data/skills/` ; création, modification, fichiers joints ou retirés (documents lus), activation, suppression, import (`.md`, `.zip`, `.skill`, dossiers ; conflits de noms) et export (`.zip`, `.skill`, SKILL.md seul).
+- `skill_tools.py` — Outils skills du modèle (`use_skill`, `create_skill`, `update_skill`, `delete_skill`, `run_skill_script`), pour le chat et la conversation Code : quand les offrir, liste des skills activés, instructions et fichiers d'un skill nommé dans le message, recherche dans un fichier, fichiers joints rangés dans le skill, commande `/nom-du-skill`, accord avant une suppression ou le lancement d'un script.
+- `skill_scripts.py` — Scripts des skills : lancés (après l'accord de l'utilisateur) dans le dossier de travail du skill, `outputs/skills/<nom>/`, avec l'interpréteur de leur extension, un délai maximal, la sortie rendue au modèle et les fichiers produits listés.
 
 ### Tâches planifiées
 

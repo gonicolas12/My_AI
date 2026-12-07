@@ -5,7 +5,9 @@ Un skill est un dossier data/skills/<nom>/ : son SKILL.md commence par un
 en-tête YAML (name, description ; les autres champs, license, metadata,
 allowed-tools…, sont gardés tels quels), puis viennent ses instructions en
 Markdown. D'autres fichiers peuvent l'accompagner (références, modèles,
-scripts) : le modèle les lit à la demande. C'est le format de la norme ouverte
+scripts), joints à la création, ajoutés ou retirés ensuite (add_files,
+add_paths, remove_files) : le modèle les lit (read_file, documents compris),
+My_AI n'exécute pas les scripts. C'est le format de la norme ouverte
 agentskills.io : un skill exporté en .zip s'importe ailleurs, et un skill fait
 ailleurs s'importe ici (.md seul, ou .zip / .skill qui contient un SKILL.md, un
 ou plusieurs).
@@ -87,6 +89,32 @@ _TEXT_SUFFIXES = frozenset({
     ".kt", ".go", ".rs", ".c", ".h", ".cpp", ".hpp", ".cs", ".lua", ".swift", ".dart",
     ".tex", ".log", ".env", ".gitignore", ".jinja", ".j2", ".tmpl", ".template",
 })
+# Documents dont le texte s'extrait (processors/attachments.py, OCR des PDF scannés compris)
+DOCUMENT_SUFFIXES = frozenset({".pdf", ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".potx"})
+IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico",
+                            ".tif", ".tiff", ".avif"})
+# Scripts : My_AI ne les exécute pas (le modèle n'a aucun outil pour cela)
+SCRIPT_SUFFIXES = frozenset({".py", ".sh", ".bash", ".ps1", ".bat", ".cmd"})
+
+
+def file_kind(relative: str) -> str:
+    """Nature d'un fichier de skill, pour le modèle : « text », « document » (PDF,
+    Word, Excel, PowerPoint : texte extrait), « script » (rangé dans scripts/, ou
+    script à la racine du skill), « image », ou « other » (format inconnu : texte
+    s'il n'a pas d'octet nul, Skill.is_text)."""
+    path = PurePosixPath(str(relative).replace("\\", "/"))
+    suffix = path.suffix.lower()
+    parts = path.parts
+    if suffix in DOCUMENT_SUFFIXES:
+        return "document"
+    if suffix in IMAGE_SUFFIXES:
+        return "image"
+    if (len(parts) > 1 and parts[0].lower() == "scripts") or (
+            len(parts) == 1 and suffix in SCRIPT_SUFFIXES):
+        return "script"
+    if suffix in _TEXT_SUFFIXES or not suffix:
+        return "text"
+    return "other"
 
 
 # ── Erreurs ──────────────────────────────────────────────────────────────────
@@ -332,13 +360,26 @@ def _safe_relative(path: str) -> Optional[str]:
     return "/".join(parts)
 
 
+_UTF16_BOMS = (b"\xff\xfe", b"\xfe\xff")
+
+
 def _decode(data: bytes) -> str:
+    if data[:2] in _UTF16_BOMS:  # « Texte Unicode » d'Excel ou du Bloc-notes
+        try:
+            return data.decode("utf-16")
+        except UnicodeDecodeError:
+            pass
     for encoding in ("utf-8-sig", "cp1252"):
         try:
             return data.decode(encoding)
         except UnicodeDecodeError:
             continue
     return data.decode("utf-8", errors="replace")
+
+
+def _is_binary(data: bytes) -> bool:
+    """Contenu binaire : un octet nul dans les 4 premiers Ko (hors texte UTF-16)."""
+    return data[:2] not in _UTF16_BOMS and b"\x00" in data[:4096]
 
 
 def _check_sizes(sizes: Iterable[int], source: str) -> None:
@@ -518,12 +559,91 @@ class Skill:
                 "origin": self.origin}
 
     def view(self) -> Dict[str, Any]:
-        """Tout le skill, pour le panneau : instructions, autres champs, fichiers."""
+        """Tout le skill, pour le panneau : instructions, autres champs, fichiers, et
+        son dossier (chemin complet : un clic sur un fichier en ouvre l'aperçu)."""
         view = self.summary()
         view["instructions"] = self.instructions
         view["meta"] = {key: _meta_text(value) for key, value in self.meta.items()}
         view["files"] = [{"path": path, "size": size} for path, size in self.files()]
+        view["folder"] = str(self.folder.resolve())
         return view
+
+    def find_file(self, wanted: str) -> Optional[str]:
+        """Fichier du skill que désigne un chemin donné par le modèle ou la fenêtre :
+        relatif au skill (« references/regles.md »), chemin complet dans son dossier,
+        chemin inventé qui finit par l'un de ses fichiers, ou nom seul s'il n'y en a
+        qu'un de ce nom. Chemin relatif (« / »), ou None ; SKILL.md n'en est pas un."""
+        text = str(wanted or "").strip().strip("«»\"'`").strip()
+        if not text:
+            return None
+        files = [path for path, _size in self.files()]
+        normalized = text.replace("\\", "/")
+        try:
+            candidate = Path(text)
+            if candidate.is_absolute():
+                resolved = candidate.resolve()
+                root = self.folder.resolve()
+                if root in resolved.parents:
+                    normalized = resolved.relative_to(root).as_posix()
+        except (OSError, ValueError):
+            pass
+        low = normalized.lower()
+        while low.startswith("./"):
+            low = low[2:]
+        exact = [path for path in files if path.lower() == low]
+        if exact:
+            return exact[0]
+        # Chemin complet inventé (« C:/…/fiche-produit/references/regles.md ») : la fin
+        ending = [path for path in files if low.endswith("/" + path.lower())]
+        if ending:
+            return max(ending, key=len)
+        base = low.rsplit("/", 1)[-1]
+        named = [path for path in files if path.lower().rsplit("/", 1)[-1] == base]
+        return named[0] if len(named) == 1 else None
+
+    def _inside(self, relative: str) -> Optional[Path]:
+        """Fichier du skill par son chemin relatif, s'il est bien dans son dossier (un
+        lien symbolique qui en sort n'est pas suivi)."""
+        target = self.folder / PurePosixPath(relative)
+        try:
+            resolved = target.resolve()
+        except OSError:
+            return None
+        return target if self.folder.resolve() in resolved.parents else None
+
+    def is_text(self, relative: str) -> bool:
+        """Fichier qui se lit tel quel (texte, script, ou format inconnu sans octet nul
+        au début) : pas un document, une image ou un binaire."""
+        kind = file_kind(relative)
+        if kind in ("text", "script"):
+            return True
+        if kind != "other":
+            return False
+        target = self._inside(relative)
+        if target is None:
+            return False
+        try:
+            with open(target, "rb") as handle:
+                return not _is_binary(handle.read(4096))
+        except OSError:
+            return False
+
+    def read_text(self, relative: str, limit: int) -> Optional[str]:
+        """Texte d'un fichier texte du skill s'il tient en limit caractères ; None sinon
+        (plus long, document, image, binaire, illisible)."""
+        target = self._inside(relative)
+        if target is None or not self.is_text(relative):
+            return None
+        try:
+            if target.stat().st_size > limit * 4:
+                return None
+            data = target.read_bytes()
+        except OSError:
+            return None
+        if _is_binary(data):
+            return None
+        text = _decode(data)
+        return text if len(text) <= limit else None
 
 
 def _meta_text(value: Any) -> str:
@@ -558,6 +678,9 @@ class SkillLibrary:
         self._lock = threading.RLock()
         # Dossier → (empreinte de SKILL.md, champs lus) : rien n'est relu s'il n'a pas changé
         self._parsed: Dict[str, Tuple[Tuple[int, int], Tuple[str, str, str, Dict[str, Any]]]] = {}
+        # Texte extrait d'un document (PDF, Word…) → (empreinte du fichier, texte) : l'OCR
+        # d'un PDF scanné n'est pas refait à chaque lecture
+        self._documents: Dict[str, Tuple[Tuple[int, int], str]] = {}
         self._listeners: List[Callable[[str, Dict[str, Any]], None]] = []
 
     @property
@@ -717,22 +840,52 @@ class SkillLibrary:
         return skill
 
     def read_file(self, ref: str, relative: str) -> str:
-        """Texte d'un fichier du skill (le modèle le lit à la demande)."""
+        """Texte d'un fichier du skill (le modèle le lit à la demande) : tel quel pour
+        un fichier texte, extrait pour un document (PDF, Word, Excel, PowerPoint).
+
+        relative : chemin relatif au skill, ou ce que Skill.find_file sait retrouver
+        (chemin complet, nom seul). SKILL.md : ses instructions.
+        """
         skill = self.require(ref)
-        safe = _safe_relative(relative)
-        target = (skill.folder / safe).resolve() if safe else None
-        root = skill.folder.resolve()
-        if target is None or (target != root and root not in target.parents) \
-                or not target.is_file():
-            raise SkillError("skills.error.fileNotFound", name=skill.name, file=relative,
-                             files=", ".join(path for path, _ in skill.files()) or "—")
-        if target.name.lower() == SKILL_FILE.lower() and target.parent == root:
+        wanted = str(relative or "").strip()
+        if wanted.replace("\\", "/").lower().lstrip("./") == SKILL_FILE.lower():
             return skill.instructions
+        found = skill.find_file(wanted)
+        root = skill.folder.resolve()
+        target = (skill.folder / PurePosixPath(found)).resolve() if found else None
+        # Un lien symbolique qui sort du dossier du skill n'est pas suivi
+        if target is None or root not in target.parents or not target.is_file():
+            raise SkillError("skills.error.fileNotFound", name=skill.name, file=wanted,
+                             files=", ".join(path for path, _ in skill.files()) or "—")
+        kind = file_kind(found)
+        if kind == "document":
+            return self._document_text(skill, found, target)
         data = target.read_bytes()
-        if target.suffix.lower() not in _TEXT_SUFFIXES and b"\x00" in data[:4096]:
-            raise SkillError("skills.error.binaryFile", name=skill.name, file=safe,
+        if kind == "image" or _is_binary(data):
+            raise SkillError("skills.error.binaryFile", name=skill.name, file=found,
                              size=max(1, len(data) // 1024))
         return _decode(data)
+
+    def _document_text(self, skill: Skill, relative: str, target: Path) -> str:
+        """Texte d'un document du skill, extrait une fois (tant qu'il ne change pas)."""
+        stat = target.stat()
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        key = str(target)
+        with self._lock:
+            cached = self._documents.get(key)
+        if cached and cached[0] == stamp:
+            return cached[1]
+        # Import tardif : les processeurs de documents (PDF, OCR…) sont lourds
+        from processors.attachments import \
+            read_attachment_text  # pylint: disable=import-outside-toplevel
+        try:
+            text = read_attachment_text(str(target))
+        except (OSError, ValueError) as exc:
+            raise SkillError("skills.error.unreadableFile", name=skill.name, file=relative,
+                             error=exc) from exc
+        with self._lock:
+            self._documents[key] = (stamp, text)
+        return text
 
     # ── Écriture ─────────────────────────────────────────────────────────────
 
@@ -875,6 +1028,123 @@ class SkillLibrary:
             skill = self.require(skill.name)
         self._changed("enabled", skill)
         return skill
+
+    # ── Fichiers d'un skill ──────────────────────────────────────────────────
+
+    def _touch(self, skill: Skill) -> None:
+        """Date de modification du skill : maintenant (un de ses fichiers a changé)."""
+        state = self._load_state()
+        entry = state.setdefault(skill.name, {"id": skill.id, "enabled": skill.enabled,
+                                              "created": skill.created,
+                                              "origin": skill.origin})
+        entry["updated"] = _now()
+        self._save_state(state)
+
+    def add_files(self, ref: str, files: Dict[str, Any]) -> Skill:
+        """
+        Ajoute des fichiers au skill (références, modèles, scripts…) ; un fichier
+        du même chemin est remplacé.
+
+        files : chemin relatif au skill (« / », dossiers compris) → contenu
+        (bytes) ou fichier du PC à copier (chemin). Un SKILL.md n'en est jamais
+        un : il ferait, à l'export, un second skill dans l'archive. Tailles et
+        nombre : les limites d'un import.
+        """
+        with self._lock:
+            skill = self.require(ref)
+            planned: Dict[str, Any] = {}
+            for relative, source in files.items():
+                safe = _safe_relative(relative)
+                if safe is None:
+                    raise SkillError("skills.error.badFilePath", file=str(relative))
+                if PurePosixPath(safe).name.lower() == SKILL_FILE.lower():
+                    raise SkillError("skills.error.reservedFile", file=safe)
+                if not isinstance(source, (bytes, bytearray)):
+                    source = Path(source)
+                    if not source.is_file():
+                        raise SkillError("skills.error.missingFile", source=source.name)
+                planned[safe] = source
+            if not planned:
+                return skill
+            sizes = {path.lower(): size for path, size in skill.files()}
+            for safe, source in planned.items():
+                size = len(source) if isinstance(source, (bytes, bytearray)) \
+                    else source.stat().st_size
+                if size > FILE_MAX:
+                    raise SkillError("skills.error.fileTooBig", source=PurePosixPath(safe).name,
+                                     size=FILE_MAX // (1024 * 1024))
+                sizes[safe.lower()] = size
+            _check_sizes(sizes.values(), skill.name)
+            for safe, source in planned.items():
+                target = skill.folder / PurePosixPath(safe)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.tmp")
+                try:
+                    if isinstance(source, (bytes, bytearray)):
+                        tmp.write_bytes(bytes(source))
+                    else:
+                        shutil.copyfile(source, tmp)
+                    os.replace(tmp, target)
+                except BaseException:
+                    tmp.unlink(missing_ok=True)
+                    raise
+            self._touch(skill)
+            updated = self.require(skill.name)
+        self._changed("updated", updated)
+        return updated
+
+    def add_paths(self, ref: str, paths: Sequence[str], folder: str = "") -> Skill:
+        """
+        Ajoute au skill des fichiers ou des dossiers du PC (dialogue, glisser-
+        déposer) : un fichier sous son nom, un dossier avec ce qu'il contient
+        (« references/… »). folder : sous-dossier du skill où les ranger.
+        """
+        base = _safe_relative(folder) if str(folder or "").strip() else ""
+        if base is None:
+            raise SkillError("skills.error.badFilePath", file=str(folder))
+        prefix = f"{base}/" if base else ""
+        files: Dict[str, Any] = {}
+        for raw in paths:
+            path = Path(str(raw))
+            if path.is_dir():
+                for child in sorted(path.rglob("*")):
+                    if not child.is_file():
+                        continue
+                    relative = _safe_relative(child.relative_to(path).as_posix())
+                    if relative is not None:
+                        files[f"{prefix}{path.name}/{relative}"] = child
+            elif path.is_file():
+                files[f"{prefix}{path.name}"] = path
+            else:
+                raise SkillError("skills.error.missingFile", source=path.name)
+        return self.add_files(ref, files)
+
+    def remove_files(self, ref: str, relatives: Sequence[str]) -> Skill:
+        """Retire des fichiers du skill (chemins relatifs, ou ce que Skill.find_file
+        retrouve) ; les dossiers qu'ils laissent vides partent avec eux."""
+        with self._lock:
+            skill = self.require(ref)
+            root = skill.folder.resolve()
+            targets: List[Path] = []
+            for relative in relatives:
+                found = skill.find_file(relative)
+                if found is None:
+                    raise SkillError("skills.error.fileNotFound", name=skill.name,
+                                     file=str(relative),
+                                     files=", ".join(path for path, _ in skill.files()) or "—")
+                targets.append(skill.folder / PurePosixPath(found))
+            if not targets:
+                return skill
+            for target in targets:
+                target.unlink(missing_ok=True)
+                parent = target.parent
+                while parent.resolve() != root and parent.is_dir() and not any(parent.iterdir()):
+                    parent.rmdir()
+                    parent = parent.parent
+            self._touch(skill)
+            updated = self.require(skill.name)
+        self._changed("updated", updated)
+        return updated
 
     def delete(self, ref: str) -> Skill:
         """Supprime un skill et ses fichiers ; renvoie ce qu'il était."""

@@ -406,11 +406,13 @@ class ToolResult(_Payload):
 
 class ConfirmRequest(_Payload):
     """Confirmation demandée à l'utilisateur : suppression d'un fichier (delete_file),
-    appel d'un outil de serveur MCP qui peut modifier quelque chose (mcp_tool), ou
-    suppression d'un skill par le modèle (delete_skill : name et description du skill)."""
+    appel d'un outil de serveur MCP qui peut modifier quelque chose (mcp_tool),
+    suppression d'un skill par le modèle (delete_skill : name et description du skill),
+    ou lancement d'un script d'un skill (run_skill_script : name le skill, tool le
+    script, arguments ses args)."""
 
     confirm_id: str
-    kind: Literal["delete_file", "mcp_tool", "delete_skill"]
+    kind: Literal["delete_file", "mcp_tool", "delete_skill", "run_skill_script"]
     path: Optional[str] = None
     name: Optional[str] = None
     # mcp_tool : serveur, outil (son titre, sa description), arguments de l'appel

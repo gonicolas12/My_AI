@@ -65,6 +65,7 @@
   "Creating the skill {target}": "스킬 {target} 만들기",
   "Updating the skill {target}": "스킬 {target} 수정",
   "Deleting the skill {target}": "스킬 {target} 삭제",
+  "Skill script: {target}": "스킬 스크립트: {target}",
   "Input": "인수",
   "Output": "결과",
   "(empty)": "(비어 있음)",

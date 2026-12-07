@@ -1,13 +1,26 @@
 """
 Outils skills du modèle, dans le chat et dans la conversation Code
 
-Quatre outils, exécutés sur le PC (core/skills.py) :
+Cinq outils, exécutés sur le PC (core/skills.py, core/skill_scripts.py) :
 
-- use_skill(name, file?) : lit les instructions d'un skill, ou un de ses fichiers ;
-- create_skill(name, description, instructions) ;
-- update_skill(name, new_name?, description?, instructions?) : les champs donnés ;
+- use_skill(name, file?, query?, part?) : lit les instructions d'un skill, ou un de
+  ses fichiers (documents compris), en entier, par parties, ou seulement les lignes
+  qui contiennent un texte ;
+- create_skill(name, description, instructions, files?) : les fichiers joints au
+  message vont dans le skill ;
+- update_skill(name, new_name?, description?, …, files?, remove_files?) : les champs
+  donnés, des fichiers joints ajoutés, d'autres retirés ;
 - delete_skill(name) : après l'accord de l'utilisateur (fenêtre, téléphone, carte
-  de la conversation Code).
+  de la conversation Code) ;
+- run_skill_script(name, script, args?, files?) : lance un script du skill, après
+  l'accord de l'utilisateur à chaque fois, dans le dossier de travail du skill
+  (core/skill_scripts.py). Offert seulement quand un skill activé a un script.
+
+Les fichiers d'un skill (files_block) : listés au modèle avec les instructions,
+ceux qu'elles citent joints en entier s'ils sont courts ; les autres se lisent
+avec use_skill. Le vrai modèle les cherchait sinon sur le disque avec
+read_local_file et list_directory, à des chemins inventés (0 réponse juste sur 3
+quand le message ne nommait pas le skill).
 
 Ils ne sont offerts qu'à une conversation qui en a l'usage : quand des skills
 existent, ou quand le message parle de skills (wants_skill_tools). Sans skill,
@@ -28,18 +41,25 @@ Tout ce qui est dit au modèle est en français, comme ses autres consignes.
 
 from __future__ import annotations
 
+import os
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from core import skill_scripts
+from core.skill_scripts import missing_interpreter, runnable_files
 from core.skills import (DESCRIPTION_MAX, MODEL_TEXT_MAX, NAME_MAX, Skill, SkillError,
-                         SkillLibrary, _loose_key, slugify)
+                         SkillLibrary, _loose_key, _safe_relative, file_kind, slugify)
 from utils.logger import setup_logger
 from utils.text_fold import fold
 
 logger = setup_logger("skill_tools")
 
-SKILL_TOOL_NAMES = ("use_skill", "create_skill", "update_skill", "delete_skill")
+SKILL_TOOL_NAMES = ("use_skill", "create_skill", "update_skill", "delete_skill",
+                    "run_skill_script")
+# Lance un script d'un skill : offert seulement quand un skill activé en a un
+SCRIPT_TOOL = "run_skill_script"
 # Outils qui changent un skill : la réponse montre sa carte dans la fenêtre
 SAVING_TOOLS = ("create_skill", "update_skill")
 
@@ -49,6 +69,12 @@ SAVING_TOOLS = ("create_skill", "update_skill")
 REFUSED = ("[Appel refusé par l'utilisateur] L'utilisateur a répondu non à la demande "
            "d'accord pour supprimer le skill « {name} » : il n'est pas supprimé. Dis-lui que "
            "tu ne l'as pas fait parce qu'il l'a refusé.")
+# Après un refus, le vrai modèle a une fois voulu écrire sur le Bureau un fichier
+# « résultat » qui expliquait le refus : il répond, sans autre outil
+REFUSED_SCRIPT = ("[Appel refusé par l'utilisateur] L'utilisateur a répondu non à la demande "
+                  "d'accord pour lancer le script « {script} » du skill « {name} » : il n'a pas "
+                  "été lancé. Réponds-lui maintenant, sans appeler d'autre outil : dis-lui que "
+                  "tu ne l'as pas fait parce qu'il l'a refusé, et n'invente aucun résultat.")
 
 # Skills listés au modèle, au plus (les autres se trouvent par leur nom)
 MAX_LISTED = 30
@@ -57,6 +83,19 @@ LISTED_DESCRIPTION = 300
 # Skills nommés dans un message dont les instructions sont données d'office, et leur taille
 MAX_NAMED = 2
 NAMED_TEXT_MAX = 12_000
+# Fichiers d'un skill listés au modèle, au plus ; textes joints en entier (chacun, et
+# en tout, par skill lu ou par message qui nomme des skills)
+FILES_LISTED_MAX = 60
+FILE_INLINE_MAX = 8_000
+FILES_INLINE_MAX = 12_000
+# Recherche dans un fichier (use_skill et query) : lignes autour d'une ligne trouvée
+# (sauf dans un tableau CSV), et lignes trouvées montrées au plus
+SEARCH_CONTEXT = 2
+SEARCH_HITS_MAX = 80
+# Tableaux : leur première ligne (en-tête) accompagne les lignes trouvées
+_TABULAR = (".csv", ".tsv")
+# Fichiers produits par un script dont le chat montre la carte, au plus
+PRODUCED_CARDS_MAX = 8
 
 # Mots qui désignent un skill, dans les douze langues de My_AI (texte replié :
 # minuscules, sans accents)
@@ -72,20 +111,32 @@ _KEYWORDS = re.compile(
 _USE = ("Lit les instructions d'un skill de l'utilisateur (savoir-faire qu'il a "
         "enregistré dans My_AI). Appelle-le AVANT de répondre quand sa demande "
         "correspond à la description d'un skill de la liste des skills, puis suis "
-        "ses instructions. « file » : un fichier du skill que ses instructions citent.")
+        "ses instructions. « file » : un fichier du skill, par son chemin relatif au "
+        "skill (celui que citent ses instructions) ; avec « query », seulement les "
+        "lignes qui contiennent ce texte.")
 _CREATE = ("Crée un skill quand l'utilisateur le demande : un savoir-faire réutilisable. "
            "name : court, minuscules et tirets (ex. « redaction-mail-pro ») ; "
            "description : ce que fait le skill ET quand s'en servir, en une ou deux "
            "phrases ; instructions : les consignes complètes en Markdown (étapes, "
-           "règles, exemples), écrites pour toi.")
+           "règles, exemples), écrites pour toi. Les fichiers joints au message vont "
+           "dans le skill : cite-les par leur nom dans les instructions.")
 _UPDATE = ("Modifie un skill existant quand l'utilisateur le demande. Pour ajouter une "
            "règle ou une étape, donne seulement « append » : le texte ajouté à la fin de "
            "ses instructions. Pour changer un passage, « old_text » (recopié exactement de "
            "ses instructions : lis-le avec use_skill s'il n'est pas dans le contexte) et "
            "« new_text ». « instructions » remplace tout le texte : seulement pour le "
-           "réécrire en entier.")
+           "réécrire en entier. « files » : fichiers joints au message à ajouter au "
+           "skill ; « remove_files » : fichiers du skill à retirer.")
 _DELETE = ("Supprime un skill quand l'utilisateur le demande explicitement. "
            "L'utilisateur confirme la suppression.")
+_RUN = ("Lance un script d'un skill (« python scripts/controler.py fiche.json » dans ses "
+        "instructions : script « scripts/controler.py », args [« fiche.json »]), quand ses "
+        "instructions le demandent. L'utilisateur accepte chaque lancement. Le script tourne "
+        "dans le dossier de travail du skill, avec les fichiers joints au message ; « files » : "
+        "fichiers texte à y écrire avant (nom → contenu). Sers-toi de ce qu'il rend, sans "
+        "rien inventer.")
+
+_FILES_LIST = {"type": "array", "items": {"type": "string"}}
 
 CHAT_TOOLS: List[Dict[str, Any]] = [
     {"type": "function", "function": {
@@ -93,16 +144,26 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
         "parameters": {"type": "object", "properties": {
             "name": {"type": "string", "description": "Nom du skill"},
             "file": {"type": "string",
-                     "description": "Facultatif : chemin d'un fichier du skill"},
+                     "description": "Facultatif : chemin d'un fichier du skill, relatif "
+                                    "au skill"},
+            "query": {"type": "string",
+                      "description": "Facultatif : texte à chercher (une référence, un "
+                                     "code), dans « file », sinon dans tout le skill"},
+            "part": {"type": "integer",
+                     "description": "Facultatif : partie à lire d'un long texte (2, 3…)"},
         }, "required": ["name"]}}},
     {"type": "function", "function": {
         "name": "create_skill", "description": _CREATE,
         "parameters": {"type": "object", "properties": {
             "name": {"type": "string", "description": "Nom court du skill"},
             "description": {"type": "string",
-                            "description": "Ce qu'il fait et quand s'en servir"},
+                            "description": "Ce qu'il fait, puis quand s'en servir : "
+                                           "« À utiliser quand l'utilisateur demande… »"},
             "instructions": {"type": "string",
                              "description": "Consignes complètes, en Markdown"},
+            "files": {**_FILES_LIST,
+                      "description": "Facultatif : noms des fichiers joints à ranger dans "
+                                     "le skill (par défaut, tous ceux du message)"},
         }, "required": ["name", "description", "instructions"]}}},
     {"type": "function", "function": {
         "name": "update_skill", "description": _UPDATE,
@@ -121,23 +182,45 @@ CHAT_TOOLS: List[Dict[str, Any]] = [
             "instructions": {"type": "string",
                              "description": "Facultatif : nouvelles instructions complètes, "
                                             "qui remplacent tout le texte"},
+            "files": {**_FILES_LIST,
+                      "description": "Facultatif : noms des fichiers joints à ajouter au "
+                                     "skill"},
+            "remove_files": {**_FILES_LIST,
+                             "description": "Facultatif : fichiers du skill à retirer"},
         }, "required": ["name"]}}},
     {"type": "function", "function": {
         "name": "delete_skill", "description": _DELETE,
         "parameters": {"type": "object", "properties": {
             "name": {"type": "string", "description": "Nom du skill à supprimer"},
         }, "required": ["name"]}}},
+    {"type": "function", "function": {
+        "name": SCRIPT_TOOL, "description": _RUN,
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string", "description": "Nom du skill"},
+            "script": {"type": "string",
+                       "description": "Chemin du script, relatif au skill (scripts/…)"},
+            "args": {**_FILES_LIST, "description": "Facultatif : arguments du script"},
+            "files": {"type": "object", "additionalProperties": {"type": "string"},
+                      "description": "Facultatif : fichiers texte à écrire avant le "
+                                     "lancement, nom → contenu"},
+        }, "required": ["name", "script"]}}},
 ]
 
 # Conversation Code : même outils, au format de core/agentic_executor.py
 CODE_TOOLS: List[Dict[str, Any]] = [
     {"name": "use_skill", "description": _USE,
      "input_schema": {"name": "string (nom du skill)",
-                      "file": "string optionnel (fichier du skill)"}},
+                      "file": "string optionnel (fichier du skill, chemin relatif au skill)",
+                      "query": "string optionnel (texte à chercher dans file, sinon dans "
+                               "tout le skill)",
+                      "part": "integer optionnel (partie d'un long texte : 2, 3…)"}},
     {"name": "create_skill", "description": _CREATE,
      "input_schema": {"name": "string (nom court)",
-                      "description": "string (ce qu'il fait et quand s'en servir)",
-                      "instructions": "string (consignes complètes en Markdown)"}},
+                      "description": "string (ce qu'il fait, puis « À utiliser quand "
+                                     "l'utilisateur demande… »)",
+                      "instructions": "string (consignes complètes en Markdown)",
+                      "files": "liste optionnelle (fichiers joints à ranger dans le skill ; "
+                               "par défaut tous ceux du message)"}},
     {"name": "update_skill", "description": _UPDATE,
      "input_schema": {"name": "string (nom actuel)",
                       "new_name": "string optionnel",
@@ -145,9 +228,17 @@ CODE_TOOLS: List[Dict[str, Any]] = [
                       "append": "string optionnel (ajouté à la fin des instructions)",
                       "old_text": "string optionnel (passage à remplacer, recopié exactement)",
                       "new_text": "string optionnel (ce qui remplace old_text)",
-                      "instructions": "string optionnel (texte complet, remplace tout)"}},
+                      "instructions": "string optionnel (texte complet, remplace tout)",
+                      "files": "liste optionnelle (fichiers joints à ajouter au skill)",
+                      "remove_files": "liste optionnelle (fichiers du skill à retirer)"}},
     {"name": "delete_skill", "description": _DELETE,
      "input_schema": {"name": "string (nom du skill)"}},
+    {"name": SCRIPT_TOOL, "description": _RUN,
+     "input_schema": {"name": "string (nom du skill)",
+                      "script": "string (chemin du script, relatif au skill)",
+                      "args": "liste optionnelle (arguments du script)",
+                      "files": "objet optionnel (nom → contenu des fichiers texte à écrire "
+                               "avant le lancement)"}},
 ]
 
 
@@ -172,8 +263,48 @@ def wants_skill_tools(text: str, library: Optional[SkillLibrary]) -> bool:
     return mentions_skills(text)
 
 
+def wants_script_tool(library: Optional[SkillLibrary]) -> bool:
+    """run_skill_script offert : un skill activé a un script que My_AI sait lancer.
+    Sinon, les outils skills restent les quatre d'avant, à l'octet près (cache
+    d'Ollama, choix des outils)."""
+    if library is None:
+        return False
+    try:
+        return any(runnable_files(skill) for skill in library.enabled())
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.warning("Skills illisibles : %s", exc)
+        return False
+
+
+def without_script_tool(tools: Sequence[Dict[str, Any]], library: Optional[SkillLibrary]
+                        ) -> List[Dict[str, Any]]:
+    """Outils sans run_skill_script quand aucun skill activé n'a de script (schémas
+    Ollama du chat comme format <tool_use> de la conversation Code)."""
+    if wants_script_tool(library):
+        return list(tools)
+    return [tool for tool in tools
+            if (tool.get("function") or {}).get("name", tool.get("name")) != SCRIPT_TOOL]
+
+
+def tool_state(library: Optional[SkillLibrary]) -> Tuple[bool, bool]:
+    """Ce qui décide des outils skills offerts sans message particulier : des skills
+    existent, un skill activé a un script. Quand cela change, le prompt du chat se
+    relit d'avance (interfaces/desktop/lifecycle.py)."""
+    if library is None:
+        return False, False
+    try:
+        return bool(library.list()), wants_script_tool(library)
+    except Exception:  # pylint: disable=broad-except
+        return False, False
+
+
 def listing(skills: Sequence[Skill]) -> str:
-    """« - `nom` : description », un skill activé par ligne."""
+    """« - `nom` : description », un skill activé par ligne.
+
+    Sans ses fichiers : cités ici (« (fichiers : catalogue.csv) »), le vrai modèle les
+    cherchait sur le disque au lieu de lire le skill (A/B, « Rédige la fiche produit de
+    la référence REF-081 » : skill lu d'abord 0 fois sur 3, contre 2 sur 3 sans eux).
+    """
     lines = []
     for skill in list(skills)[:MAX_LISTED]:
         description = skill.description
@@ -269,21 +400,215 @@ def _clip(text: str, limit: int) -> str:
     return f"{text[:limit]}\n[… {len(text) - limit} caractères de plus : use_skill pour la suite]"
 
 
+# ── Fichiers d'un skill ──────────────────────────────────────────────────────
+
+
+def _size_text(size: int) -> str:
+    """« 3 Ko », « 2,3 Mo »."""
+    if size < 1024 * 1024:
+        return f"{max(1, round(size / 1024))} Ko"
+    return f"{size / (1024 * 1024):.1f} Mo".replace(".", ",")
+
+
+def _cited_at(instructions: str, relative: str) -> int:
+    """Où les instructions citent ce fichier (son chemin, ou son nom seul) ; -1 si
+    elles ne le citent pas."""
+    lowered = instructions.lower()
+    for wanted in (relative.lower(), relative.rsplit("/", 1)[-1].lower()):
+        # « a.md » n'est pas cité par « data.md », ni « regles.md » par « regles.mdx »
+        match = re.search(rf"(?<![\w.-]){re.escape(wanted)}(?![\w-])", lowered)
+        if match:
+            return match.start()
+    return -1
+
+
+def files_block(skill: Skill, budget: int = FILES_INLINE_MAX) -> str:
+    """
+    Fichiers du skill pour le modèle : la liste, chacun avec sa taille et ce qu'il
+    peut en faire, puis le texte de ceux qui tiennent dans le budget, en entier
+    (ceux que les instructions citent d'abord, dans leur ordre). Les autres se
+    lisent avec use_skill ; un gros fichier, par ses lignes utiles (query). Vide
+    pour un skill sans fichier.
+    """
+    return _files_block(skill, budget)[0]
+
+
+def _files_block(skill: Skill, budget: int) -> Tuple[str, int]:
+    """files_block, et la place prise par les textes joints."""
+    try:
+        files = skill.files()
+    except OSError:
+        return "", 0
+    if not files:
+        return "", 0
+    instructions = skill.instructions or ""
+    listed = files[:FILES_LISTED_MAX]
+    cited = {path: _cited_at(instructions, path) for path, _size in listed}
+    order = sorted(range(len(listed)),
+                   key=lambda index: (cited[listed[index][0]] < 0, cited[listed[index][0]], index))
+    inline: Dict[str, str] = {}
+    room = max(0, budget)
+    for index in order:
+        relative, size = listed[index]
+        if room <= 0 or file_kind(relative) == "script" or size > FILE_INLINE_MAX * 4:
+            continue
+        text = skill.read_text(relative, min(FILE_INLINE_MAX, room))
+        if text is not None:
+            inline[relative] = text
+            room -= len(text)
+    lines = []
+    for relative, size in listed:
+        kind = file_kind(relative)
+        if relative in inline:
+            note = "son texte suit"
+        elif skill_scripts.is_runnable(relative):
+            needs = missing_interpreter(relative)
+            note = (f"script : il faut {needs} pour le lancer, absent de ce PC" if needs else
+                    "script : run_skill_script le lance quand les instructions le demandent "
+                    "(l'utilisateur accepte chaque lancement)")
+        elif kind == "script":
+            note = "à lire avec use_skill et file"
+        elif kind == "image":
+            note = "image, elle ne se lit pas comme du texte"
+        elif kind == "document":
+            note = "document : son texte avec use_skill et file"
+        elif kind == "other" and not skill.is_text(relative):
+            note = "fichier binaire, il ne se lit pas comme du texte"
+        elif size > MODEL_TEXT_MAX:
+            note = "long : cherche ce qu'il te faut avec use_skill, file et query"
+        else:
+            note = "à lire avec use_skill et file"
+        lines.append(f"- {relative} ({_size_text(size)}) : {note}")
+    if len(files) > FILES_LISTED_MAX:
+        lines.append(f"- … et {len(files) - FILES_LISTED_MAX} autres fichiers")
+    # Le vrai modèle relisait avec read_local_file un fichier déjà joint, puis
+    # parcourait le disque avec list_directory à la recherche des autres (dans la
+    # conversation Code : open_file, list_dir, glob, dans le projet) ; et il
+    # « remplissait » un modèle du skill avec edit_document ou write_local_file (à un
+    # chemin inventé) au lieu d'écrire la fiche demandée dans sa réponse (2 fois sur 3)
+    head = (f"Fichiers du skill « {skill.name} » (chemins relatifs au skill, qui n'est pas "
+            "dans le projet) : ceux dont le texte suit sont déjà là, inutile de les relire ; "
+            f"les autres se lisent seulement avec use_skill (name « {skill.name} », file), "
+            "pas avec les outils de fichiers (read_local_file, list_directory, read_file…). "
+            "Ils servent au skill : ne les modifie pas, et écris dans ta réponse ce que tu "
+            "en tires (un modèle rempli, une fiche…), sauf si l'utilisateur demande un "
+            "fichier.")
+    texts = [f"<file path=\"{relative}\">\n{text.strip()}\n</file>"
+             for relative, text in inline.items()]
+    return "\n".join([head, *lines, *texts]), sum(len(text) for text in inline.values())
+
+
+def _parts(text: str, limit: int = MODEL_TEXT_MAX) -> List[str]:
+    """Texte découpé en parties d'au plus limit caractères, coupées en fin de ligne."""
+    chunks: List[str] = []
+    start = 0
+    while start < len(text):
+        end = min(len(text), start + limit)
+        if end < len(text):
+            cut = text.rfind("\n", start + limit // 2, end)
+            if cut > start:
+                end = cut + 1
+        chunks.append(text[start:end])
+        start = end
+    return chunks or [""]
+
+
+def _part_text(text: str, part: Any) -> str:
+    """Une partie d'un long texte (la première par défaut), et comment lire la suite."""
+    chunks = _parts(text or "")
+    try:
+        index = int(part) if part not in (None, "") else 1
+    except (TypeError, ValueError):
+        index = 1
+    index = min(max(index, 1), len(chunks))
+    shown = chunks[index - 1]
+    if len(chunks) == 1:
+        return shown
+    more = (f" : la suite avec use_skill et « part » : {index + 1}"
+            if index < len(chunks) else " (la dernière)")
+    return f"{shown.rstrip()}\n[Partie {index} sur {len(chunks)}{more}]"
+
+
+def _hits(lines: Sequence[str], query: str) -> List[int]:
+    """Lignes qui contiennent le texte cherché (accents et casse ignorés) ; à défaut,
+    tous ses mots ; à défaut, le plus de ses mots."""
+    wanted = fold(query).strip()
+    if not wanted:
+        return []
+    folded = [fold(line) for line in lines]
+    hits = [index for index, line in enumerate(folded) if wanted in line]
+    if hits:
+        return hits
+    terms = [term for term in re.split(r"[\s,;:]+", wanted) if len(term) > 1]
+    if not terms:
+        return []
+    scores = [sum(term in line for term in terms) for line in folded]
+    best = max(scores, default=0)
+    return [index for index, score in enumerate(scores) if best and score == best]
+
+
+def search_text(text: str, query: str, tabular: bool = False) -> Tuple[str, int]:
+    """
+    Lignes d'un texte qui contiennent query : (extrait, nombre de lignes trouvées).
+
+    Un tableau (CSV) garde son en-tête, sans les lignes voisines ; un autre texte,
+    chaque ligne trouvée avec ses voisines (SEARCH_CONTEXT), les passages séparés
+    par « … ». Au plus SEARCH_HITS_MAX lignes trouvées et MODEL_TEXT_MAX caractères.
+    """
+    lines = (text or "").splitlines()
+    hits = _hits(lines[1:] if tabular else lines, query)
+    if tabular:
+        hits = [index + 1 for index in hits]
+    if not hits:
+        return "", 0
+    shown_hits = hits[:SEARCH_HITS_MAX]
+    keep: List[int] = []
+    if tabular:
+        keep = [0, *shown_hits]
+    else:
+        for index in shown_hits:
+            keep.extend(range(max(0, index - SEARCH_CONTEXT),
+                              min(len(lines), index + SEARCH_CONTEXT + 1)))
+        keep = sorted(set(keep))
+    out: List[str] = []
+    size = 0
+    previous = None
+    for index in keep:
+        if previous is not None and index != previous + 1 and not tabular:
+            out.append("…")
+        line = lines[index]
+        size += len(line) + 1
+        if size > MODEL_TEXT_MAX:
+            out.append("[… trop de lignes : précise ta recherche]")
+            break
+        out.append(line)
+        previous = index
+    if len(hits) > len(shown_hits) and size <= MODEL_TEXT_MAX:
+        out.append(f"[… et {len(hits) - len(shown_hits)} autres lignes trouvées : "
+                   "précise ta recherche]")
+    return "\n".join(out), len(hits)
+
+
 def named_block(skills: Sequence[Skill]) -> str:
-    """Instructions des skills nommés dans le message, données avec lui."""
+    """Instructions des skills nommés dans le message, données avec lui, et leurs
+    fichiers (files_block : les courts que les instructions citent, en entier)."""
     blocks = []
     room = NAMED_TEXT_MAX
+    files_room = FILES_INLINE_MAX
     for skill in skills:
         state = ("" if skill.enabled
                  else " (désactivé : il n'est pas appliqué sans qu'on le demande)")
         body = _clip(skill.instructions, max(1000, room))
         room -= len(body)
+        files, used = _files_block(skill, files_room)
+        files_room -= used
         blocks.append(
             f"Skill « {skill.name} »{state}, nommé dans le message — {skill.description}\n"
             f"S'il demande de l'appliquer, suis ces instructions ; s'il demande de le "
             f"modifier, update_skill : « append » pour ajouter, « old_text » (recopié de ce "
             f"texte) et « new_text » pour changer un passage.\n"
-            f"<skill name=\"{skill.name}\">\n{body}\n</skill>")
+            f"<skill name=\"{skill.name}\">\n{body}\n</skill>"
+            + (f"\n{files}" if files else ""))
     return "\n\n".join(blocks)
 
 
@@ -389,9 +714,17 @@ class SkillCall:
 
     text: str
     is_error: bool = False
-    # created, updated, deleted, used ; None quand rien n'a été fait
+    # created, updated, deleted, used, ran ; None quand rien n'a été fait
     action: Optional[str] = None
     skill: Optional[Dict[str, Any]] = None
+    # Fichiers créés ou modifiés par un script (chemins complets) : le chat en montre
+    # les cartes sous la réponse
+    files: List[str] = field(default_factory=list)
+
+    def with_note(self, note: str) -> "SkillCall":
+        """Le même résultat, une note devant son texte."""
+        return SkillCall(f"{note}{self.text}", self.is_error, self.action, self.skill,
+                         list(self.files))
 
 
 def _arg(arguments: Dict[str, Any], *names: str) -> str:
@@ -404,37 +737,215 @@ def _arg(arguments: Dict[str, Any], *names: str) -> str:
     return ""
 
 
+def _search_result(text: str, query: str, where: str, tabular: bool) -> str:
+    found, count = search_text(text, query, tabular)
+    if found:
+        plural = "s" if count > 1 else ""
+        return (f"{where}, lignes qui contiennent « {query} » ({count} trouvée{plural}) :\n\n"
+                f"{found}")
+    head = "\n".join((text or "").splitlines()[:5])
+    return (f"{where} : aucune ligne ne contient « {query} ». Ses premières lignes, pour "
+            f"voir comment il est écrit :\n\n{head}")
+
+
+def _skill_matches(library: SkillLibrary, skill: Skill, query: str) -> str:
+    """
+    Lignes des instructions et des fichiers texte du skill qui contiennent query,
+    rangées par fichier (MODEL_TEXT_MAX caractères en tout). Les documents (PDF,
+    Word…) ne sont pas parcourus : leur texte s'extrait, parfois par OCR ; ils se
+    cherchent un par un, avec file.
+    """
+    blocks: List[str] = []
+    skipped: List[str] = []
+    room = MODEL_TEXT_MAX
+    sources: List[Tuple[str, str, bool]] = [("instructions", skill.instructions, False)]
+    for relative, _size in skill.files():
+        if file_kind(relative) == "document":
+            skipped.append(relative)
+            continue
+        if not skill.is_text(relative):
+            continue
+        try:
+            text = library.read_file(skill.name, relative)
+        except (SkillError, OSError):
+            continue
+        sources.append((relative, text, PurePosixPath(relative).suffix.lower() in _TABULAR))
+    for label, text, tabular in sources:
+        found, count = search_text(text, query, tabular)
+        if not count:
+            continue
+        if room <= 0:
+            blocks.append(f"[… aussi dans {label} : cherche-y avec use_skill, file et query]")
+            continue
+        plural = "s" if count > 1 else ""
+        block = f"{label} ({count} trouvée{plural}) :\n{found[:room]}"
+        room -= len(block)
+        blocks.append(block)
+    head = f"Lignes du skill « {skill.name} » qui contiennent « {query} »"
+    if not blocks:
+        text = f"{head} : aucune, ni dans ses instructions ni dans ses fichiers texte."
+    else:
+        text = f"{head} :\n\n" + "\n\n".join(blocks)
+    if skipped:
+        text += (f"\nDocuments non parcourus (use_skill avec file et query) : "
+                 f"{', '.join(skipped)}.")
+    return text
+
+
 def _use(library: SkillLibrary, arguments: Dict[str, Any]) -> SkillCall:
     skill = library.require(_arg(arguments, "name", "skill"))
     wanted = _arg(arguments, "file", "path")
+    query = _arg(arguments, "query", "search")
+    part = arguments.get("part")
     if wanted:
-        text = library.read_file(skill.name, wanted)
-        return SkillCall(f"Fichier « {wanted} » du skill « {skill.name} » :\n\n"
-                         f"{_clip(text, MODEL_TEXT_MAX)}", action="used",
+        try:
+            text = library.read_file(skill.name, wanted)
+        except SkillError as exc:
+            if exc.key != "skills.error.fileNotFound":
+                raise
+            # Fichier inventé avant d'avoir lu le skill (« REF-081.md » pour une fiche
+            # produit) : ses instructions et ses fichiers, plutôt qu'une erreur. Le vrai
+            # modèle ne relisait pas le skill après l'erreur, et suivait sans ses règles
+            missing = (f"Le skill « {skill.name} » n'a pas de fichier « {wanted} ». Voici "
+                       "ses instructions et ses fichiers : suis-les.\n\n")
+            again = {"name": skill.name, **({"query": query} if query else {})}
+            return _use(library, again).with_note(missing)
+        found = skill.find_file(wanted) or wanted
+        where = f"Fichier « {found} » du skill « {skill.name} »"
+        if query:
+            tabular = PurePosixPath(found).suffix.lower() in _TABULAR
+            return SkillCall(_search_result(text, query, where, tabular), action="used",
+                             skill=skill.summary())
+        return SkillCall(f"{where} :\n\n{_part_text(text, part)}", action="used",
                          skill=skill.summary())
+    if query:
+        # Une recherche sans fichier, souvent avant d'avoir lu le skill (« REF-081 ») :
+        # ses instructions et ses fichiers, puis les lignes trouvées partout. Le vrai
+        # modèle, qui ne recevait que les lignes des instructions (aucune), cherchait
+        # ensuite le catalogue sur le disque et ne le trouvait pas
+        full = _use(library, {"name": skill.name})
+        return SkillCall(f"{full.text}\n\n{_skill_matches(library, skill, query)}",
+                         action="used", skill=skill.summary())
     if not skill.enabled:
         note = ("Ce skill est désactivé (panneau Skills) : applique-le seulement si "
                 "l'utilisateur le demande.\n\n")
     else:
         note = ""
-    files = skill.files()
-    listed = ""
-    if files:
-        lines = "\n".join(f"- {path} ({max(1, size // 1024)} Ko)" for path, size in files[:40])
-        listed = (f"\n\nFichiers du skill (lis ceux que les instructions citent, avec "
-                  f"use_skill et « file ») :\n{lines}")
-    return SkillCall(f"{note}Skill « {skill.name} » — {skill.description}\n\n"
-                     f"{_clip(skill.instructions, MODEL_TEXT_MAX)}{listed}",
+    shown = _part_text(skill.instructions, part)
+    files = ""
+    if part in (None, "", 1, "1"):
+        files, _used = _files_block(skill, min(FILES_INLINE_MAX,
+                                               max(0, MODEL_TEXT_MAX - len(shown))))
+    return SkillCall(f"{note}Skill « {skill.name} » — {skill.description}\n\n{shown}"
+                     + (f"\n\n{files}" if files else ""),
                      action="used", skill=skill.summary())
 
 
-def _create(library: SkillLibrary, arguments: Dict[str, Any], origin: str) -> SkillCall:
+# ── Fichiers joints (création, modification) ─────────────────────────────────
+
+
+@dataclass
+class Attachments:
+    """
+    Fichiers joints, pour create_skill et update_skill : ceux du message en cours
+    (rangés d'office dans le skill qu'il crée ou modifie, sauf si le modèle dit
+    lesquels), puis ceux des messages d'avant (seulement quand il les nomme).
+    Chaque fichier : (chemin sur le PC, nom affiché).
+    """
+
+    message: List[Tuple[str, str]] = field(default_factory=list)
+    conversation: List[Tuple[str, str]] = field(default_factory=list)
+
+    @staticmethod
+    def of(paths: Sequence[str]) -> List[Tuple[str, str]]:
+        """Chemins → (chemin, nom du fichier)."""
+        return [(path, os.path.basename(path)) for path in paths if path]
+
+
+def _names(value: Any) -> List[str]:
+    """Liste de noms de fichiers, telle que le modèle la donne (liste, ou texte
+    séparé par des virgules)."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        items: List[Any] = re.split(r"[,;\n]+", value)
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        items = [value]
+    names = []
+    for item in items:
+        if isinstance(item, dict):
+            item = item.get("name") or item.get("path") or item.get("file") or ""
+        text = str(item or "").strip().strip("«»\"'`").strip()
+        if text:
+            names.append(text)
+    return names
+
+
+def _attached(arguments: Dict[str, Any], attachments: Optional[Attachments],
+              key: str = "files") -> Tuple[Dict[str, str], List[str]]:
+    """
+    Fichiers joints à ranger dans le skill : {chemin dans le skill: chemin sur le
+    PC}, et les noms donnés par le modèle qui ne sont pas des fichiers joints.
+
+    Sans « files », ceux du message en cours ; avec, ceux qu'il nomme (par leur
+    nom, ou un chemin relatif qui dit où les ranger : « references/catalogue.csv »).
+    Jamais d'autres fichiers du PC : un skill exporté les emporterait avec lui.
+    """
+    if attachments is None:
+        return {}, []
+    value = arguments.get(key)
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return {shown: path for path, shown in attachments.message
+                if path and shown and os.path.isfile(path)}, []
+    known = [(path, shown) for path, shown in [*attachments.message, *attachments.conversation]
+             if path and shown and os.path.isfile(path)]
+    chosen: Dict[str, str] = {}
+    missing: List[str] = []
+    for name in _names(value):
+        normalized = name.replace("\\", "/")
+        wanted = fold(normalized.rsplit("/", 1)[-1])
+        match = next(((path, shown) for path, shown in known
+                      if wanted in (fold(shown), fold(os.path.basename(path)))), None)
+        if match is None:
+            missing.append(name)
+            continue
+        path, shown = match
+        # « references/catalogue.csv » : rangé là ; un chemin du PC, sous son nom
+        relative = None if Path(name).is_absolute() else _safe_relative(normalized)
+        target = relative if relative and "/" in relative else shown
+        chosen[target] = path
+    return chosen, missing
+
+
+def _missing_note(missing: Sequence[str], attachments: Optional[Attachments]) -> str:
+    if not missing:
+        return ""
+    known = [name for _path, name in [*(attachments.message if attachments else []),
+                                      *(attachments.conversation if attachments else [])]]
+    listed = ", ".join(dict.fromkeys(known)) or "aucun"
+    return (f" Pas parmi les fichiers joints, donc pas ajoutés : {', '.join(missing)} "
+            f"(fichiers joints : {listed}).")
+
+
+def _create(library: SkillLibrary, arguments: Dict[str, Any], origin: str,
+            attachments: Optional[Attachments] = None) -> SkillCall:
     name = _arg(arguments, "name", "skill")
     description = _arg(arguments, "description")
     instructions = _arg(arguments, "instructions", "content", "body")
+    files, missing = _attached(arguments, attachments)
     skill = library.create(name, description, instructions, origin=origin)
     renamed = "" if skill.name == name else f" (nom normalisé : « {skill.name} »)"
-    return SkillCall(f"Skill « {skill.name} » créé{renamed}.", action="created",
+    added = ""
+    if files:
+        try:
+            skill = library.add_files(skill.name, files)
+            added = f" Fichiers rangés dans le skill : {', '.join(sorted(files))}."
+        except SkillError as exc:
+            added = f" Fichiers joints non ajoutés : {exc.for_model()}"
+    return SkillCall(f"Skill « {skill.name} » créé{renamed}.{added}"
+                     f"{_missing_note(missing, attachments)}", action="created",
                      skill=skill.summary())
 
 
@@ -491,11 +1002,20 @@ def _edited(name: str, text: str, arguments: Dict[str, Any]) -> Tuple[Optional[s
     return text, ""
 
 
-def _update(library: SkillLibrary, arguments: Dict[str, Any]) -> SkillCall:
+def _update(library: SkillLibrary, arguments: Dict[str, Any],
+            attachments: Optional[Attachments] = None) -> SkillCall:
     current = library.require(_arg(arguments, "name", "skill"))
     new_name = _arg(arguments, "new_name", "rename")
     description = _arg(arguments, "description") or None
     instructions = _arg(arguments, "instructions", "content", "body") or None
+    files, missing = _attached(arguments, attachments)
+    removed = _names(arguments.get("remove_files"))
+    # Fichiers à retirer : ils existent tous, sinon rien n'est modifié
+    for relative in removed:
+        if current.find_file(relative) is None:
+            listed = ", ".join(path for path, _size in current.files()) or "aucun"
+            return SkillCall(f"Le skill « {current.name} » n'a pas de fichier « {relative} » "
+                             f"(ses fichiers : {listed}) : rien n'est modifié.", is_error=True)
     targeted = bool(_arg(arguments, "append", "add") or _arg(arguments, "old_text", "replace",
                                                                "old"))
     if targeted and instructions is not None:
@@ -524,15 +1044,75 @@ def _update(library: SkillLibrary, arguments: Dict[str, Any]) -> SkillCall:
                 "tout le skill, redonne « instructions » en entier avec « rewrite » à true.",
                 is_error=True)
         changes.append("instructions")
-    if not new_name and description is None and instructions is None:
+    if not new_name and description is None and instructions is None and not files \
+            and not removed:
         return SkillCall("Rien à modifier : donne append, old_text et new_text, new_name, "
-                         "description ou instructions.", is_error=True)
-    skill = library.update(current.name, name=new_name or None, description=description,
-                           instructions=instructions)
+                         "description, instructions, files ou remove_files."
+                         f"{_missing_note(missing, attachments)}", is_error=True)
+    skill = current
+    if new_name or description is not None or instructions is not None:
+        skill = library.update(current.name, name=new_name or None, description=description,
+                               instructions=instructions)
     changed = [label for label, value in (("nom", new_name), ("description", description))
                if value] + changes
-    return SkillCall(f"Skill « {skill.name} » modifié ({', '.join(changed)}).",
+    if files:
+        skill = library.add_files(skill.name, files)
+        changed.append("fichiers ajoutés : " + ", ".join(sorted(files)))
+    if removed:
+        gone = [skill.find_file(relative) or relative for relative in removed]
+        skill = library.remove_files(skill.name, removed)
+        changed.append("fichiers retirés : " + ", ".join(gone))
+    return SkillCall(f"Skill « {skill.name} » modifié ({', '.join(changed)})."
+                     f"{_missing_note(missing, attachments)}",
                      action="updated", skill=skill.summary())
+
+
+def _script_args(value: Any) -> List[str]:
+    """Arguments d'un script, tels que le modèle les donne : liste, ou ligne de commande
+    (« fiche.json --ecrire », guillemets compris)."""
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return [str(item) for item in value if item is not None and str(item) != ""]
+    return [double or single or bare for double, single, bare
+            in re.findall(r'"([^"]*)"|\'([^\']*)\'|(\S+)', str(value).strip())]
+
+
+def _script_inputs(value: Any) -> Dict[str, str]:
+    """Fichiers texte à écrire avant le lancement (« files ») : objet nom → contenu, ou
+    liste d'objets {name, content}."""
+    if isinstance(value, dict):
+        return {str(name): "" if text is None else str(text) for name, text in value.items()}
+    if isinstance(value, (list, tuple)):
+        found = {}
+        for item in value:
+            if isinstance(item, dict) and (item.get("name") or item.get("path")):
+                found[str(item.get("name") or item.get("path"))] = str(
+                    item.get("content") or item.get("text") or "")
+        return found
+    return {}
+
+
+def _run_script(library: SkillLibrary, arguments: Dict[str, Any],
+                confirm: Optional[Callable[[Skill, str, List[str]], bool]],
+                attachments: Optional[Attachments],
+                should_stop: Optional[Callable[[], bool]]) -> SkillCall:
+    """run_skill_script : le script est vérifié (il existe, il se lance ici), l'accord de
+    l'utilisateur demandé, puis il tourne dans le dossier de travail du skill."""
+    skill, script, _command = skill_scripts.resolve(
+        library, _arg(arguments, "name", "skill"), _arg(arguments, "script", "file", "path"))
+    args = _script_args(arguments.get("args", arguments.get("arguments")))
+    if confirm is None or not confirm(skill, script, args):
+        return SkillCall(REFUSED_SCRIPT.format(script=" ".join([script, *args]),
+                                               name=skill.name), is_error=True)
+    joined = [*attachments.message, *attachments.conversation] if attachments else []
+    done = skill_scripts.run(library, skill.name, script, args, attachments=joined,
+                             inputs=_script_inputs(arguments.get("files")),
+                             should_stop=should_stop)
+    # « ⚠️ » : un lancement qui n'a pas abouti est un appel en échec (ligne de l'outil)
+    text = done.for_model() if done.ok else f"⚠️ {done.for_model()}"
+    return SkillCall(text, is_error=not done.ok, action="ran", skill=skill.summary(),
+                     files=list(done.produced))
 
 
 def _delete(library: SkillLibrary, arguments: Dict[str, Any],
@@ -547,11 +1127,18 @@ def _delete(library: SkillLibrary, arguments: Dict[str, Any],
 
 def call_skill_tool(library: Optional[SkillLibrary], name: str, arguments: Any,
                     origin: str = "chat",
-                    confirm_delete: Optional[Callable[[Skill], bool]] = None) -> SkillCall:
+                    confirm_delete: Optional[Callable[[Skill], bool]] = None,
+                    attachments: Optional[Attachments] = None,
+                    confirm_script: Optional[Callable[[Skill, str, List[str]], bool]] = None,
+                    should_stop: Optional[Callable[[], bool]] = None) -> SkillCall:
     """Exécute un outil skills ; une erreur devient un résultat lisible par le modèle.
 
     confirm_delete(skill) : demande l'accord de l'utilisateur, vrai s'il accepte
-    (sans elle, aucune suppression).
+    (sans elle, aucune suppression). attachments : fichiers joints au message et à
+    la conversation, que create_skill et update_skill rangent dans le skill, et qu'un
+    script trouve dans son dossier de travail. confirm_script(skill, script, args) :
+    l'accord avant chaque lancement d'un script (sans elle, aucun) ; should_stop : vrai
+    quand l'utilisateur arrête la réponse, le script s'arrête aussi.
     """
     if library is None:
         return SkillCall("Les skills ne sont pas disponibles.", is_error=True)
@@ -560,11 +1147,13 @@ def call_skill_tool(library: Optional[SkillLibrary], name: str, arguments: Any,
         if name == "use_skill":
             return _use(library, data)
         if name == "create_skill":
-            return _create(library, data, origin)
+            return _create(library, data, origin, attachments)
         if name == "update_skill":
-            return _update(library, data)
+            return _update(library, data, attachments)
         if name == "delete_skill":
             return _delete(library, data, confirm_delete)
+        if name == SCRIPT_TOOL:
+            return _run_script(library, data, confirm_script, attachments, should_stop)
     except SkillError as exc:
         return SkillCall(f"Erreur : {exc.for_model()}", is_error=True)
     except OSError as exc:
@@ -577,30 +1166,45 @@ def run_for_chat(library: Optional[SkillLibrary], tool_name: str, arguments: Dic
                  on_tool_call: Optional[Callable[[str, Dict[str, Any]], None]] = None,
                  on_tool_result: Optional[Callable[[str, Dict[str, Any], str], None]] = None,
                  on_tool_confirm: Optional[Callable[[Dict[str, Any], Dict[str, Any]], str]] = None,
-                 on_skill: Optional[Callable[[str, Dict[str, Any]], None]] = None) -> str:
+                 on_skill: Optional[Callable[[str, Dict[str, Any]], None]] = None,
+                 attachments: Optional[Attachments] = None,
+                 on_document: Optional[Callable[[str], None]] = None,
+                 should_stop: Optional[Callable[[], bool]] = None) -> str:
     """
     Outil skills de la boucle du chat (AIEngine.process_query_stream) : la ligne de
-    l'outil, l'accord de l'utilisateur avant une suppression (fenêtre, et téléphone
-    pour un message du téléphone : ChatService._confirm_tool, demande
-    « delete_skill »), puis on_skill(action, skill) pour un skill créé, modifié ou
-    supprimé (la fenêtre en montre la carte sous la réponse). Renvoie le texte
-    rendu au modèle.
+    l'outil, l'accord de l'utilisateur avant une suppression ou le lancement d'un
+    script (fenêtre, et téléphone pour un message du téléphone :
+    ChatService._confirm_tool, demandes « delete_skill » et « run_skill_script »),
+    puis on_skill(action, skill) pour un skill créé, modifié ou supprimé (la fenêtre
+    en montre la carte sous la réponse), on_document(chemin) pour un fichier qu'un
+    script a produit (sa carte). Renvoie le texte rendu au modèle.
     """
     if on_tool_call:
         on_tool_call(tool_name, arguments)
 
-    def confirm(skill: Skill) -> bool:
+    def ask(info: Dict[str, Any], details: Dict[str, Any], what: str) -> bool:
         if on_tool_confirm is None:
             return False
-        info = {"kind": "delete_skill", "server": "My_AI", "tool": "delete_skill",
-                "title": skill.name, "description": skill.description, "destructive": True}
         try:
-            return on_tool_confirm(info, {"name": skill.name}) in ("once", "always")
+            return on_tool_confirm(info, details) in ("once", "always")
         except Exception as exc:  # pylint: disable=broad-except
-            logger.warning("Accord pour supprimer un skill impossible : %s", exc)
+            logger.warning("Accord pour %s impossible : %s", what, exc)
             return False
 
-    result = call_skill_tool(library, tool_name, arguments, origin="chat", confirm_delete=confirm)
+    def confirm(skill: Skill) -> bool:
+        info = {"kind": "delete_skill", "server": "My_AI", "tool": "delete_skill",
+                "title": skill.name, "description": skill.description, "destructive": True}
+        return ask(info, {"name": skill.name}, "supprimer un skill")
+
+    def confirm_script(skill: Skill, script: str, args: List[str]) -> bool:
+        # Pas de « toujours » : chaque lancement attend son accord
+        info = {"kind": SCRIPT_TOOL, "server": "My_AI", "tool": script, "title": skill.name,
+                "description": skill.description, "destructive": True}
+        return ask(info, {"args": list(args)}, "lancer un script")
+
+    result = call_skill_tool(library, tool_name, arguments, origin="chat", confirm_delete=confirm,
+                             attachments=attachments, confirm_script=confirm_script,
+                             should_stop=should_stop)
     if on_tool_result:
         try:
             on_tool_result(tool_name, arguments, result.text)
@@ -611,6 +1215,12 @@ def run_for_chat(library: Optional[SkillLibrary], tool_name: str, arguments: Dic
             on_skill(result.action, result.skill)
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("Callback skill échoué : %s", exc)
+    if on_document and result.files:
+        for path in result.files[:PRODUCED_CARDS_MAX]:
+            try:
+                on_document(path)
+            except Exception as exc:  # pylint: disable=broad-except
+                logger.warning("Callback document échoué : %s", exc)
     return result.text
 
 
@@ -624,9 +1234,11 @@ def tool_target(name: str, arguments: Any) -> str:
 
 
 __all__ = [
-    "CHAT_TOOLS", "CODE_TOOLS", "DESCRIPTION_MAX", "REFUSED", "SAVING_TOOLS",
-    "SKILL_TOOL_NAMES",
-    "SkillCall", "call_skill_tool", "command_skill", "commands", "expand_command",
-    "listing", "mentions_skills", "named_block", "named_skills", "prompt_block",
-    "run_for_chat", "tool_target", "topic_block", "wants_skill_tools",
+    "CHAT_TOOLS", "CODE_TOOLS", "DESCRIPTION_MAX", "REFUSED", "REFUSED_SCRIPT", "SAVING_TOOLS",
+    "SCRIPT_TOOL", "SKILL_TOOL_NAMES",
+    "Attachments", "SkillCall", "call_skill_tool", "command_skill", "commands",
+    "expand_command", "files_block", "listing", "mentions_skills", "named_block",
+    "named_skills", "prompt_block", "run_for_chat", "search_text", "tool_state",
+    "tool_target", "topic_block", "wants_script_tool", "wants_skill_tools",
+    "without_script_tool",
 ]

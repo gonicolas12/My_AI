@@ -171,7 +171,23 @@ export interface SkillDeleteConfirmView {
   source: string | null;
 }
 
-export type ConfirmView = DeleteConfirmView | ToolConfirmView | SkillDeleteConfirmView;
+/** Lancement d'un script d'un skill demandé par le modèle (outil run_skill_script) */
+export interface SkillScriptConfirmView {
+  confirm_id: string;
+  kind: 'run_skill_script';
+  /** Nom du skill */
+  name: string;
+  /** Script, chemin relatif au skill */
+  tool: string;
+  description: string | null;
+  /** args : arguments du script */
+  arguments: Record<string, unknown>;
+  /** « mobile » : demandé depuis le téléphone, qui peut aussi répondre */
+  source: string | null;
+}
+
+export type ConfirmView =
+  DeleteConfirmView | ToolConfirmView | SkillDeleteConfirmView | SkillScriptConfirmView;
 
 export interface ConversationSnapshot {
   conversation_id: string | null;

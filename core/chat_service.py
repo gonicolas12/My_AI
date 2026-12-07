@@ -104,6 +104,9 @@ _FAILED_TOOL_STARTS = ("❌", "⚠️", "Erreur", "[Erreur", "[Suppression annul
                        "[Appel refusé")
 # Demande d'accord sans réponse : refusée au bout de ce délai (s)
 _CONFIRM_TIMEOUT = 300.0
+# Demandes d'accord des outils skills (ChatService._confirm_tool) : suppression d'un
+# skill, lancement d'un de ses scripts ; les autres sont celles des outils MCP
+_SKILL_CONFIRMS = ("delete_skill", "run_skill_script")
 _URL_RE = re.compile(r"https?://[^\s)\]]+")
 
 # Un texte sans aucune de ces marques ne cite aucun chemin (cf. utils/path_links)
@@ -276,6 +279,8 @@ def tool_label(tool_name: str, args: Dict[str, Any], mcp_manager: Any = None) ->
         "create_skill": {"name": skill_target("create_skill", args)},
         "update_skill": {"name": skill_target("update_skill", args)},
         "delete_skill": {"name": skill_target("delete_skill", args)},
+        "run_skill_script": {"name": skill_target("run_skill_script", args),
+                             "script": str(args.get("script") or "")},
         "synthesis": {},
     }
     if tool_name not in params:
@@ -1070,6 +1075,8 @@ class ChatService:
 
         # Documents injectés : ceux joints à la conversation affichée
         self._sync_visible_documents()
+        # Fichiers joints : un skill créé ou modifié par ce message les range chez lui
+        self._sync_skill_attachments(request)
 
         # « génère un fichier calcul.py » : un fichier de code. « Crée un fichier
         # PDF… » est un document : la réponse normale l'écrit avec l'outil
@@ -1148,6 +1155,25 @@ class ChatService:
         # edit_document ouvre le vrai fichier : il lui faut le chemin
         if hasattr(engine, "set_attached_documents"):
             engine.set_attached_documents(paths)
+
+    def _sync_skill_attachments(self, request: _Request) -> None:
+        """Déclare au moteur les fichiers joints au message et à la conversation
+        (chemin, nom affiché) : create_skill et update_skill les rangent dans le
+        skill (core/skill_tools.Attachments)."""
+        engine = self._engine
+        if not hasattr(engine, "set_skill_attachments"):
+            return
+        message = [(path, display_name(path)) for path, _type in request.attachments
+                   if isinstance(path, str) and path]
+        conversation = []
+        with self._lock:
+            entries = list(self._history)
+        for entry in entries:
+            for item in entry.get("attachments") or []:
+                if isinstance(item, (list, tuple)) and item and isinstance(item[0], str) \
+                        and item[0]:
+                    conversation.append((item[0], display_name(item[0])))
+        engine.set_skill_attachments(message, conversation)
 
     # ── Réponse en streaming ────────────────────────────────────────────────
 
@@ -1360,9 +1386,10 @@ class ChatService:
 
     def _confirm_tool(self, request: _Request, info: Dict[str, Any],
                       arguments: Dict[str, Any]) -> str:
-        """Accord avant un outil de serveur MCP qui peut modifier quelque chose, ou
-        avant la suppression d'un skill (info["kind"] « delete_skill » : title est
-        le nom du skill, description la sienne).
+        """Accord avant un outil de serveur MCP qui peut modifier quelque chose, avant
+        la suppression d'un skill (info["kind"] « delete_skill » : title est le nom du
+        skill, description la sienne), ou avant le lancement d'un script d'un skill
+        (« run_skill_script » : title le skill, tool le script, arguments ses args).
 
         Demandé à la fenêtre et, pour un message du téléphone, au téléphone : la
         première réponse l'emporte. Renvoie « once », « always » (outil toujours
@@ -1372,11 +1399,11 @@ class ChatService:
         confirm_id = uuid4().hex
         done = threading.Event()
         mobile = request.source == "mobile" and self._bridge_active()
-        kind = "delete_skill" if info.get("kind") == "delete_skill" else "mcp_tool"
+        kind = info.get("kind") if info.get("kind") in _SKILL_CONFIRMS else "mcp_tool"
         view = {
             "confirm_id": confirm_id,
             "kind": kind,
-            "name": str(info.get("title") or "") if kind == "delete_skill" else None,
+            "name": str(info.get("title") or "") if kind in _SKILL_CONFIRMS else None,
             "server": str(info.get("server") or ""),
             "tool": str(info.get("tool") or ""),
             "title": info.get("title") or None,

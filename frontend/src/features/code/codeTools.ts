@@ -43,10 +43,18 @@ const TOOLS: Record<string, { icon: LucideIcon; label: MessageKey }> = {
   create_skill: { icon: Puzzle, label: 'code.tool.create_skill' },
   update_skill: { icon: Puzzle, label: 'code.tool.update_skill' },
   delete_skill: { icon: Puzzle, label: 'code.tool.delete_skill' },
+  run_skill_script: { icon: SquareTerminal, label: 'code.tool.run_skill_script' },
 };
 
 /** Longueur d'une commande ou d'un motif dans le libellé */
 const TARGET_LENGTH = 80;
+
+/** Script d'un skill et ses arguments, sur une ligne (« scripts/controler.py fiche.json ») */
+function scriptLine(input: Record<string, unknown>): string {
+  const script = typeof input.script === 'string' ? input.script : '';
+  const args = Array.isArray(input.args) ? input.args.map(String) : [];
+  return [script, ...args].join(' ');
+}
 
 export function codeToolIcon(name: string): LucideIcon {
   return TOOLS[name]?.icon ?? Wrench;
@@ -65,6 +73,7 @@ export function codeToolTarget(tool: Pick<CodeToolCall, 'name' | 'input'>): stri
   else if (tool.name === 'search_memory') target = value('query');
   else if (tool.name === 'remember_fact' || tool.name === 'forget_fact') target = value('fact');
   else if (tool.name.endsWith('_skill')) target = value('name');
+  else if (tool.name === 'run_skill_script') target = scriptLine(input);
   else target = value('path') || (tool.name === 'list_dir' ? '.' : '');
   const line = target.replace(/\s+/g, ' ').trim();
   return line.length > TARGET_LENGTH ? `${line.slice(0, TARGET_LENGTH)}…` : line;

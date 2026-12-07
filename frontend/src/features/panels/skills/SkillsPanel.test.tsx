@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '../../../components/ui/Tooltip';
 import type { SkillSummary, SkillView } from '../../../lib/api';
+import { closeAttachmentPreview, useAttachmentPreview } from '../../../stores/attachmentPreview';
 import { usePanels } from '../../../stores/panels';
 import { applySkillsChanged, showSkill, useSkills } from '../../../stores/skills';
 import { skillName } from './skillName';
@@ -20,6 +21,9 @@ const api = vi.hoisted(() => ({
   uploadSkill: vi.fn(),
   exportSkill: vi.fn(),
   exportSkills: vi.fn(),
+  addSkillFiles: vi.fn(),
+  uploadSkillFile: vi.fn(),
+  removeSkillFiles: vi.fn(),
 }));
 vi.mock('../../../lib/api', () => ({
   api,
@@ -61,7 +65,11 @@ const view = (skill: SkillSummary, extra: Partial<SkillView> = {}): SkillView =>
   ...skill,
   instructions: '# Étapes\n\n- Saluer\n- Conclure',
   meta: { license: 'MIT' },
-  files: [{ path: 'modeles/relance.md', size: 2048 }],
+  files: [
+    { path: 'modeles/relance.md', size: 2048 },
+    { path: 'tarifs.csv', size: 512 },
+  ],
+  folder: `C:\\My_AI\\data\\skills\\${skill.name}`,
   ...extra,
 });
 
@@ -121,6 +129,110 @@ describe('panneau Skills', () => {
     expect(within(pane).getByText('MIT')).toBeInTheDocument();
     expect(within(pane).getByText(/Créé dans le chat/)).toBeInTheDocument();
     expect(within(pane).getByText(/« \/redaction-mail »/)).toBeInTheDocument();
+  });
+
+  it('ouvre l’aperçu d’un fichier du skill au clic, ses voisins à côté', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByText('Rédige des e-mails professionnels.'));
+    const pane = await screen.findByRole('region', { name: 'redaction-mail' });
+    await user.click(within(pane).getByRole('button', { name: /tarifs\.csv/ }));
+    const preview = useAttachmentPreview.getState();
+    expect(preview.open).toBe(true);
+    expect(preview.index).toBe(1);
+    expect(
+      preview.items.map((item) => (item.kind === 'document' ? `${item.path} | ${item.title}` : '')),
+    ).toEqual([
+      'C:\\My_AI\\data\\skills\\redaction-mail\\modeles\\relance.md | modeles/relance.md',
+      'C:\\My_AI\\data\\skills\\redaction-mail\\tarifs.csv | tarifs.csv',
+    ]);
+    closeAttachmentPreview();
+  });
+
+  it('joint des fichiers à un nouveau skill, à l’enregistrement', async () => {
+    const user = userEvent.setup();
+    const created = view({ ...MAIL, id: 'id-neuf', name: 'fiche' }, { files: [] });
+    api.createSkill.mockResolvedValue(created);
+    api.uploadSkillFile.mockImplementation((_id: string, _file: Blob, name: string) =>
+      Promise.resolve({ ...created, files: [{ path: name, size: 3 }] }),
+    );
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /Nouveau skill/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau skill' });
+    expect(within(dialog).getByText(/Aucun fichier/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^Nom/), 'fiche');
+    await user.type(within(dialog).getByLabelText(/^Description/), 'Fiche produit.');
+    await user.type(within(dialog).getByLabelText(/^Instructions/), '- Lis catalogue.csv');
+    await user.upload(within(dialog).getByTestId('skill-files-input'), [
+      new File(['a,b'], 'catalogue.csv'),
+      new File(['x'], 'regles.md'),
+    ]);
+    expect(within(dialog).getByText('catalogue.csv')).toBeInTheDocument();
+    // Un fichier joint par erreur se retire avant l'enregistrement
+    await user.click(within(dialog).getByRole('button', { name: 'Ne pas joindre « regles.md »' }));
+    expect(within(dialog).queryByText('regles.md')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() => expect(api.uploadSkillFile).toHaveBeenCalledTimes(1));
+    expect(api.uploadSkillFile).toHaveBeenCalledWith('id-neuf', expect.any(File), 'catalogue.csv');
+    expect(api.createSkill).toHaveBeenCalledBefore(api.uploadSkillFile);
+    await waitFor(() => expect(api.skill).toHaveBeenCalledWith('id-neuf'));
+  });
+
+  it('joint au skill les fichiers glissés sur le formulaire, sans les importer', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /Nouveau skill/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nouveau skill' });
+    const section = within(dialog).getByRole('region', { name: 'Fichiers' });
+    const file = new File(['a,b'], 'catalogue.csv');
+    const transfer = {
+      types: ['Files'],
+      files: [file],
+      items: [{ kind: 'file', webkitGetAsEntry: (): unknown => null, getAsFile: () => file }],
+      dropEffect: 'none',
+    };
+    fireEvent.dragOver(section, { dataTransfer: transfer });
+    fireEvent.drop(section, { dataTransfer: transfer });
+    expect(await within(dialog).findByText('catalogue.csv')).toBeInTheDocument();
+    expect(within(dialog).getByText('nouveau')).toBeInTheDocument();
+    // Le panneau, derrière, n'importe rien
+    expect(api.uploadSkill).not.toHaveBeenCalled();
+    expect(api.importSkills).not.toHaveBeenCalled();
+  });
+
+  it('retire et ajoute des fichiers d’un skill existant (dialogue du système)', async () => {
+    const user = userEvent.setup();
+    shell.canPickFiles.mockReturnValue(true);
+    shell.pickFiles.mockResolvedValue(['C:\\Users\\moi\\references', 'C:\\Users\\moi\\tarifs.csv']);
+    api.updateSkill.mockImplementation((id: string) =>
+      Promise.resolve(view(id === MAIL.id ? MAIL : REVIEW)),
+    );
+    api.removeSkillFiles.mockResolvedValue(view(MAIL));
+    api.addSkillFiles.mockResolvedValue(view(MAIL));
+    renderPanel();
+    await screen.findByText('redaction-mail');
+    const row = screen.getByText('redaction-mail').closest('li')!;
+    await user.click(within(row).getByRole('button', { name: 'Modifier' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Modifier le skill' });
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Retirer « modeles/relance.md »' }),
+    );
+    expect(within(dialog).getByText('retiré à l’enregistrement'.replace('’', "'"))).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: /Joindre des fichiers/ }));
+    expect(shell.pickFiles).toHaveBeenCalledWith('All');
+    // Même nom qu'un fichier du skill : il le remplace
+    expect(await within(dialog).findByText('remplace l’actuel'.replace('’', "'"))).toBeVisible();
+    expect(within(dialog).getByText('references')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Enregistrer' }));
+    await waitFor(() =>
+      expect(api.addSkillFiles).toHaveBeenCalledWith(MAIL.id, [
+        'C:\\Users\\moi\\references',
+        'C:\\Users\\moi\\tarifs.csv',
+      ]),
+    );
+    expect(api.removeSkillFiles).toHaveBeenCalledWith(MAIL.id, ['modeles/relance.md']);
+    expect(api.removeSkillFiles).toHaveBeenCalledBefore(api.addSkillFiles);
+    shell.canPickFiles.mockReturnValue(false);
   });
 
   it('crée un skill à la main, nom normalisé sous le champ', async () => {

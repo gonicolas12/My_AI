@@ -101,11 +101,21 @@ def register(api: FastAPI, app: "DesktopApp", server: "DesktopServer") -> None:
             folder = None
         return [folder] if folder else []
 
+    def skill_files() -> List[str]:
+        """Dossier des skills : un clic sur un fichier d'un skill en ouvre l'aperçu."""
+        skills = getattr(app, "skills", None)
+        folder = getattr(skills, "folder", None)
+        try:
+            root = folder() if callable(folder) else None
+        except Exception:  # pylint: disable=broad-except
+            root = None
+        return [root] if root else []
+
     def showable(path: str) -> bool:
         """Fichier que la fenêtre peut afficher : connu de la conversation, de
         la zone de tâche des agents ou de la page Code, produit par l'appli,
         envoyé par la page (image collée), copie d'un document de la Mémoire,
-        ou fichier qu'une réponse cite par son chemin."""
+        fichier d'un skill, ou fichier qu'une réponse cite par son chemin."""
         if not path or not os.path.isfile(path):
             return False
         normalized = local_files.normalize(path)
@@ -117,7 +127,7 @@ def register(api: FastAPI, app: "DesktopApp", server: "DesktopServer") -> None:
             known = getattr(app, name, None)
             if known is not None and normalized in known():
                 return True
-        allowed = roots() + [str(local_files.UPLOAD_DIR)] + memory_originals()
+        allowed = roots() + [str(local_files.UPLOAD_DIR)] + memory_originals() + skill_files()
         if any(local_files.is_inside(path, root) for root in allowed):
             return True
         cites = getattr(chat, "cites_path", None)

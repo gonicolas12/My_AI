@@ -1,17 +1,23 @@
 /*
  * Volet d'un skill, à droite du panneau Skills (clic sur un skill, ou sur la
  * carte d'une réponse qui l'a créé ou modifié) : sa description, ses
- * instructions rendues, les autres champs de son SKILL.md et ses fichiers.
+ * instructions rendues, les autres champs de son SKILL.md et ses fichiers. Un
+ * clic sur un fichier l'ouvre dans la fenêtre d'aperçu, au-dessus du panneau,
+ * ses voisins à côté (‹ k/n ›).
  */
 
-import { FileText, LoaderCircle, Pencil, Puzzle, Trash2, X } from 'lucide-react';
+import { LoaderCircle, Pencil, Puzzle, Trash2, X } from 'lucide-react';
+import { createElement } from 'react';
 
 import { Button, IconButton } from '../../../components/ui/Button';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../../components/ui/Menu';
 import { type MessageKey, useT } from '../../../i18n';
 import type { SkillOrigin, SkillView } from '../../../lib/api';
 import { formatSize, formatWhen } from '../../../lib/format';
+import { openAttachmentPreview } from '../../../stores/attachmentPreview';
 import { Markdown } from '../../chat/markdown/Markdown';
+import { fileIcon } from '../../preview/fileIcon';
+import { skillFiles } from './skillFiles';
 import { EXPORT_FORMATS, exportSkill } from './transfer';
 
 const ORIGINS: Record<SkillOrigin, MessageKey> = {
@@ -75,16 +81,27 @@ export function SkillDetail({ skill, error, onClose, onEdit, onDelete }: SkillDe
             <h3 className="mt-4 mb-1.5 text-2xs font-semibold tracking-wide text-fg-3 uppercase">
               {t('skills.detail.files')}
             </h3>
-            <ul className="space-y-1">
-              {skill.files.map((file) => (
-                <li key={file.path} className="flex items-center gap-2 text-sm">
-                  <FileText size={14} className="shrink-0 text-fg-3" aria-hidden />
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs" title={file.path}>
-                    {file.path}
-                  </span>
-                  <span className="shrink-0 text-xs text-fg-3 tabular-nums">
-                    {formatSize(file.size)}
-                  </span>
+            <ul className="-mx-2">
+              {skill.files.map((file, index) => (
+                <li key={file.path}>
+                  <button
+                    type="button"
+                    onClick={() => openAttachmentPreview(skillFiles(skill), index)}
+                    title={t('skills.detail.openFile', { name: file.path })}
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-start text-sm transition-colors duration-150 hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                  >
+                    {createElement(fileIcon(file.path), {
+                      size: 14,
+                      className: 'shrink-0 text-fg-3',
+                      'aria-hidden': true,
+                    })}
+                    <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">
+                      {file.path}
+                    </span>
+                    <span className="shrink-0 text-xs text-fg-3 tabular-nums">
+                      {formatSize(file.size)}
+                    </span>
+                  </button>
                 </li>
               ))}
             </ul>

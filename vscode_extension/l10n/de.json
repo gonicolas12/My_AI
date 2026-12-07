@@ -65,6 +65,7 @@
   "Creating the skill {target}": "Erstellt den Skill {target}",
   "Updating the skill {target}": "Ändert den Skill {target}",
   "Deleting the skill {target}": "Löscht den Skill {target}",
+  "Skill script: {target}": "Skript des Skills: {target}",
   "Input": "Argumente",
   "Output": "Ergebnis",
   "(empty)": "(leer)",

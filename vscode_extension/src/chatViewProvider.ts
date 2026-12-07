@@ -756,6 +756,7 @@ function getWebviewStrings(): Record<string, string> {
     'code.tool.create_skill': t('Creating the skill {target}'),
     'code.tool.update_skill': t('Updating the skill {target}'),
     'code.tool.delete_skill': t('Deleting the skill {target}'),
+    'code.tool.run_skill_script': t('Skill script: {target}'),
     'code.tool.input': t('Input'),
     'code.tool.output': t('Output'),
     'code.tool.empty': t('(empty)'),

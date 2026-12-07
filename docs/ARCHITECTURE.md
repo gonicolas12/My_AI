@@ -362,7 +362,9 @@ Architecture:
 ├─ skills=…                 # section « Skills » du prompt (skills activés),
 │                           #   avec use_skill, create_skill, update_skill,
 │                           #   delete_skill : seulement quand des skills
-│                           #   existent ou que le message en parle
+│                           #   existent ou que le message en parle ;
+│                           #   run_skill_script quand un skill activé a
+│                           #   un script
 ├─ build_system_prompt(...)  # Prompt système avec doc des outils, format
 │                           #   <tool_use>{...}</tool_use> et section
 │                           #   « Mémoire » (CodeMemory.prompt_block)
@@ -672,6 +674,10 @@ Rôle:
 │    dossiers ; archives piégées écartées (« .. », absolus, __MACOSX) ; tailles
 │    bornées ; nom déjà pris : SkillConflict (ask), replace ou keep (nom-2)
 ├─ export / export_all : .zip et .skill (dossier du skill), .md (SKILL.md seul)
+├─ add_files / add_paths / remove_files : fichiers joints (formulaire, chat, Code)
+│    ou retirés, limites d'un import, jamais de SKILL.md ; read_file : texte d'un
+│    fichier, documents extraits (processors/attachments.py, gardés en cache) ;
+│    Skill.find_file : chemin relatif, complet, inventé ou nom seul → son fichier
 ├─ add_listener : chaque changement, d'où qu'il vienne → skills.changed (fenêtre)
 └─ library() : une bibliothèque par processus (moteur, fenêtre, Relay, Code)
 ```
@@ -680,14 +686,34 @@ Rôle:
 ```python
 Rôle:
 ├─ CHAT_TOOLS (schémas Ollama) / CODE_TOOLS (format <tool_use>) :
-│    use_skill, create_skill, update_skill, delete_skill
+│    use_skill, create_skill, update_skill, delete_skill, run_skill_script
+│    (celui-ci seulement quand un skill activé a un script : wants_script_tool)
 ├─ wants_skill_tools : offerts si des skills existent ou si le message en parle
 │    (mots des 12 langues) ; sinon outils et prompt d'avant, à l'octet près
 ├─ prompt_block : skills activés (« - `nom` : description »), 30 au plus
 ├─ named_skills / named_block : instructions d'un skill nommé dans le message
+├─ files_block : fichiers du skill (liste, texte des courts que les instructions
+│    citent) avec ses instructions ; use_skill file / part / query (search_text)
 ├─ expand_command : « /nom demande » → « Avec le skill nom : demande » (skill nommé)
-└─ call_skill_tool / run_for_chat : exécution, accord avant une suppression
-   (confirm.request delete_skill), on_skill → carte de la réponse
+└─ call_skill_tool / run_for_chat : exécution, fichiers joints au message rangés
+   dans le skill (Attachments), accord avant une suppression ou un script
+   (confirm.request delete_skill, run_skill_script), on_skill → carte de la
+   réponse, on_document → cartes des fichiers qu'un script a produits
+```
+
+**`core/skill_scripts.py`** - Scripts des skills
+```python
+Rôle:
+├─ interpreter : Python de My_AI (.py, -X utf8 ; python.exe à côté de
+│    pythonw.exe), node, bash (Git, jamais celui de WSL), PowerShell, cmd
+├─ resolve : skill, script (Skill.find_file) et commande ; SkillError avant
+│    tout accord (script inconnu, pas un script, interpréteur absent)
+└─ run : dans outputs/skills/<nom>/ (copie du skill sans SKILL.md, refaite pour
+   ce qui a changé ; fichiers joints ; fichiers texte du modèle), sans console,
+   au plus RUN_TIMEOUT (300 s), arrêt de l'arbre de processus (taskkill /T,
+   killpg) sur délai ou arrêt de la réponse ; ScriptRun.for_model : sortie et
+   erreurs (12 000 caractères), code de sortie, module Python manquant,
+   fichiers créés ou modifiés. Pas de bac à sable : l'accord est la garde
 ```
 
 **`core/web_cache.py`** - Cache web
@@ -887,10 +913,15 @@ Un hub par processus (get_code_hub), qui survit aux redémarrages du Relay :
 ├─ Skills (core/skill_tools.py, _skills_for) : outils offerts quand des skills
 │   existent ou que le message en parle (section « Skills » du prompt
 │   système, refaite quand les skills changent) ; « /nom demande » déroulé,
-│   skill nommé joint au message ; un skill créé ou modifié laisse sa carte
-│   (champ skill de l'appel : page Code de la fenêtre) ; delete_skill attend
-│   l'accord sur sa carte (_host_approval : allow-once / deny, depuis les
-│   trois surfaces, refus sans réponse en 5 min)
+│   skill nommé joint au message (instructions et fichiers) ; fichiers joints
+│   au message rangés dans le skill créé ou modifié (run.attachments) ; un
+│   read_file / open_file introuvable dans le projet se lit dans un skill de
+│   la réponse (_HubTools._skill_file) ; un skill créé ou modifié laisse sa carte
+│   (champ skill de l'appel : page Code de la fenêtre) ; delete_skill et
+│   run_skill_script (vérifié avant : skill_scripts.resolve) attendent
+│   l'accord sur leur carte (_host_approval : allow-once / deny, depuis les
+│   trois surfaces, refus sans réponse en 5 min) ; un script s'arrête avec la
+│   réponse
 ├─ Mémoire (core/code_memory.py, quand l'appli en a une) : une demande
 │   (« retiens que… », « oublie que… ») est faite avant la réponse (le modèle
 │   lit quoi, avec les derniers échanges affichés, _recent_exchanges), avec
@@ -1458,7 +1489,7 @@ Chaque événement : type, conversation_id, message_id, seq (croissant), payload
 ├─ Chat : message.user (source desktop ou mobile), assistant.start / token /
 │  thinking / thinking_done / done / error / interrupted
 ├─ Outils et fichiers : tool.call, tool.result, confirm.request (delete_file,
-│  mcp_tool, delete_skill), document.created, skill.saved (cartes des skills
+│  mcp_tool, delete_skill, run_skill_script), document.created, skill.saved (cartes des skills
 │  créés ou modifiés par la réponse), image.progress, image.created. tool.call porte « at », sa
 │  place dans le texte en caractères (len() de Python), que la page convertit
 │  en indice JavaScript, un emoji y comptant pour deux (parts.ts, textIndex)
@@ -1511,10 +1542,11 @@ Rôle: Pipeline du chat, pour la fenêtre et pour le mobile (fenêtre ouverte ou
 │  édition et suppression confirmée (« supprimer aussi le message d'origine »)
 ├─ Prompts (prompts.py, via core/prompt_library.py) : templates et commandes /xxx
 ├─ Skills (skills.py, api_skills.py, via core/skills.py) : liste, volet du skill
-│  (instructions rendues, fichiers, autres champs), formulaire, activation,
-│  import (dialogue, glisser-déposer, navigateur : /api/skills/upload) avec la
-│  question des noms pris, export .zip / .skill / .md ; ouvert sur un skill par
-│  la carte d'une réponse (stores/skills.ts)
+│  (instructions rendues, fichiers cliquables → fenêtre d'aperçu, autres
+│  champs), formulaire (fichiers joints ou retirés : /api/skills/{id}/files…),
+│  activation, import (dialogue, glisser-déposer, navigateur :
+│  /api/skills/upload) avec la question des noms pris, export .zip / .skill /
+│  .md ; ouvert sur un skill par la carte d'une réponse (stores/skills.ts)
 ├─ Relay : démarrage (Ctrl+R), état de chaque tunnel, QR code (qr.py), URL et
 │  chaîne de connexion VS Code
 ├─ Aide (F1) et palette de commandes (Ctrl+K, cmdk)

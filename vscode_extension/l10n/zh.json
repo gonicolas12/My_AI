@@ -65,6 +65,7 @@
   "Creating the skill {target}": "创建技能 {target}",
   "Updating the skill {target}": "修改技能 {target}",
   "Deleting the skill {target}": "删除技能 {target}",
+  "Skill script: {target}": "技能脚本：{target}",
   "Input": "参数",
   "Output": "结果",
   "(empty)": "（空）",

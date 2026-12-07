@@ -65,6 +65,7 @@
   "Creating the skill {target}": "Создание навыка {target}",
   "Updating the skill {target}": "Изменение навыка {target}",
   "Deleting the skill {target}": "Удаление навыка {target}",
+  "Skill script: {target}": "Скрипт навыка: {target}",
   "Input": "Аргументы",
   "Output": "Результат",
   "(empty)": "(пусто)",

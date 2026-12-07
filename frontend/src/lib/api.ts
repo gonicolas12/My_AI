@@ -463,7 +463,10 @@ export interface SkillSummary {
 export interface SkillView extends SkillSummary {
   instructions: string;
   meta: Record<string, string>;
+  /** Autres fichiers, chemins relatifs au dossier du skill (« / ») */
   files: { path: string; size: number }[];
+  /** Dossier du skill, chemin complet (aperçu d'un de ses fichiers) */
+  folder: string;
 }
 
 export interface SkillFields {
@@ -845,6 +848,19 @@ export const api = {
     post<{ path: string }>(`/api/skills/${enc(id)}/export`, { format, path }),
   exportSkills: (path: string | null) =>
     post<{ path: string }>('/api/skills/export', { format: 'zip', path }),
+  /** Fichiers ou dossiers du PC ajoutés au skill (dialogue, glisser-déposer dans la fenêtre) */
+  addSkillFiles: (id: string, paths: string[]) =>
+    post<SkillView>(`/api/skills/${enc(id)}/files`, { paths }),
+  /** Fichier sans chemin (navigateur) ajouté au skill sous ce nom */
+  uploadSkillFile: (id: string, file: Blob, name: string) => {
+    const form = new FormData();
+    form.append('file', file, name);
+    form.append('path', name);
+    return post<SkillView>(`/api/skills/${enc(id)}/files/upload`, form);
+  },
+  /** Fichiers retirés du skill (chemins relatifs à son dossier) */
+  removeSkillFiles: (id: string, paths: string[]) =>
+    post<SkillView>(`/api/skills/${enc(id)}/files/remove`, { paths }),
 
   mcp: () => request<McpListing>('GET', '/api/mcp'),
   setMcpEnabled: (name: string, enabled: boolean) =>

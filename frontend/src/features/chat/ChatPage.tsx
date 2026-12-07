@@ -7,7 +7,11 @@ import { isGenerating } from '../../stores/chatReducer';
 import { PreviewPane } from '../preview/PreviewPane';
 import { useAutoOpenArtifacts } from '../preview/useAutoOpen';
 import { Composer } from './Composer';
-import { ConfirmDeleteDialog, ConfirmDeleteSkillDialog } from './ConfirmDeleteDialog';
+import {
+  ConfirmDeleteDialog,
+  ConfirmDeleteSkillDialog,
+  ConfirmSkillScriptDialog,
+} from './ConfirmDeleteDialog';
 import { ConfirmToolDialog } from './ConfirmToolDialog';
 import { HomeScreen } from './HomeScreen';
 import { Thread } from './Thread';
@@ -45,6 +49,7 @@ export function ChatPage() {
       <PreviewPane page="chat" />
       <ConfirmDeleteDialog />
       <ConfirmDeleteSkillDialog />
+      <ConfirmSkillScriptDialog />
       <ConfirmToolDialog />
     </div>
   );

@@ -170,11 +170,12 @@ au modèle jusqu'à ce qu'il produise une réponse finale.
 | `use_skill` | Lire les instructions d'un skill (ou un de ses fichiers). Exécuté sur le PC. |
 | `create_skill` / `update_skill` | Créer ou modifier un skill. Exécuté sur le PC. |
 | `delete_skill` | Supprimer un skill. Exécuté sur le PC. ⚠ |
+| `run_skill_script` | Lancer un script d'un skill (`scripts/…`), dans le dossier de travail du skill sur le PC, quand ses instructions le demandent. Exécuté sur le PC. ⚠ |
 
 ⚠ = demande l'approbation explicite de l'utilisateur (modal, ou boutons
 dans la carte de l'outil pour un message tapé sur le PC ou le téléphone ;
-pour `delete_skill`, boutons dans la carte de l'outil, d'où que vienne le
-message).
+pour `delete_skill` et `run_skill_script`, boutons dans la carte de l'outil,
+d'où que vienne le message, à chaque lancement d'un script).
 
 **Skills** : les skills de My_AI (savoir-faire réutilisables au format
 ouvert SKILL.md) marchent aussi dans cette vue. Le modèle

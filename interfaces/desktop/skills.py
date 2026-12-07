@@ -2,9 +2,9 @@
 Skills de la fenêtre (panneau Skills)
 
 Savoir-faire réutilisables au format SKILL.md (core/skills.py) : liste,
-détail, création à la main, modification, activation, suppression, import
-(.md, .zip, .skill, dossier) et export (.zip, .skill, SKILL.md seul, ou tous
-d'un coup). La bibliothèque est celle du processus, que le chat et la
+détail, création à la main, modification, fichiers ajoutés ou retirés,
+activation, suppression, import (.md, .zip, .skill, dossier) et export (.zip,
+.skill, SKILL.md seul, ou tous d'un coup). La bibliothèque est celle du processus, que le chat et la
 conversation Code modifient aussi : chaque changement, d'où qu'il vienne, est
 publié à la fenêtre (skills.changed), qui relit le panneau ouvert.
 """
@@ -83,6 +83,23 @@ class SkillsService:
                      description=fields.get("description"),
                      instructions=fields.get("instructions"))
         return skill.view()
+
+    def add_files(self, skill_id: str, paths: Sequence[str], folder: str = "") -> Dict[str, Any]:
+        """Fichiers ou dossiers du PC ajoutés au skill (dialogue, glisser-déposer) ;
+        un fichier du même chemin est remplacé."""
+        return _run(self._library().add_paths, skill_id, list(paths), folder).view()
+
+    def add_upload(self, skill_id: str, relative: str, data: bytes) -> Dict[str, Any]:
+        """Fichier reçu sans chemin (navigateur) ajouté au skill, sous ce chemin."""
+        return _run(self._library().add_files, skill_id, {relative: data}).view()
+
+    def remove_files(self, skill_id: str, paths: Sequence[str]) -> Dict[str, Any]:
+        """Fichiers retirés du skill (chemins relatifs à son dossier)."""
+        return _run(self._library().remove_files, skill_id, list(paths)).view()
+
+    def folder(self) -> str:
+        """Dossier des skills (chemin complet) : la fenêtre en affiche les fichiers."""
+        return str(self._library().directory.resolve())
 
     def set_enabled(self, skill_id: str, enabled: bool) -> Dict[str, Any]:
         """Active ou désactive un skill (désactivé, le modèle ne le voit plus)."""

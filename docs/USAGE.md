@@ -268,9 +268,13 @@ description qui dit quand s'en servir, des instructions en Markdown, et parfois 
   désactiver, supprimer ; **importer** des fichiers `.md`, `.zip` ou `.skill`,
   aussi par glisser-déposer ; **exporter** en `.zip`, `.skill` ou SKILL.md seul,
   ou tous d'un coup.
-- **En parlant à My_AI**, dans le chat comme dans la conversation Code : « crée un skill qui… »,
-  « dans le skill revue-code, ajoute… », « supprime le skill pdf-outils » (il demande votre accord
-  avant).
+- **Fichiers d'un skill** (références, modèles, documents, scripts) : joints dans le formulaire
+  (bouton **Joindre des fichiers**, ou glissés dessus), retirés d'un clic ; dans le volet d'un
+  skill, un clic sur un fichier ouvre son aperçu. My_AI les lit (PDF, Word, Excel compris), et
+  lance les scripts quand les instructions le demandent, avec votre accord à chaque fois.
+- **En parlant à My_AI**, dans le chat comme dans la conversation Code : « crée un skill qui… »
+  (les fichiers joints au message vont dans le skill), « dans le skill revue-code, ajoute… »,
+  « supprime le skill pdf-outils » (il demande votre accord avant).
 - **Pour s'en servir** : My_AI l'applique de lui-même quand votre demande correspond à sa
   description ; ou nommez-le (« avec le skill redaction-mail-pro… ») ; ou tapez
   `/redaction-mail-pro votre demande`.
@@ -1560,9 +1564,10 @@ L'extension officielle **My_AI Relay** est publiée sur le **Marketplace VS Code
 | `edit_file` | Remplacement par correspondance exacte (`replace_all` optionnel) | **Modal** |
 | `run_command` | Commande shell exécutée dans le workspace, sortie capturée | **Modal** |
 | `search_memory` | Recherche dans la mémoire de My_AI (faits, documents du panneau Mémoire), exécutée sur le PC | Auto |
-| `use_skill` | Lit les instructions d'un skill (ou un de ses fichiers), sur le PC | Auto |
-| `create_skill` / `update_skill` | Crée ou modifie un skill, sur le PC | Auto |
+| `use_skill` | Lit les instructions d'un skill, ou un de ses fichiers (en entier, par parties, ou les lignes qui contiennent un texte), sur le PC | Auto |
+| `create_skill` / `update_skill` | Crée ou modifie un skill (fichiers joints au message compris), sur le PC | Auto |
 | `delete_skill` | Supprime un skill, sur le PC | **Carte** |
+| `run_skill_script` | Lance un script d'un skill, sur le PC, dans le dossier de travail du skill (offert quand un skill activé a un script) | **Carte**, à chaque lancement |
 
 Les outils skills ne sont offerts au modèle que quand des skills existent ou que le message en parle ; une suppression attend l'accord sur la carte de l'outil (**Autoriser une fois** / **Refuser**), dans VS Code, sur le PC et sur le téléphone. Sur la page Code du PC, un skill créé ou modifié a sa carte cliquable sous la réponse ; dans VS Code et sur le téléphone, seulement la ligne de l'outil. Voir [SKILLS.md](SKILLS.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
 
