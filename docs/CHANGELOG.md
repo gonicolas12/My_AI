@@ -1,5 +1,66 @@
 # 📋 CHANGELOG - My Personal AI
 
+# 🚀 Version 9.4.0 — Skills (7 Décembre 2026)
+
+### My_AI apprend des savoir-faire réutilisables au format ouvert SKILL.md, avec leurs fichiers et leurs scripts, dans le chat comme dans la conversation Code ; le menu « / » dit d'où vient chaque commande, et les boutons du bas de la barre latérale sont réordonnés
+
+Une façon de faire (rédiger un mail professionnel, relire du code selon ses règles, sortir une fiche produit d'un catalogue) se réexpliquait à chaque conversation, ou tenait dans un prompt qu'il fallait penser à appeler. My_AI a maintenant des **skills** : un nom, une description qui dit quand s'en servir, des instructions en Markdown, et au besoin des fichiers et des scripts, au **format ouvert SKILL.md** ([agentskills.io](https://agentskills.io)). Un skill écrit à ce format s'importe tel quel, et un skill de My_AI s'exporte. Le nouveau **panneau Skills** (pièce de puzzle, en bas de la barre latérale) les crée, les modifie, les active, les importe et les exporte, et l'on peut tout faire **en parlant à My_AI** : « crée un skill qui… », « dans le skill revue-code, ajoute une règle… », « supprime le skill… » (avec accord). My_AI applique un skill **de lui-même** quand la demande correspond à sa description, quand on le **nomme**, ou par **`/nom demande`**, dans le chat (fenêtre, téléphone) comme dans la conversation Code (page Code, téléphone, VS Code). Il **lit les fichiers** d'un skill (CSV, Markdown, PDF, Word, Excel, PowerPoint) et **lance ses scripts**, après un **accord demandé à chaque lancement**. Le menu **« / »** porte un badge **Prompt**, **Skill** ou **MCP** sur chaque suggestion. Côté fenêtre, le bas de la barre latérale se lit Réglages, lecture automatique, Connecteurs MCP, Mémoire, Prompts, Skills, et l'**export de la conversation** monte en haut à droite du chat, à gauche de l'Aide. L'outil de calcul remarche sous Python 3.14.
+
+## 🧩 Skills — `core/skills.py`, `core/skill_tools.py`, `interfaces/desktop/skills.py`, `interfaces/desktop/api_skills.py`, `frontend/src/features/panels/skills/` (nouveaux)
+
+- **Bibliothèque au format SKILL.md** (`SkillLibrary`) : un dossier par skill dans `data/skills/<nom>/` (ignoré par git), avec son `SKILL.md` (en-tête YAML `name` et `description`, puis les instructions) et ses fichiers. Les champs que My_AI ne lit pas (`license`, `metadata`, `allowed-tools`…) sont gardés tels quels et repartent à l'export. 100 % local.
+- **Panneau Skills** (`SkillsPanel`, aussi par Ctrl+K › « Skills ») : nouveau skill (le nom enregistré s'affiche pendant la saisie, Ctrl+Entrée enregistre), volet d'un skill à droite (description, origine, instructions rendues, fichiers, autres champs), interrupteur qui le propose ou non à My_AI, **Importer** (`.md`, `.zip`, `.skill`, ou un dossier glissé sur le panneau ; un nom déjà pris demande **Remplacer** ou **Garder les deux**) et **Exporter** (archive `.zip`, fichier `.skill`, `SKILL.md` seul, ou **Tout exporter**). Un `.md` sans en-tête s'importe aussi : son nom vient du premier titre, sa description du premier paragraphe.
+- **Trois façons de l'appliquer** : de lui-même, quand la demande correspond à la description (outil `use_skill`, qui lit les instructions à ce moment-là : seuls le nom et la description des skills activés accompagnent chaque échange) ; **nommé** dans le message (« avec le skill redaction-mail-pro, écris à Paul »), ses instructions arrivent avec le message ; par **`/nom demande`**, la bulle gardant ce qui a été tapé.
+- **En parlant à My_AI** (`create_skill`, `update_skill`, `delete_skill`) : « Crée un skill qui m'aide à rédiger des comptes rendus de réunion » choisit un nom, écrit la description et les instructions. Une **suppression attend l'accord**, dans la fenêtre ou, pour un message du téléphone, en carte sur le téléphone ; sans réponse au bout de 5 minutes, rien n'est supprimé.
+- **Carte du skill** (`SkillCard`) : dans la fenêtre, un skill créé ou modifié par une réponse a sa carte sous elle, dans le chat comme sur la page Code. Un clic ouvre le panneau sur lui.
+- **Modifier sans rien perdre** : `update_skill` **ajoute** à la fin (`append`) ou **remplace un passage** (`old_text` / `new_text`), et refuse un texte complet qui perdrait plus de 30 % du skill. À « ajoute une règle » sur un skill de 33 lignes, le vrai modèle n'en renvoyait que 13 à 18, en annonçant la règle ajoutée. Une modification annoncée sans avoir été enregistrée est relancée une fois.
+- **Le skill est appliqué, pas raconté** : après un skill lu, la réponse écrit ce que la demande veut en suivant ses instructions (les consignes habituelles faisaient décrire le mail au lieu de l'écrire), et la boucle d'outils ne fait pas son plan interne quand un skill est appliqué : avec `/redaction-mail-pro Écris à Paul…`, le mail finissait dans un fichier 8 fois sur 8.
+- **Skills ou mémoire** (`asks_memory`, `names_a_skill`) : une demande qui vise un skill va au skill (« Oublie le skill pdf-outils » le supprime, « Retiens dans le skill revue-code que… » le modifie ; la mémoire répondait « rien à oublier »), « Retiens que… » reste à la mémoire, et un message qui parle d'un skill n'est plus lu par la mémoire sans demande : elle en tirait des consignes pour toutes les réponses.
+- **Sans skill, rien ne change** : tant qu'aucun skill n'existe et que le message n'en parle pas, les outils offerts au modèle et son prompt sont ceux d'avant, à l'octet près. Avec le vrai `my_ai`, outils exécutés : création 2 sur 2, modification 4 sur 4, skill long modifié 4 sur 4 sans perte, suppression avec accord 3 sur 3, `/nom` 3 sur 3, mail via un skill 10 sur 10.
+
+## 📎 Fichiers et scripts d'un skill — `core/skill_scripts.py` (nouveau), `core/skill_tools.py`
+
+- **My_AI lit les fichiers d'un skill** : avec les instructions, il reçoit la liste des fichiers et le texte des fichiers courts qu'elles citent ; `use_skill` lit un fichier en entier, par parties (`part`), ou seulement les lignes qui contiennent ce qu'il cherche (`query`, l'en-tête d'un CSV vient avec). **PDF, Word, Excel et PowerPoint** sont lus (texte extrait, OCR compris, gardé en cache). Avant, le vrai modèle cherchait ces fichiers sur le disque, à des chemins inventés : 0 réponse juste sur 3 sans nommer le skill ; après, 10 sur 10 dans le chat et 4 sur 4 dans la conversation Code.
+- **Joindre des fichiers** : section **Fichiers** du formulaire (bouton, glisser-déposer, dossiers compris ; rien n'est écrit avant Enregistrer), ou en parlant à My_AI : les fichiers joints au message qui crée ou modifie un skill y vont (« Crée un skill fiche-produit à partir de ce catalogue » + `catalogue.csv`), « Retire le fichier logo.png du skill… » aussi. Limites d'un import : 500 fichiers, 50 Mo en tout, 10 Mo par fichier.
+- **Les consulter** : dans le volet d'un skill, un clic sur un fichier ouvre son aperçu au-dessus du panneau, avec ses voisins à côté.
+- **Scripts lancés avec accord** (`run_skill_script`) : quand les instructions demandent un script (« `python scripts/controler.py fiche.json` »), My_AI le lance **après un accord donné à chaque lancement**, sans « toujours » : une fenêtre montre le script, son skill et ses arguments (`ConfirmSkillScriptDialog`), une carte sur le téléphone, la carte de l'outil dans la conversation Code. Il tourne dans `outputs/skills/<nom>/` (copie du skill, fichiers joints), 5 minutes au plus, et s'arrête avec la réponse ; le modèle reçoit sa sortie, et les fichiers produits ont leur carte. Python de My_AI pour un `.py`, node, bash, PowerShell ou cmd pour les autres. **Pas de bac à sable** : un script tourne avec vos droits, et l'accord est la garde. Vrai modèle, skill qui vérifie un numéro CAS : accepté, bon script, bons arguments et verdict juste 6 fois sur 6 ; refusé, ni autre outil ni résultat inventé 6 fois sur 6.
+
+## ⌨️ Menu « / » — `frontend/src/features/chat/SlashMenu.tsx`, `relay/static/app.js`, `vscode_extension/media/chat.js`
+
+- Chaque suggestion porte un badge **Prompt**, **Skill** ou **MCP**, dans la fenêtre, sur le téléphone et dans VS Code (champ `kind` de `/api/prompts/commands` et de `/api/prompts` du Relay).
+- Un skill du même nom qu'un prompt n'est plus caché : « /mail » propose le prompt `/mail` et le skill sous **`/skill:mail`**, et « /skill: » liste tous les skills sous cette forme.
+
+## 🧭 Barre latérale et en-tête — `frontend/src/features/shell/`
+
+- Les boutons du bas de la barre latérale se lisent, de gauche à droite : **Réglages**, **lecture automatique**, **Connecteurs MCP**, **Mémoire**, **Prompts**, **Skills** (nouveau, pièce de puzzle).
+- L'**export de la conversation** quitte la barre latérale pour l'en-tête du chat, **en haut à droite**, à gauche de l'Aide : il exporte la conversation affichée (`ExportMenu`).
+
+## 💻 Conversation Code — `relay/code_hub.py`
+
+- Les cinq outils des skills y existent, exécutés sur le PC comme `search_memory`. Supprimer un skill ou lancer un script attend l'accord sur la carte de l'outil (**Autoriser une fois** / **Refuser**), dans la fenêtre, sur le téléphone et dans VS Code ; la première réponse compte.
+- Les « /commande » de la bibliothèque de prompts et des serveurs MCP y sont enfin déroulées comme dans le chat : le menu « / » de VS Code les proposait toutes, mais seuls les skills l'étaient, et le modèle recevait « /commande texte » tel quel.
+
+## 🧩 Extension VS Code 1.8.2
+
+- **1.8.0** : les skills dans la conversation Code (lignes « Lecture du skill… », « Création du skill… »…), dans le menu « / », et l'accord de suppression sur la carte de l'outil.
+- **1.8.1** : textes seulement.
+- **1.8.2** : scripts des skills (ligne « Script du skill : … », accord sur la carte à chaque lancement) et badges Prompt, Skill, MCP du menu « / », avec `/skill:nom`.
+
+## 🐛 Correctifs & divers
+
+- **Outil de calcul** : sous Python 3.14, chaque appel de `calculate` rendait « Erreur calcul : module 'ast' has no attribute 'Num' », et le modèle calculait de tête. `local_math` lit un nombre comme `ast.Constant` ; chaînes et booléens restent refusés (`tools/local_tools.py`, `tests/test_local_math.py`).
+- **Textes** : l'interface (12 langues), l'extension VS Code, le texte donné au modèle, les commentaires et les docs parlent de My_AI pour lui-même (« au format ouvert SKILL.md », « (à droite) »…). Les 16 fonctions d'assistance du résumé de documents s'appellent `…_structured` (`models/mixins/document_analysis.py`).
+- **Dialogues de fichiers** : le test qui passe les filtres au validateur de pywebview, dans les 12 langues, couvre aussi l'import et les exports des skills (un nom de filtre avec un point faisait refuser tout le dialogue).
+
+#### Autres changements
+
+- Version du projet → **9.4.0** (`config.yaml`, lanceurs `launch.bat` / `launch.sh` / `launch_unified.py`, API REST, exports de conversation, scheduler, workflows, page Agents, `CustomAIModel`, tests de charge, docs) ; `frontend/dist` reconstruit.
+- Nouveaux tests : `test_skills.py`, `test_skill_tools.py`, `test_skill_scripts.py`, `test_local_math.py` ; interface : `SkillsPanel`, `ConfirmSkillScriptDialog`, et les cas ajoutés à `Composer`, `Header`, `Sidebar`, `AssistantMessage` et `CodeTurn`.
+- Documentation : nouvelle `SKILLS.md` ; MEMORY (skills ou mémoire), PROMPT_LIBRARY (skills ou prompts, `/skill:nom`), ARCHITECTURE, MCP_INTEGRATION (outils intégrés), USAGE, FAQ, INSTALLATION, les deux README, `core/README.md`, `data/README.md`, `outputs/README.md` (`outputs/skills/`) et les README de l'extension.
+- La démonstration (`tools/interface_web/demo_server.py`) a ses skills : créer, modifier, supprimer avec accord, lancer un script.
+
+---
+
 # 🚀 Version 9.3.0 — Connecteurs MCP & chat plus rapide (3 Décembre 2026)
 
 ### Les serveurs MCP se branchent depuis un menu, sur le PC ou par internet avec un compte, le chat demande l'accord avant un outil qui peut modifier quelque chose, et le premier message d'une conversation n'attend plus la lecture du prompt système

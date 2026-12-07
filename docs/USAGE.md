@@ -415,7 +415,7 @@ Commandes disponibles:
 ```bash
 Vous> statut
 
-État My Personal AI v9.3.0:
+État My Personal AI v9.4.0:
 - Modèle: CustomAI avec 10M tokens
 - Mémoire: 1,234,567 tokens utilisés / 10,485,760 max
 - Documents: 3 fichiers en mémoire
@@ -999,11 +999,11 @@ python main.py status
 
 # Output:
 ═══════════════════════════════════════════════
-  MY PERSONAL AI - System Status v9.3.0
+  MY PERSONAL AI - System Status v9.4.0
 ═══════════════════════════════════════════════
 
 🤖 AI Model: CustomAIModel
-📊 Version: 9.3.0
+📊 Version: 9.4.0
 💾 Context Manager: VectorMemory
 
 📈 Context Statistics:
@@ -1036,7 +1036,7 @@ python main.py status
 ```bash
 python main.py --version
 
-My Personal AI v9.3.0
+My Personal AI v9.4.0
 - Architecture: 100% Local
 - Context: 1,048,576 tokens (1M)
 - Interfaces: fenêtre (React + pywebview), CLI

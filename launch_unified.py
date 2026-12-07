@@ -283,7 +283,7 @@ def _parse_args(argv=None) -> argparse.Namespace:
 def main():
     """Point d'entrée principal"""
     args = _parse_args()
-    print("\n🚀 MY PERSONAL AI LAUNCHER UNIFIÉ v9.3.0\n")
+    print("\n🚀 MY PERSONAL AI LAUNCHER UNIFIÉ v9.4.0\n")
     print("=" * 50)
     print()
 

@@ -22,7 +22,7 @@ printf '%s/_/  /_/\\__, /___/_/  |_/___/   %s\n' "$ORANGE$BOLD" "$RESET"
 printf '%s       /____/                  %s\n' "$ORANGE$BOLD" "$RESET"
 printf '\n'
 printf '%s====================================%s\n' "$ORANGE" "$RESET"
-printf '%s           Version 9.3.0%s\n' "$BOLD" "$RESET"
+printf '%s           Version 9.4.0%s\n' "$BOLD" "$RESET"
 printf '%s====================================%s\n' "$ORANGE" "$RESET"
 printf '\n'
 
