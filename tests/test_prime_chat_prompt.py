@@ -422,7 +422,9 @@ def test_every_request_of_local_llm_stops_the_advance_reads():
 
     assert source.count("_resilient_post(") == 1
     assert "self.stop_advance_reads()\n        return _resilient_post(" in source
-    assert source.count("self._post(") >= 10
+    # 7 depuis le retrait de generate_thinking_stream et generate_with_tools_stream
+    # (aucun appelant), qui en comptaient trois
+    assert source.count("self._post(") >= 7
 
 
 def test_the_warmup_does_not_stop_the_advance_reads(monkeypatch):

@@ -8,7 +8,7 @@ Contenu principal
 ### Orchestration & Moteur IA
 
 - `ai_engine.py` — Moteur principal. Orchestration de tous les composants (mémoire de conversation, processeurs de fichiers, générateurs, gestion des requêtes, routage vers recherche web ou génération de code). Expose `process_text`, `process_message`, `process_query_stream` et plusieurs helpers privés. Délègue le tool-calling à `ChatOrchestrator`.
-- `chat_orchestrator.py` — `ChatOrchestrator` : boucle agentique avancée pour la page Chat. Remplace l'appel direct à `LocalLLM.generate_with_tools_stream()` dans `AIEngine.process_query_stream()`. Implémente trois design patterns :
+- `chat_orchestrator.py` — `ChatOrchestrator` : boucle agentique avancée pour la page Chat, appelée par `AIEngine.process_query_stream()`. Implémente trois design patterns :
   - **ReAct** (Reasoning + Acting) : boucle `Réfléchis → Agis → Observe` à chaque tour.
   - **Plan & Execute** : génération d'un plan structuré en étapes pour les requêtes > 55 caractères.
   - **Scratchpad persistant** : état interne (objectif, plan, étape, faits collectés, tours restants) injecté dans le system prompt sous forme de bloc XML.

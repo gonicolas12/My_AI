@@ -385,7 +385,7 @@ def test_informative_key_and_low_confidence_are_kept(kb):
 
     lines = kb.format_facts(kb.select_facts("bonjour"))
 
-    assert "- [preference] VS Code (confiance: 70%)" in lines
+    assert "- [preference] VS Code (confidence: 70%)" in lines
     assert "- [person] manager: Paul Martin" in lines
 
 

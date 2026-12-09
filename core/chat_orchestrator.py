@@ -741,8 +741,7 @@ class ChatOrchestrator:
     """
     Orchestrateur amélioré pour la page Chat.
 
-    Il remplace l'appel direct à LocalLLM.generate_with_tools_stream() dans
-    AIEngine.process_query_stream() et y ajoute :
+    Appelé par AIEngine.process_query_stream(), il apporte :
 
       1. Scratchpad structuré (plan + état + faits collectés)
       2. Limite de tours avec message forcé avant coupure
