@@ -5,6 +5,17 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.3] — 2026-12-09
+
+Tool results in English, for the model.
+
+### Changed
+- **Tool results.** What the extension sends back to the model after a tool
+  (file read, edit, search, command, active editor) is now written in
+  English, to match the instructions My_AI now gives its model. The details
+  of a tool card show that text as it is; replies stay in your language. It
+  works with earlier versions of My_AI too.
+
 ## [1.8.2] — 2026-12-07
 
 Skill scripts in the Code conversation, and a clearer « / » menu.
