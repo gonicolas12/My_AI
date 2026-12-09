@@ -3073,13 +3073,13 @@ class DocumentAnalysisMixin:
         combined_content = "\n\n".join([p["passage"] for p in passages[:3]])
 
         # Créer un prompt pour le LLM
-        summary_prompt = f"""Voici des extraits pertinents d'un document :
+        summary_prompt = f"""Here are relevant excerpts from a document:
 
 {combined_content[:2000]}
 
-Question de l'utilisateur : {question}
+User's question: {question}
 
-Génère une réponse claire et synthétique en français qui répond à la question en te basant sur ces extraits."""
+Write a clear and concise answer in the user's language that answers the question based on these excerpts."""
 
         try:
             # Utiliser le LLM pour générer un vrai résumé
@@ -3089,7 +3089,7 @@ Génère une réponse claire et synthétique en français qui répond à la ques
                 llm_response = self.local_llm.generate(
                     summary_prompt,
                     system_prompt=with_modelfile(
-                        "Réponds de manière concise et précise aux questions sur des documents.",
+                        "Answer questions about documents concisely and precisely.",
                         tools=False,
                     ),
                 )

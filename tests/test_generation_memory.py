@@ -103,8 +103,8 @@ def test_code_generator_gives_the_memory_to_the_model():
 
     assert code == "print('Bonjour Sophie')"
     (prompt,) = llm.prompts
-    assert "Ce que tu sais de l'utilisateur (sa mémoire)" in prompt
-    assert f"{_SOPHIE}\n\nGénère le code maintenant :" in prompt
+    assert "What you know about the user (their memory)" in prompt
+    assert f"{_SOPHIE}\n\nGenerate the code now:" in prompt
 
 
 def test_code_generator_prompt_is_unchanged_without_memory():
@@ -113,7 +113,7 @@ def test_code_generator_prompt_is_unchanged_without_memory():
     asyncio.run(CodeGenerator(llm=llm)._generate_with_ollama("un script", "python", {}))
 
     assert llm.prompts[0].endswith(
-        "- Structure claire et organisée\n\nGénère le code maintenant :"
+        "- Clear and organized structure\n\nGenerate the code now:"
     )
 
 
@@ -125,7 +125,7 @@ def test_document_writer_gets_the_memory():
     )
 
     assert content == "# CV\n\nSophie"
-    assert "CE QUE TU SAIS DE L'UTILISATEUR (sa mémoire)" in llm.prompts[0]
+    assert "WHAT YOU KNOW ABOUT THE USER (their memory)" in llm.prompts[0]
     assert _SOPHIE in llm.prompts[0]
 
 
@@ -134,7 +134,7 @@ def test_document_writer_prompt_is_unchanged_without_memory():
 
     asyncio.run(DocumentGenerator(llm=llm)._write_content("un rapport", "", "docx"))
 
-    assert "CE QUE TU SAIS DE L'UTILISATEUR" not in llm.prompts[0]
+    assert "WHAT YOU KNOW ABOUT THE USER" not in llm.prompts[0]
 
 
 # ── Branchement dans AIEngine ───────────────────────────────────────────────

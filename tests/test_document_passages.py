@@ -24,7 +24,7 @@ def test_numbered_section_is_selected():
     doc = _doc(50)
     result = select_passages(doc, "que dit la section 37 ?", 8000)
     assert "SECTION 37: TITRE 37" in result
-    assert result.startswith("[Document long : extraits choisis selon la question")
+    assert result.startswith("[Long document: excerpts chosen according to the question")
     assert len(result) < 8000 + 500
 
 

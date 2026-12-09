@@ -121,11 +121,13 @@ _REMEMBER_CONTEXT_CHARS = 800
 # Attente, la réponse finie, de ce que le modèle retient d'un message sans demande
 # (au-delà du délai de MemoryReader)
 _READ_LATER_SECONDS = 70
-# Note [Mémoire] (core/code_memory.py) que le modèle recopiait parfois à la fin de
+# Note [Memory] (core/code_memory.py) que le modèle recopiait parfois à la fin de
 # sa réponse : elle est pour lui, pas pour l'utilisateur. Il imite aussi le repère
-# devant une phrase à lui (« [Mémoire] J'ai retenu… ») : seul le repère part.
-_NOTE_TAG = "[Mémoire]"
-_NOTE_TAG_RE = re.compile(r"[ \t]*\[Mémoire\][ \t]*")
+# devant une phrase à lui (« [Memory] J'ai retenu… ») : seul le repère part.
+# « [Mémoire] » : l'ancien repère, encore dans les conversations enregistrées.
+_NOTE_TAG = "[Memory]"
+_NOTE_TAGS = (_NOTE_TAG, "[Mémoire]")
+_NOTE_TAG_RE = re.compile(r"[ \t]*\[(?:Memory|Mémoire)\][ \t]*")
 # Début de la note qui, recopié après le repère, en fait une copie
 _NOTE_ECHO_CHARS = 60
 
@@ -183,7 +185,7 @@ class _Run:
         # Accords demandés par le PC lui-même (suppression d'un skill) : la réponse
         # de l'utilisateur les rend (approve), jamais l'extension
         self.host_approvals: Dict[str, Any] = {}
-        # Note [Mémoire] ajoutée au message pour le modèle : sa copie est retirée de
+        # Note [Memory] ajoutée au message pour le modèle : sa copie est retirée de
         # la réponse (_without_note)
         self.note = ""
         # Fichiers joints au message, (chemin sur le PC, nom) : un skill créé ou
@@ -205,14 +207,16 @@ def _clip(text: Any, limit: int) -> str:
 
 def _without_note(text: str, note: str = "") -> str:
     """
-    La réponse sans la note [Mémoire] (note : celle donnée au modèle) qu'il y
+    La réponse sans la note [Memory] (note : celle donnée au modèle) qu'il y
     recopie parfois, même en cours d'écriture : ce qui suit la copie part. Un
     repère qu'il met devant une phrase à lui part seul, la phrase reste (sans
     note, il l'imitait, et toute sa réponse disparaissait). Le début d'un repère
-    en cours d'écriture (« [Mé ») attend la suite.
+    en cours d'écriture (« [Me ») attend la suite. L'ancien repère, « [Mémoire] »,
+    part de même.
     """
     text = text or ""
-    body = note[len(_NOTE_TAG):].strip() if note.startswith(_NOTE_TAG) else ""
+    tag = next((tag for tag in _NOTE_TAGS if note.startswith(tag)), "")
+    body = note[len(tag):].strip() if tag else ""
     position = 0
     while True:
         match = _NOTE_TAG_RE.search(text, position)
@@ -226,7 +230,7 @@ def _without_note(text: str, note: str = "") -> str:
         position = len(before)
     start = text.rfind("\n") + 1
     tail = text[start:].lstrip()
-    if tail and _NOTE_TAG.startswith(tail):
+    if tail and any(tag.startswith(tail) for tag in _NOTE_TAGS):
         return text[:start].rstrip()
     return text
 
@@ -268,7 +272,7 @@ class CodeHub:
         self._links: List[VSCodeLink] = []
         self._active: Optional[_Run] = None
         self._llm_resolver: Optional[Callable[[], Optional[Dict[str, Any]]]] = None
-        # Section « Mémoire » du prompt système en place (_memory_system) : le
+        # Section « Memory » du prompt système en place (_memory_system) : le
         # prompt sans elle, les faits qu'elle montre, ceux que la conversation a
         # retenus depuis
         self._memory_view: Optional[Dict[str, Any]] = None
@@ -762,7 +766,7 @@ class CodeHub:
                 None, _attachment_blocks, files, config.get("describe_image"), text,
                 max(room, MAX_ATTACHMENT_CHARS // 3),
             )
-            prompt = "\n\n".join(part for part in (asked or "Regarde les fichiers joints.", blocks)
+            prompt = "\n\n".join(part for part in (asked or "Look at the attached files.", blocks)
                                  if part)
         if skills.named:
             prompt = f"{prompt}\n\n{skills.named}" if prompt else skills.named
@@ -893,7 +897,7 @@ class CodeHub:
         for message in earlier[-_REMEMBER_CONTEXT_MESSAGES:]:
             text = str(message.get("text") or "").strip()
             if text:
-                who = "Utilisateur" if message.get("role") == "user" else "Assistant"
+                who = "User" if message.get("role") == "user" else "Assistant"
                 exchanges.append((who, _clip(text, _REMEMBER_CONTEXT_CHARS)))
         return exchanges
 
@@ -950,7 +954,7 @@ class CodeHub:
             if trimmed and view and (view.get("added") or view.get("removed")) \
                     and facts is not None:
                 # Le début de la conversation part (Ollama relit tout de toute façon) :
-                # les faits qu'elle a retenus, dont les notes [Mémoire] ont pu partir
+                # les faits qu'elle a retenus, dont les notes [Memory] ont pu partir
                 # avec lui, rejoignent le prompt système
                 self._memory_view = None
                 history[0] = {"role": "system", "content": self._memory_system(
@@ -961,12 +965,12 @@ class CodeHub:
         self, current: Optional[str], base: str, memory: Any, roots: Sequence[str],
         facts: Optional[List[Dict[str, Any]]], build: Callable[[str], str],
     ) -> str:
-        """Prompt système avec sa section « Mémoire » (sous le verrou).
+        """Prompt système avec sa section « Memory » (sous le verrou).
 
         Celui en place reste tant que le reste du prompt (base) ne change pas et
         que les faits qu'il montre sont ceux de la mémoire, à ceux près que la
         conversation a retenus ou oubliés depuis : le modèle l'a lu dans
-        l'historique (note [Mémoire] de leur message, ou le message lui-même), et
+        l'historique (note [Memory] de leur message, ou le message lui-même), et
         refaire le prompt ferait tout relire à Ollama. Un fait modifié ou supprimé
         dans la fenêtre Mémoire, ou retenu ailleurs, le refait. Faits illisibles
         (facts None) : celui en place reste.
@@ -1096,7 +1100,7 @@ class CodeHub:
         """Conversation du lancement précédent ; une réponse restée en cours est arrêtée.
 
         Returns:
-            (transcription, historique du modèle, section « Mémoire » de son prompt)
+            (transcription, historique du modèle, section « Memory » de son prompt)
         """
         if self._store is None:
             return [], [], None
@@ -1246,7 +1250,7 @@ class _HubTools:
                 else:
                     skill = await loop.run_in_executor(None, self._skills.require, skill_name)
             except SkillError as exc:
-                return {"content": f"Erreur : {exc.for_model()}", "is_error": True}
+                return {"content": f"Error: {exc.for_model()}", "is_error": True}
             # pylint: disable=protected-access
             approved = await hub._host_approval(run, call_id)
             if not approved:
@@ -1299,9 +1303,9 @@ class _HubTools:
             try:
                 text = library.read_file(skill.name, found)
             except SkillError as exc:
-                return f"Erreur : {exc.for_model()}"
-            return (f"Fichier « {found} » du skill « {skill.name} » (il n'est pas dans le "
-                    f"projet : la prochaine fois, use_skill avec file) :\n\n"
+                return f"Error: {exc.for_model()}"
+            return (f"File « {found} » of the skill « {skill.name} » (it is not in the "
+                    f"project: next time, use_skill with file):\n\n"
                     f"{_clip(text, MODEL_TEXT_MAX)}")
         return None
 
@@ -1323,7 +1327,7 @@ class _HubTools:
         data = input_data if isinstance(input_data, dict) else {}
         query = str(data.get("query") or "").strip()
         if not query:
-            return {"content": "Argument « query » manquant : dis ce que tu cherches.",
+            return {"content": "Missing « query » argument: say what you are looking for.",
                     "is_error": True}
         try:
             n_results = min(_MAX_MEMORY_RESULTS, max(1, int(data.get("n_results") or 5)))
@@ -1336,12 +1340,12 @@ class _HubTools:
                 None, self._memory.search, query, n_results, document, self._roots)
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("Conversation Code : search_memory en échec (%s)", exc)
-            return {"content": f"Erreur mémoire : {exc}", "is_error": True}
+            return {"content": f"Error: memory search failed: {exc}", "is_error": True}
         return {"content": content, "is_error": False}
 
 
 def _signature(facts: List[Dict[str, Any]]) -> List[List[Any]]:
-    """Ce qui, des faits, change la section « Mémoire » : leur texte et leur portée."""
+    """Ce qui, des faits, change la section « Memory » : leur texte et leur portée."""
     return [[fact.get("id"), *fact_scope(fact), str(fact.get("key") or ""),
              str(fact.get("value") or "")] for fact in facts]
 
@@ -1368,7 +1372,7 @@ def _attachment_blocks(
         if Path(path).suffix.lower() in _IMAGE_EXTS:
             block = _image_block(path, name, describe, question)
         elif room <= 0:
-            block = f"[Pièce jointe « {name} » non lue : trop de texte joint à ce message]"
+            block = f"[Attachment « {name} » not read: too much text attached to this message]"
         else:
             block = _text_block(path, name, min(MAX_ATTACHMENT_CHARS, room))
         room -= len(block)
@@ -1383,10 +1387,10 @@ def _text_block(path: str, name: str, limit: int) -> str:
     try:
         content = read_attachment_text(path)
     except Exception as exc:  # pylint: disable=broad-except
-        return f"[Pièce jointe « {name} » illisible : {exc}]"
+        return f"[Attachment « {name} » unreadable: {exc}]"
     if not content.strip():
-        return f"[Pièce jointe « {name} » vide]"
-    return f"Pièce jointe « {name} » :\n```\n{_clip(content, limit)}\n```"
+        return f"[Attachment « {name} » empty]"
+    return f"Attachment « {name} »:\n```\n{_clip(content, limit)}\n```"
 
 
 def _image_block(path: str, name: str, describe: Optional[Callable[[str, str], Optional[str]]],
@@ -1398,13 +1402,13 @@ def _image_block(path: str, name: str, describe: Optional[Callable[[str, str], O
     if describe is not None:
         try:
             image, _width, _height = encode_image(path)
-            description = describe(image, question or "Décris cette image.")
+            description = describe(image, question or "Describe this image.")
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("Image jointe non décrite (%s) : %s", name, exc)
     if not description:
-        return (f"[Image jointe « {name} » : aucun modèle ne voit les images "
+        return (f"[Attached image « {name} »: no model can see images "
                 "(ollama pull qwen3.5:4b).]")
-    return f"Image jointe « {name} », décrite par le modèle vision :\n{description.strip()}"
+    return f"Attached image « {name} », described by the vision model:\n{description.strip()}"
 
 
 # ── Protocole du Relay ──────────────────────────────────────────────────────

@@ -146,8 +146,8 @@ def test_facts_of_the_code_never_crowd_out_those_of_the_chat(kb):
     assert _values(kb.select_facts("et lui ?")) == ["Je m'appelle Nicolas"]
     # À la demande (search_memory du chat), avec leur portée
     found = kb.search_text("où sont les routes ?", n_results=1)
-    assert found == ("Faits mémorisés :\n- [general] Les routes sont dans app.py "
-                     "(pour son projet de code « api »)")
+    assert found == ("Remembered facts:\n- [general] Les routes sont dans app.py "
+                     "(for their code project « api »)")
 
 
 def test_remember_for_a_project_then_for_all_projects(kb):
@@ -215,8 +215,8 @@ def test_the_chat_finds_the_code_facts_on_demand(kb):
 
     result = engine._search_memory("tabulations")  # pylint: disable=protected-access
 
-    assert result == ("Faits mémorisés :\n- [general] L'utilisateur indente avec des "
-                      "tabulations (pour son projet de code « api »)")
+    assert result == ("Remembered facts:\n- [general] L'utilisateur indente avec des "
+                      "tabulations (for their code project « api »)")
 
 
 def test_the_chat_finds_the_code_facts_by_their_project_or_the_word_code(kb):
@@ -232,12 +232,12 @@ def test_the_chat_finds_the_code_facts_by_their_project_or_the_word_code(kb):
     lines = kb.search_text("quelles règles de code j'ai données pour My_AI ?").splitlines()
 
     assert lines[:2] == [
-        "Faits mémorisés :",
-        "- [general] L'utilisateur fait ses tests avec pytest (pour son projet de code "
+        "Remembered facts:",
+        "- [general] L'utilisateur fait ses tests avec pytest (for their code project "
         "« My_AI »)",
     ]
-    assert ("- [general] L'utilisateur écrit ses commits en anglais (pour tous ses projets "
-            "de code)") in lines
+    assert ("- [general] L'utilisateur écrit ses commits en anglais (for all their code "
+            "projects)") in lines
     assert not any("Félix" in line for line in lines)
     # Le nom du projet suffit, et un fait du chat ne gagne rien à ce changement
     assert kb.search_text("My_AI").splitlines()[1:] == [lines[1]]
@@ -317,26 +317,26 @@ def test_the_note_tells_the_model_what_was_done():
     note = MemoryUpdate(True, [_remembered("j'indente avec des tabulations")],
                         alone=True).prompt_note()
     assert note == (
-        "[Mémoire] À la demande de l'utilisateur, My_AI vient d'enregistrer dans sa mémoire, "
-        "pour le projet « api » : L'utilisateur indente avec des tabulations. Confirme-le-lui "
-        "en une phrase (par exemple : « C'est noté : tu indentes avec des tabulations. »). "
-        "Son message ne demande rien d'autre : ta réponse se limite à cela, sans outil. "
-        "Ne recopie pas cette note.")
+        "[Memory] At the user's request, My_AI has just saved to its memory, "
+        "for the project « api »: L'utilisateur indente avec des tabulations. Confirm it to them "
+        "in one sentence (for example: « C'est noté : tu indentes avec des tabulations. »). "
+        "Their message asks for nothing else: your reply is limited to that, without a tool. "
+        "Do not copy this note.")
     known = MemoryUpdate(True, [_remembered("j'écris mes commits en français", created=False,
                                             scope=SCOPE_CODE, project="")]).prompt_note()
-    assert known.startswith("[Mémoire] C'était déjà dans la mémoire de My_AI, pour tous ses "
-                            "projets : L'utilisateur écrit ses commits en français.")
-    assert known.endswith("Puis réponds au reste de son message. Ne recopie pas cette note.")
+    assert known.startswith("[Memory] This was already in My_AI's memory, for all their "
+                            "projects: L'utilisateur écrit ses commits en français.")
+    assert known.endswith("Then answer the rest of their message. Do not copy this note.")
     replaced = MemoryUpdate(True, [_remembered("j'utilise pytest")],
                             [Forgotten("j'utilise unittest", 2, SCOPE_PROJECT, API)])
     assert replaced.prompt_note() == (
-        "[Mémoire] À la demande de l'utilisateur, My_AI vient de retirer de sa mémoire : "
-        "« j'utilise unittest » et d'enregistrer dans sa mémoire, pour le projet « api » : "
-        "L'utilisateur utilise pytest. Confirme-le-lui en une phrase. Puis réponds au reste "
-        "de son message. Ne recopie pas cette note.")
+        "[Memory] At the user's request, My_AI has just removed from its memory: "
+        "« j'utilise unittest » and saved to its memory, for the project « api »: "
+        "L'utilisateur utilise pytest. Confirm it to them in one sentence. Then answer the rest "
+        "of their message. Do not copy this note.")
     missing = MemoryUpdate(True, missing=True).prompt_note()
-    assert missing.startswith("[Mémoire] L'utilisateur demande d'oublier quelque chose, mais "
-                              "My_AI n'a rien de tel dans sa mémoire pour son code")
+    assert missing.startswith("[Memory] The user asks to forget something, but "
+                              "My_AI has nothing of the kind in its memory for their code")
     # Sans demande, le modèle n'a rien à confirmer : les cartes le montrent
     assert MemoryUpdate(False, [_remembered("j'utilise toujours black")]).prompt_note() == ""
 
@@ -542,7 +542,7 @@ def test_remember_it_for_all_my_projects_extends_the_fact_said_just_before(kb):
     reader = FakeReader((["je fais mes test avec pytest"], []),
                         (["tu fais tes tests avec pytest"], []))
     memory = _memory_with(kb, reader)
-    before = [("Utilisateur", "retiens que je fais mes test avec pytest"),
+    before = [("User", "retiens que je fais mes test avec pytest"),
               ("Assistant", "C'est noté : tu fais tes tests avec pytest.")]
 
     first = memory.update("retiens que je fais mes test avec pytest", [API], (), LLM)
@@ -555,11 +555,11 @@ def test_remember_it_for_all_my_projects_extends_the_fact_said_just_before(kb):
     assert saved.created and second.alone and not second.forgotten
     assert [(f["value"], f["scope"]) for f in kb.get_all_facts()] == [
         ("je fais mes test avec pytest", SCOPE_CODE)]
-    assert "pour tous ses projets" in second.prompt_note()
+    assert "for all their projects" in second.prompt_note()
     # Le modèle a lu les échanges précédents et ce qui était déjà retenu
     call = reader.calls[1]
     assert (call["context"], call["project"], call["asked"]) == (before, "api", True)
-    assert call["known"] == [("projet api", "je fais mes test avec pytest")]
+    assert call["known"] == [("project api", "je fais mes test avec pytest")]
 
 
 def test_remember_and_forget_in_another_language(kb):
@@ -590,9 +590,9 @@ def test_a_remember_it_with_nothing_to_remember_is_not_confirmed(kb):
 
     assert nothing.unclear and not nothing.changed and kb.get_all_facts() == []
     assert nothing.prompt_note() == (
-        "[Mémoire] L'utilisateur demande de retenir quelque chose, mais on ne sait pas quoi : "
-        "My_AI n'a rien enregistré. Ne dis pas que c'est noté ; demande-lui en une phrase ce "
-        "qu'il veut que tu retiennes. Ne recopie pas cette note.")
+        "[Memory] The user asks to remember something, but it is not clear what: "
+        "My_AI saved nothing. Do not say that it is noted; ask them in one sentence what "
+        "they want you to remember. Do not copy this note.")
     # « Rappelle-toi : … ? » demande de se souvenir, pas de retenir : lu comme un
     # message sans demande (le modèle y répondait, et sa réponse était retenue)
     assert memory.update("Rappelle-toi : quel framework de test j'utilise ?", [API], (),
@@ -602,12 +602,13 @@ def test_a_remember_it_with_nothing_to_remember_is_not_confirmed(kb):
 
 def test_a_remember_it_takes_back_nothing_nobody_spoke_of(kb):
     """« Retiens-le » après une réponse qui disait l'information déjà enregistrée : le
-    vrai modèle recopiait toute la liste « Déjà retenu » (une carte « Retenu » par
+    vrai modèle recopiait toute la liste « Already remembered » (une carte « Retenu » par
     fait). Un fait déjà retenu dont ni le message ni les échanges ne parlent n'est
     pas repris ; relu sans les réponses de l'assistant, le message retient ce que
     l'utilisateur avait dit."""
     _fact(kb, "j'utilise unittest", scope=SCOPE_PROJECT, project=API)
     _fact(kb, "j'écris mes commits en anglais", scope=SCOPE_CODE)
+    # « Utilisateur » : l'ancien libellé des échanges (« User » depuis), encore accepté
     before = [("Utilisateur", "le port de l'api est 8000"),
               ("Assistant", "C'est enregistré dans ta mémoire !")]
     listed = (["j'utilise unittest", "j'écris mes commits en anglais"], [])
@@ -670,7 +671,7 @@ def test_a_fact_is_forgotten_only_if_the_second_call_confirms_it(kb):
     replaced = memory.update("Retiens que j'utilise pytest", [API], (), LLM)
 
     assert missing.missing and not missing.changed
-    assert "rien de tel" in missing.prompt_note()
+    assert "nothing of the kind" in missing.prompt_note()
     assert [item.fact for item in spontaneous.remembered] == ["j'indente avec des espaces"]
     assert spontaneous.forgotten == []
     assert [item.fact for item in replaced.forgotten] == ["j'utilise unittest"]
@@ -715,9 +716,9 @@ def test_a_request_to_forget_or_replace_and_nothing_else_is_only_confirmed(kb):
                          (), LLM)
 
     assert replaced.alone and forgotten.alone
-    assert "ta réponse se limite à cela, sans outil" in forgotten.prompt_note()
+    assert "your reply is limited to that, without a tool" in forgotten.prompt_note()
     assert busy.missing and not busy.alone
-    assert "Puis réponds au reste de son message" in busy.prompt_note()
+    assert "Then answer the rest of their message" in busy.prompt_note()
 
 
 def test_a_remember_this_block_is_kept_whole_in_the_user_words(kb):
@@ -775,11 +776,11 @@ def test_forget_or_replace_a_fact_by_saying_so(kb):
     assert [item.fact for item in replaced.remembered] == ["j'utilise pytest"]
     assert [item.fact for item in forgotten.forgotten] == ["j'écris mes commits en anglais"]
     assert _values(kb.get_all_facts()) == ["j'utilise pytest"]
-    assert "retirer de sa mémoire : « j'écris mes commits en anglais »" in (
+    assert "removed from its memory: « j'écris mes commits en anglais »" in (
         forgotten.prompt_note())
     # Le modèle a vu les faits numérotés, dans l'ordre où il les a reçus
-    assert reader.calls[0]["known"] == [("projet api", "j'utilise unittest"),
-                                       ("tous ses projets", "j'écris mes commits en anglais")]
+    assert reader.calls[0]["known"] == [("project api", "j'utilise unittest"),
+                                       ("all their projects", "j'écris mes commits en anglais")]
 
 
 def test_forget_everything_kept_for_a_project_and_nothing_else(kb):
@@ -818,7 +819,7 @@ def test_a_replacement_never_loses_the_old_fact_for_nothing(kb):
     replaced = memory.update("Non, retiens plutôt pytest", [API], (), LLM)
 
     assert failed.failed and not failed.changed
-    assert "rien n'a changé dans sa mémoire" in failed.prompt_note()
+    assert "nothing changed in its memory" in failed.prompt_note()
     assert [item.fact for item in replaced.forgotten] == ["j'utilise unittest"]
     assert _values(kb.get_all_facts()) == ["je fais mes tests avec pytest"]
 
@@ -905,8 +906,8 @@ def test_the_memory_reader_asks_ollama_for_json():
     read = MemoryReader(LLM["chat_url"], LLM["model"], LLM["num_ctx"], post=post)
 
     reading = read("non, retiens plutôt que je fais mes tests avec pytest",
-                   [("Utilisateur", "retiens que je fais mes tests avec unittest")],
-                   [("projet api", "je fais mes tests avec unittest")], "api", True)
+                   [("User", "retiens que je fais mes tests avec unittest")],
+                   [("project api", "je fais mes tests avec unittest")], "api", True)
 
     assert reading == Reading(["je fais mes tests avec pytest"], [1, 2])
     url, payload, _timeout = posted[0]
@@ -915,22 +916,22 @@ def test_the_memory_reader_asks_ollama_for_json():
     assert payload["format"]["required"] == ["remember", "forget"]
     # Même fenêtre de contexte que la conversation : Ollama ne recharge pas le modèle
     assert (payload["options"]["num_ctx"], payload["options"]["temperature"]) == (32768, 0)
-    assert "retenir, de remplacer ou d'oublier" in payload["messages"][0]["content"]
+    assert "remember, replace or forget" in payload["messages"][0]["content"]
     assert payload["messages"][1]["content"].splitlines() == [
-        "Projet ouvert : api",
+        "Open project: api",
         "",
-        "Déjà retenu :",
-        "1. (projet api) je fais mes tests avec unittest",
+        "Already remembered:",
+        "1. (project api) je fais mes tests avec unittest",
         "",
-        "Échanges précédents :",
-        "Utilisateur : retiens que je fais mes tests avec unittest",
+        "Previous exchanges:",
+        "User: retiens que je fais mes tests avec unittest",
         "",
-        "Dernier message de l'utilisateur :",
+        "User's last message:",
         "non, retiens plutôt que je fais mes tests avec pytest",
     ]
     # Sans demande : une autre consigne, retenir une préférence durable et rien d'autre
     read("J'utilise toujours black", [], [], "api", False)
-    assert "de façon durable" in posted[1][1]["messages"][0]["content"]
+    assert "in a lasting way" in posted[1][1]["messages"][0]["content"]
 
 
 def test_the_memory_reader_refuses_what_it_cannot_read():
@@ -974,34 +975,35 @@ def test_the_memory_reader_confirms_each_fact_to_forget():
     assert payload["format"]["required"] == ["1", "2"]
     assert (payload["think"], payload["options"]["num_ctx"],
             payload["options"]["temperature"]) == (False, 32768, 0)
-    assert "demande de l'oublier" in payload["messages"][0]["content"]
+    assert "asks to forget it" in payload["messages"][0]["content"]
     # Un sujet voisin n'est pas visé : avec deux faits à trancher, le vrai modèle
     # retirait « mon chat s'appelle Félix » pour « oublie que j'ai un chien »
-    assert "Juge chacune à part" in payload["messages"][0]["content"]
-    assert "même d'un sujet voisin" in payload["messages"][0]["content"]
+    assert "Judge each one separately" in payload["messages"][0]["content"]
+    assert "even a neighbouring subject" in payload["messages"][0]["content"]
     assert payload["messages"][1]["content"].splitlines() == [
-        "Dernier message de l'utilisateur :",
+        "User's last message:",
         "Oublie où j'habite",
         "",
-        "Informations qui vont être retirées de sa mémoire :",
+        "Pieces of information about to be removed from their memory:",
         "1. je m'appelle Camille",
         "2. j'habite à Lyon",
         "",
-        "Pour chaque numéro, true (à retirer) ou false (à garder).",
+        "For each number, true (to remove) or false (to keep).",
     ]
     # Sans demande : ce qui en est retenu, et une autre consigne (le rendre faux)
     read.confirm("J'ai déménagé à Nantes", ["j'habite à Nantes"], ["j'habite à Lyon"], False)
-    assert "Ce qui en est retenu :\n- j'habite à Nantes" in posted[1]["messages"][1]["content"]
-    assert "même s'il dit quelque chose de nouveau" in posted[1]["messages"][0]["content"]
+    assert ("What is remembered from it:\n- j'habite à Nantes"
+            in posted[1]["messages"][1]["content"])
+    assert "even if they say something new" in posted[1]["messages"][0]["content"]
     # Un autre outil pour le même usage aussi : sans l'exemple, le vrai modèle gardait
     # « j'utilise black » pour « maintenant je formate avec ruff »
-    assert "deux outils pour le même usage" in posted[1]["messages"][0]["content"]
+    assert "two tools for the same use" in posted[1]["messages"][0]["content"]
     # « Maintenant » annonce le changement, et ce qui s'ajoute ne rend rien faux : sans
     # cela, il gardait « j'utilise unittest » pour « en fait, maintenant j'utilise pytest
     # pour mes tests », et retirait « mon chat s'appelle Félix » pour « j'ai adopté un
     # deuxième chat »
     assert "« Maintenant », « désormais »" in posted[1]["messages"][0]["content"]
-    assert "reste vraie avec ce qu'il ajoute" in posted[1]["messages"][0]["content"]
+    assert "stays true with what they add" in posted[1]["messages"][0]["content"]
 
 
 # ── Prompt et search_memory de la conversation Code ──────────────────────────
@@ -1017,15 +1019,15 @@ def test_the_prompt_block_lists_the_facts_of_the_code_only(kb):
     block = memory.prompt_block([API])
 
     assert block.startswith(
-        "Ce que l'utilisateur t'a demandé de retenir pour son code (fenêtre 🧠 Mémoire de "
-        "My_AI) :\nPour le projet api :\n- L'utilisateur indente avec des tabulations\n"
-        "Pour tous ses projets :\n- Tu dois écrire les commits en anglais\n\n"
-        "Applique ces consignes")
+        "What the user asked you to remember for their code (🧠 Memory window of "
+        "My_AI):\nFor the project api:\n- L'utilisateur indente avec des tabulations\n"
+        "For all their projects:\n- Tu dois écrire les commits en anglais\n\n"
+        "Apply these instructions")
     assert "Félix" not in block and "Vite" not in block
     assert "search_memory" in block and "« retiens que… »" in block
     # Sans fait du code : seulement comment lire et écrire la mémoire
     empty = CodeMemory(kb).prompt_block([], facts=[])
-    assert empty.startswith("Le reste de sa mémoire")
+    assert empty.startswith("The rest of their memory")
 
 
 def test_search_reads_the_chat_the_code_and_the_open_folders(kb):
@@ -1047,8 +1049,8 @@ def test_search_reads_the_chat_the_code_and_the_open_folders(kb):
     assert "8000" in alone and "5173" not in alone
     # Rien ne correspond (un cahier des charges cherché) : ni le chat ni les autres projets
     vague = CodeMemory(kb).search("cahier des charges", roots=[API])
-    assert vague == ("Aucun fait ne correspond exactement ; les plus récents :\n"
-                     "- [general] Le port de l'api est 8000 (pour son projet de code « api »)")
+    assert vague == ("No fact matches exactly; the most recent ones:\n"
+                     "- [general] Le port de l'api est 8000 (for their code project « api »)")
     # Le chat, lui, garde son repli sur tous les faits
     assert "Félix" in kb.search_text("cahier des charges")
 

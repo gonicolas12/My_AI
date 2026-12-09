@@ -18,6 +18,7 @@ import soupsieve
 
 from models import internet_search as ws
 from utils.citations import (
+    _SOURCES_NOTE_FR,
     SOURCES_STOP,
     extract_sources,
     keep_cited_sources,
@@ -248,17 +249,18 @@ def _open_meteo_routes(found=True):
 def test_meteo_open_meteo(monkeypatch):
     session = _use(monkeypatch, _open_meteo_routes())
     text = ws.EnhancedInternetSearchEngine().search_and_summarize("météo Toulouse")
-    assert "Météo à Toulouse, Occitanie, France" in text
-    assert "Maintenant : couvert, 14,3 °C (ressenti 12,2 °C)" in text
-    assert "vent 17 km/h de nord-ouest" in text
+    # Texte pour le modèle : en anglais, date de la mesure au format ISO
+    assert "Weather in Toulouse, Occitanie, France — Open-Meteo data from 2026-10-08 at 09:15" in text
+    assert "Now: overcast, 14,3 °C (feels like 12,2 °C)" in text
+    assert "wind 17 km/h from the north-west" in text
     # Jours repérés par rapport à la date du lieu : sans cela, l'agent web
     # donnait pour « demain » la ligne d'aujourd'hui
     assert (
-        "- aujourd'hui (jeudi 8 octobre) : pluie modérée, 12 à 17 °C, "
-        "pluie 7,4 mm (probabilité de pluie 98 %)"
+        "- today (Thursday 8 October): moderate rain, 12 to 17 °C, "
+        "rain 7,4 mm (probability of rain 98 %)"
     ) in text
     # 0 mm et 5 % : ni cumul ni probabilité, plus de « pluie faible… pas de pluie prévue »
-    assert "- demain (vendredi 9 octobre) : pluie faible, 10 à 17 °C, vent jusqu'à 15 km/h" in text
+    assert "- tomorrow (Friday 9 October): light rain, 10 to 17 °C, wind up to 15 km/h" in text
     assert parse_citation_map(text)[1].startswith("https://open-meteo.com/")
     assert "html.duckduckgo.com" not in session.hosts()
 
@@ -270,13 +272,13 @@ def test_meteo_incomplete_passe_par_la_recherche_web(monkeypatch):
         payload={"current": {"temperature_2m": None}, "daily": {}}, content_type="application/json")
     _use(monkeypatch, routes)
     text = ws.EnhancedInternetSearchEngine().search_and_summarize("météo Toulouse")
-    assert text.startswith("Résultats de recherche web")
+    assert text.startswith("Web search results")
 
 
 def test_lieu_inconnu_passe_par_la_recherche_web(monkeypatch):
     session = _use(monkeypatch, _open_meteo_routes(found=False))
     text = ws.EnhancedInternetSearchEngine().search_and_summarize("météo Compans Caffarelli")
-    assert text.startswith("Résultats de recherche web")
+    assert text.startswith("Web search results")
     assert "html.duckduckgo.com" in session.hosts()
 
 
@@ -322,7 +324,7 @@ def test_moteur_bloque_mis_en_pause(monkeypatch):
     assert first.engine == "Yahoo"
     assert first.results[0].title == "Les marques auto préférées des Français"
     assert first.results[0].url == "https://www.journal.example/auto/marques/"
-    assert any("DuckDuckGo bloqué" in note for note in first.notes)
+    assert any("DuckDuckGo blocked" in note for note in first.notes)
 
     # Deuxième recherche : DuckDuckGo n'est pas relancé pendant sa pause
     second = ws.search_engines("autre recherche")
@@ -344,19 +346,19 @@ def test_yahoo_refus_inkapi_mis_en_pause(monkeypatch):
     # quart d'heure comme une page anti-robot, pas une requête par minute.
     session = _use(monkeypatch, _yahoo_500_routes("INKApi Error"))
     first = ws.search_engines("best car brands ranking")
-    assert "Yahoo bloqué (HTTP 500 INKApi Error)" in first.notes
+    assert "Yahoo blocked (HTTP 500 INKApi Error)" in first.notes
     remaining = ws._PAUSED_UNTIL["Yahoo"] - time.monotonic()  # pylint: disable=protected-access
     assert remaining > 10 * 60
 
     second = ws.search_engines("autre recherche")
-    assert "Yahoo en pause" in second.notes
+    assert "Yahoo paused" in second.notes
     assert session.hosts().count("search.yahoo.com") == 1
 
 
 def test_yahoo_erreur_500_ordinaire_reste_une_panne(monkeypatch):
     _use(monkeypatch, _yahoo_500_routes("Internal Server Error"))
     response = ws.search_engines("best car brands ranking")
-    assert "Yahoo injoignable" in response.notes
+    assert "Yahoo unreachable" in response.notes
     remaining = ws._PAUSED_UNTIL["Yahoo"] - time.monotonic()  # pylint: disable=protected-access
     assert remaining <= 60
 
@@ -411,9 +413,9 @@ def test_aucun_moteur_message_explicite(monkeypatch):
         "wikipedia.org": lambda url, **kw: _Response(payload={}, content_type="application/json"),
     })
     text = ws.EnhancedInternetSearchEngine().search_and_summarize("sujet introuvable")
-    # « Aucun résultat » : l'orchestrateur invite alors le modèle à reformuler
-    assert text.startswith("Aucun résultat trouvé pour « sujet introuvable »")
-    assert "DuckDuckGo bloqué" in text and "Yahoo bloqué" in text
+    # « No result » : l'orchestrateur invite alors le modèle à reformuler
+    assert text.startswith("No result found for « sujet introuvable »")
+    assert "DuckDuckGo blocked" in text and "Yahoo blocked" in text
 
 
 # ── Pages ────────────────────────────────────────────────────────────────
@@ -477,8 +479,8 @@ def _engine_with_pages(monkeypatch):
 def test_resultat_de_l_outil_et_citations(monkeypatch):
     _session, engine = _engine_with_pages(monkeypatch)
     text = engine.search_and_summarize("marques de voitures fiables")
-    assert text.startswith("Résultats de recherche web pour « marques de voitures fiables » (DuckDuckGo")
-    assert "Contenu de la page :" in text and "Toyota : moteurs hybrides robustes" in text
+    assert text.startswith("Web search results for « marques de voitures fiables » (DuckDuckGo")
+    assert "Page content:" in text and "Toyota : moteurs hybrides robustes" in text
     # Page refusée (403) : l'extrait du moteur reste
     assert "Un constructeur automobile est une entreprise" in text
 
@@ -487,7 +489,7 @@ def test_resultat_de_l_outil_et_citations(monkeypatch):
         1: "https://www.autos.example/classement/",
         2: "https://fr.wikipedia.org/wiki/Constructeur_%28automobile%29",
     }
-    # Une source par adresse : la ligne « Lien : » ne crée pas de doublon
+    # Une source par adresse : la ligne « Link: » ne crée pas de doublon
     assert len(extract_sources(text)) == 2
 
 
@@ -519,7 +521,10 @@ def test_reponse_arretee_au_bloc_sources_puis_completee(monkeypatch):
         assert complete.startswith("Toyota arrive en tête [1].\n\n📚 **Sources**\n[1] ")
         assert parse_citation_map(complete) == {1: "https://www.autos.example/classement/"}
     # Aucun résultat : pas de bloc, rien à ajouter
-    assert sources_block("Aucun résultat trouvé pour « x » (aucun moteur disponible).") == ""
+    assert sources_block("No result found for « x » (no engine available).") == ""
+    # Résultat d'avant le passage à l'anglais (ancienne conversation) : même bloc
+    old_result = "Résultats de recherche web pour « x » :\n\n" + _SOURCES_NOTE_FR + "\n\n" + block
+    assert sources_block(old_result) == block
     # Ancienne réponse avec son bloc (rendue par la mémoire) : rien à compléter
     assert sources_block("Toyota arrive en tête [1].\n\n" + block) == ""
     assert sources_tail("Réponse [1].", "") == "" and sources_tail("", block) == ""
@@ -570,7 +575,7 @@ def test_cache_evite_une_seconde_requete(monkeypatch):
 def test_url_dans_la_requete_lit_la_page(monkeypatch):
     session, engine = _engine_with_pages(monkeypatch)
     text = engine.search_and_summarize("résume https://www.autos.example/classement/")
-    assert text.startswith("Contenu de la page « Les marques les plus fiables »")
+    assert text.startswith("Content of the page « Les marques les plus fiables »")
     assert "Toyota : moteurs hybrides robustes" in text
     assert "html.duckduckgo.com" not in session.hosts()
 

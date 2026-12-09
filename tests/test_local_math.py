@@ -63,7 +63,7 @@ def test_int_stays_int():
 def test_refused(expression):
     """Tout ce qui n'est pas un calcul est refusé, sans exception."""
     result = local_math(expression)
-    assert isinstance(result, str) and result.startswith("Erreur")
+    assert isinstance(result, str) and result.startswith("Error")
 
 
 def test_result_is_a_number():

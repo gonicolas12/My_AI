@@ -156,7 +156,7 @@ def test_rolling_summary_starts_at_half_the_window(windows):
     llm.add_to_history("assistant", "y" * 2400)  # 16 823 : seuil de 16 384 dépassé
     assert windows == [WINDOW]
     assert llm.conversation_history[0]["content"].startswith(
-        "[Résumé de la conversation précédente]"
+        "[Summary of the earlier conversation]"
     )
     assert llm._estimate_tokens(llm.conversation_history) < llm._summary_threshold_tokens
 

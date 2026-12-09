@@ -25,14 +25,14 @@ logger = logging.getLogger(__name__)
 MODELFILE_PATH = Path(__file__).resolve().parent.parent / "Modelfile"
 
 # Identité minimale quand le Modelfile est illisible
-FALLBACK_IDENTITY = "Tu es My_AI, un assistant personnel local, confidentiel et puissant."
+FALLBACK_IDENTITY = "You are My_AI, a local, confidential and capable personal assistant."
 
-# Section « ## Outils » : de son titre jusqu'à la section suivante de même niveau
-_TOOLS_SECTION_RE = re.compile(r"^## Outils[ \t]*$.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL)
+# Section « ## Tools » : de son titre jusqu'à la section suivante de même niveau
+_TOOLS_SECTION_RE = re.compile(r"^## Tools[ \t]*$.*?(?=^## |\Z)", re.MULTILINE | re.DOTALL)
 
-_DAYS = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-_MONTHS = ("janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
-           "septembre", "octobre", "novembre", "décembre")
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August",
+           "September", "October", "November", "December")
 
 
 def today_note(day: Optional[date] = None) -> str:
@@ -43,12 +43,11 @@ def today_note(day: Optional[date] = None) -> str:
     change, ne change ainsi qu'une fois par jour.
     """
     day = day or date.today()
-    number = "1er" if day.day == 1 else str(day.day)
     return (
-        "## Date du jour\n"
-        f"Nous sommes le {_DAYS[day.weekday()]} {number} {_MONTHS[day.month - 1]} "
-        f"{day.year} ({day:%d/%m/%Y}). Toute date antérieure à aujourd'hui est passée, "
-        "même si elle est postérieure à tes données d'entraînement."
+        "## Today's date\n"
+        f"Today is {_DAYS[day.weekday()]}, {_MONTHS[day.month - 1]} {day.day}, "
+        f"{day.year} ({day:%Y-%m-%d}). Any date earlier than today is in the past, "
+        "even if it is later than your training data."
     )
 
 
@@ -75,7 +74,7 @@ def modelfile_system() -> str:
 
 def drop_tools_section(prompt: str) -> str:
     """
-    Retire la section « ## Outils » d'un prompt système déjà construit, pour
+    Retire la section « ## Tools » d'un prompt système déjà construit, pour
     un appel qui n'offre aucun outil : elle pousse le modèle à appeler des
     outils qu'il n'a pas.
     """
@@ -91,7 +90,7 @@ def with_modelfile(instructions: str = "", tools: bool = True) -> str:
         instructions: consignes et contexte de l'appel, placés après
                       l'identité.
         tools:        False quand l'appel n'offre aucun outil. La section
-                      « ## Outils » est alors retirée (drop_tools_section).
+                      « ## Tools » est alors retirée (drop_tools_section).
     """
     base = modelfile_system()
     if base and not tools:

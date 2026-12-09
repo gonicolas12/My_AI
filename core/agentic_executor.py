@@ -56,109 +56,109 @@ AGENT_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "read_file",
         "description": (
-            "Lit un fichier du workspace VS Code. Le chemin doit être relatif "
-            "au workspace (ex: 'src/index.ts'). Le résultat affiche en tête "
-            "'(lignes A-B sur N)' quand le fichier est plus grand que la "
-            "fenêtre lue, et un pied de message indique l'offset à utiliser "
-            "pour lire la suite. Quand l'utilisateur demande l'intégralité "
-            "d'un fichier, RAPPELLE read_file en boucle avec offset croissant "
-            "jusqu'à ne plus voir de pied 'Fichier tronqué'."
+            "Reads a file of the VS Code workspace. The path must be relative "
+            "to the workspace (e.g. 'src/index.ts'). The result shows at the top "
+            "'(lines A-B of N)' when the file is larger than the "
+            "window read, and a footer gives the offset to use "
+            "to read the rest. When the user asks for the whole of "
+            "a file, CALL read_file AGAIN in a loop with an increasing offset "
+            "until you no longer see a 'File truncated' footer."
         ),
         "input_schema": {
-            "path": "string (relatif au workspace)",
-            "offset": "int optionnel (1er ligne à lire, défaut 1)",
-            "limit": "int optionnel (nombre max de lignes, défaut 2000)",
+            "path": "string (relative to the workspace)",
+            "offset": "optional int (first line to read, default 1)",
+            "limit": "optional int (max number of lines, default 2000)",
         },
     },
     {
         "name": "write_file",
         "description": (
-            "Crée ou remplace un fichier dans le workspace. L'utilisateur "
-            "DOIT approuver l'opération côté VS Code avant exécution."
+            "Creates or replaces a file in the workspace. The user "
+            "MUST approve the operation on the VS Code side before it runs."
         ),
         "input_schema": {
-            "path": "string (relatif au workspace)",
-            "content": "string (contenu complet du fichier)",
+            "path": "string (relative to the workspace)",
+            "content": "string (full content of the file)",
         },
     },
     {
         "name": "edit_file",
         "description": (
-            "Remplace une chaîne exacte par une autre dans un fichier "
-            "existant. old_string DOIT être unique dans le fichier (ou "
-            "passer replace_all=true). L'utilisateur DOIT approuver."
+            "Replaces an exact string with another in an existing "
+            "file. old_string MUST be unique in the file (or "
+            "pass replace_all=true). The user MUST approve."
         ),
         "input_schema": {
-            "path": "string (relatif au workspace)",
-            "old_string": "string (à remplacer, exact match)",
-            "new_string": "string (remplacement)",
-            "replace_all": "bool optionnel (défaut false)",
+            "path": "string (relative to the workspace)",
+            "old_string": "string (to replace, exact match)",
+            "new_string": "string (replacement)",
+            "replace_all": "optional bool (default false)",
         },
     },
     {
         "name": "list_dir",
         "description": (
-            "Liste le contenu d'un dossier du workspace (fichiers + sous-"
-            "dossiers, non récursif)."
+            "Lists the content of a folder of the workspace (files + sub-"
+            "folders, not recursive)."
         ),
         "input_schema": {
-            "path": "string (relatif au workspace, défaut '.')",
+            "path": "string (relative to the workspace, default '.')",
         },
     },
     {
         "name": "glob",
         "description": (
-            "Cherche des fichiers du workspace par pattern glob "
-            "(ex: '**/*.ts', 'src/**/index.*')."
+            "Finds files of the workspace by glob pattern "
+            "(e.g. '**/*.ts', 'src/**/index.*')."
         ),
         "input_schema": {
-            "pattern": "string (pattern glob)",
+            "pattern": "string (glob pattern)",
         },
     },
     {
         "name": "grep",
         "description": (
-            "Recherche une regex dans le contenu des fichiers du workspace "
-            "(ripgrep). Retourne les fichiers qui matchent (output_mode="
-            "'files') ou les lignes (output_mode='content')."
+            "Searches for a regex in the content of the workspace files "
+            "(ripgrep). Returns the files that match (output_mode="
+            "'files') or the lines (output_mode='content')."
         ),
         "input_schema": {
             "pattern": "string (regex)",
-            "path": "string optionnel (sous-dossier, défaut workspace)",
-            "glob": "string optionnel (filtre glob: '*.py', '**/*.ts')",
-            "output_mode": "'files' | 'content' (défaut 'files')",
-            "case_insensitive": "bool optionnel (défaut false)",
+            "path": "optional string (sub-folder, default workspace)",
+            "glob": "optional string (glob filter: '*.py', '**/*.ts')",
+            "output_mode": "'files' | 'content' (default 'files')",
+            "case_insensitive": "optional bool (default false)",
         },
     },
     {
         "name": "run_command",
         "description": (
-            "Exécute une commande shell dans le workspace (terminal VS Code). "
-            "L'utilisateur DOIT approuver. Retourne stdout/stderr/exit_code."
+            "Runs a shell command in the workspace (VS Code terminal). "
+            "The user MUST approve. Returns stdout/stderr/exit_code."
         ),
         "input_schema": {
-            "command": "string (commande shell)",
-            "cwd": "string optionnel (sous-dossier, défaut workspace root)",
-            "timeout_seconds": "int optionnel (défaut 60)",
+            "command": "string (shell command)",
+            "cwd": "optional string (sub-folder, default workspace root)",
+            "timeout_seconds": "optional int (default 60)",
         },
     },
     {
         "name": "get_active_editor",
         "description": (
-            "Retourne le fichier actuellement ouvert dans VS Code, le contenu "
-            "et la sélection de l'utilisateur si applicable."
+            "Returns the file currently open in VS Code, the content "
+            "and the user's selection if applicable."
         ),
         "input_schema": {},
     },
     {
         "name": "open_file",
         "description": (
-            "Ouvre un fichier du workspace dans l'éditeur VS Code (utile "
-            "pour montrer le résultat à l'utilisateur)."
+            "Opens a file of the workspace in the VS Code editor (useful "
+            "to show the result to the user)."
         ),
         "input_schema": {
-            "path": "string (relatif au workspace)",
-            "line": "int optionnel (ligne à révéler)",
+            "path": "string (relative to the workspace)",
+            "line": "optional int (line to reveal)",
         },
     },
 ]
@@ -169,17 +169,17 @@ MEMORY_TOOLS: List[Dict[str, Any]] = [
     {
         "name": "search_memory",
         "description": (
-            "Cherche dans la mémoire de My_AI, sur le PC (pas dans le workspace) : ce "
-            "que l'utilisateur t'a demandé de retenir et les documents qu'il a mis dans "
-            "My_AI (cahiers des charges, notes, specs…). Utilise-le SEULEMENT quand il "
-            "parle de sa mémoire, d'un document qu'il t'a donné ou de quelque chose "
-            "qu'il t'a demandé de retenir. Pour chercher dans le code, utilise grep."
+            "Searches My_AI's memory, on the PC (not in the workspace): what "
+            "the user asked you to remember and the documents they put in "
+            "My_AI (requirements documents, notes, specs…). Use it ONLY when they "
+            "talk about their memory, a document they gave you or something "
+            "they asked you to remember. To search the code, use grep."
         ),
         "input_schema": {
-            "query": "string (ce que tu cherches)",
-            "document": "string optionnel (nom d'un document de la mémoire, pour ne "
-                        "chercher que dedans)",
-            "n_results": "int optionnel (nombre de passages, défaut 5)",
+            "query": "string (what you are looking for)",
+            "document": "optional string (name of a document in the memory, to "
+                        "search only in it)",
+            "n_results": "optional int (number of passages, default 5)",
         },
     },
 ]
@@ -201,77 +201,80 @@ def _format_tools_for_prompt(tools: List[Dict[str, Any]]) -> str:
             for key, kind in schema.items():
                 lines.append(f"  - {key}: {kind}")
         else:
-            lines.append("Input: (aucun)")
+            # L'appel écrit en entier : sans lui, le modèle écrivait {"input": {}} sans
+            # « name » pour un outil sans argument (2 fois sur 16, aucune avec lui)
+            lines.append(
+                f'Input: (none) — call it with {{"name": "{tool["name"]}", "input": {{}}}}')
         lines.append("")
     return "\n".join(lines).strip()
 
 
 _SYSTEM_PROMPT_TEMPLATE = """\
-Tu es My_AI, un assistant de développement intégré à VS Code via une extension.
-Tu peux lire, modifier, créer des fichiers, lancer des commandes shell et \
-chercher du contenu dans le workspace de l'utilisateur. Tu N'AS PAS accès \
-aux fichiers en dehors du workspace VS Code, sauf si l'utilisateur \
-l'autorise explicitement.
+You are My_AI, a development assistant integrated into VS Code through an extension.
+You can read, modify, create files, run shell commands and \
+search for content in the user's workspace. You DO NOT have access \
+to the files outside the VS Code workspace, unless the user \
+explicitly allows it.
 
 # Workspace
 {workspace_info}
 {memory_section}{skills_section}
-# Outils disponibles
+# Available tools
 
 {tools_doc}
 
-# Comment utiliser un outil
+# How to use a tool
 
-Quand tu veux utiliser un outil, écris EXACTEMENT ce format dans ta réponse :
+When you want to use a tool, write EXACTLY this format in your reply:
 
 <tool_use>
-{{"name": "<nom_outil>", "input": {{<arguments JSON>}}}}
+{{"name": "<tool_name>", "input": {{<JSON arguments>}}}}
 </tool_use>
 
-Tu peux invoquer plusieurs outils en parallèle dans une même réponse en \
-mettant plusieurs blocs <tool_use>...</tool_use> à la suite.
+You can invoke several tools in parallel in the same reply by \
+putting several <tool_use>...</tool_use> blocks one after the other.
 
-Une fois que tu as émis un ou plusieurs blocs <tool_use>, ARRÊTE-TOI \
-immédiatement. Le système exécutera les outils et te renverra les \
-résultats (sous forme <tool_result call_id="...">...</tool_result>) dans \
-un message suivant. Tu pourras alors continuer ton raisonnement et \
-émettre d'autres tool_use ou donner la réponse finale.
+Once you have emitted one or more <tool_use> blocks, STOP \
+immediately. The system will run the tools and send you back the \
+results (in the form <tool_result call_id="...">...</tool_result>) in \
+a following message. You can then continue your reasoning and \
+emit other tool_use or give the final answer.
 
-# Règles
+# Rules
 
-1. Avant de modifier un fichier que tu n'as pas lu, LIS-LE d'abord avec \
-read_file pour ne rien casser.
-2. Pour chercher du code, préfère grep (recherche dans le contenu) à glob \
-(recherche par nom de fichier).
-3. Quand tu écris/modifies du code : pas de TODO, pas de placeholders, \
-pas de fonctions stub. Le code doit être complet et fonctionnel.
-4. N'ajoute pas de commentaires inutiles. Ne raconte pas ce que fait le \
-code dans des commentaires si les noms de variables/fonctions le disent \
-déjà.
-5. Pour lancer une commande shell, utilise run_command. L'utilisateur \
-sera prévenu et devra confirmer.
-6. Quand tu réponds en finale (sans tool_use), sois concis. L'utilisateur \
-voit déjà tout ce que tu as fait via les outils — pas besoin de tout \
-résumer.
-7. Réponds dans la langue de l'utilisateur ({default_language} par défaut).
-8. ANTI-BOUCLE : NE rappelle JAMAIS un outil avec exactement les mêmes \
-arguments dans la même conversation. Si tu vois <tool_result> ou \
-<tool_error> pour un appel donné, ce résultat reste valide pour TOUTE la \
-conversation : utilise-le directement plutôt que de relancer l'outil.
-9. Si <tool_error> indique qu'un fichier n'existe pas, NE retente PAS \
-read_file ou glob avec le même nom : utilise list_dir pour découvrir le \
-vrai nom du fichier ou demande à l'utilisateur.
-10. Quand tous les outils nécessaires ont été appelés, ARRÊTE d'émettre \
-des <tool_use> et donne ta réponse finale en texte normal.
+1. Before modifying a file you have not read, READ IT first with \
+read_file so as not to break anything.
+2. To search for code, prefer grep (search in the content) to glob \
+(search by file name).
+3. When you write/modify code: no TODO, no placeholders, \
+no stub functions. The code must be complete and working.
+4. Do not add useless comments. Do not describe what the \
+code does in comments if the variable/function names already \
+say it.
+5. To run a shell command, use run_command. The user \
+will be notified and will have to confirm.
+6. When you give your final answer (without tool_use), be concise. The user \
+already sees everything you did through the tools — no need to summarize \
+it all.
+7. Reply in the user's language ({default_language} by default).
+8. ANTI-LOOP: NEVER call a tool again with exactly the same \
+arguments in the same conversation. If you see <tool_result> or \
+<tool_error> for a given call, that result stays valid for the WHOLE \
+conversation: use it directly rather than running the tool again.
+9. If <tool_error> says that a file does not exist, DO NOT retry \
+read_file or glob with the same name: use list_dir to discover the \
+real name of the file or ask the user.
+10. When all the necessary tools have been called, STOP emitting \
+<tool_use> and give your final answer as normal text.
 """
 
 
 # Langue des réponses à un message court ou ambigu : celle de My_AI (noms
-# repris de AIEngine._LANGUAGE_NAMES, le prompt système est en français)
+# repris de AIEngine._LANGUAGE_NAMES, le prompt système est en anglais)
 _LANGUAGE_NAMES = {
-    "fr": "français", "en": "anglais", "es": "espagnol", "de": "allemand",
-    "it": "italien", "pt": "portugais", "nl": "néerlandais", "ru": "russe",
-    "zh": "chinois", "ja": "japonais", "ko": "coréen", "ar": "arabe",
+    "fr": "French", "en": "English", "es": "Spanish", "de": "German",
+    "it": "Italian", "pt": "Portuguese", "nl": "Dutch", "ru": "Russian",
+    "zh": "Chinese", "ja": "Japanese", "ko": "Korean", "ar": "Arabic",
 }
 
 
@@ -286,7 +289,7 @@ def build_system_prompt(
     suivi de la date du jour (core/modelfile.py : il change donc une fois par jour).
 
     ``language`` : langue de My_AI, celle des réponses à un message court ou
-    ambigu (français par défaut). ``memory`` : section « Mémoire »
+    ambigu (français par défaut). ``memory`` : section « Memory »
     (CodeMemory.prompt_block), entre le workspace et les outils. ``skills`` :
     section « Skills » (core/skill_tools.prompt_block), après elle ; vides, le
     prompt est celui d'avant elles.
@@ -296,11 +299,11 @@ def build_system_prompt(
     memory = (memory or "").strip()
     skills = (skills or "").strip()
     return with_today(_SYSTEM_PROMPT_TEMPLATE.format(
-        workspace_info=workspace_info or "(workspace inconnu)",
-        memory_section=f"\n# Mémoire\n\n{memory}\n" if memory else "",
+        workspace_info=workspace_info or "(unknown workspace)",
+        memory_section=f"\n# Memory\n\n{memory}\n" if memory else "",
         skills_section=f"\n# Skills\n\n{skills}\n" if skills else "",
         tools_doc=_format_tools_for_prompt(tools),
-        default_language=_LANGUAGE_NAMES.get(language or "fr", "français"),
+        default_language=_LANGUAGE_NAMES.get(language or "fr", "French"),
     ))
 
 
@@ -409,6 +412,10 @@ def parse_tool_blocks(
     return calls, broken
 
 
+# Détail d'un bloc dont le JSON se lit mais qui ne nomme aucun outil
+_NO_NAME = "no object with « name »"
+
+
 def _read_block(body: str, calls: List[Dict[str, Any]], broken: List[Dict[str, str]],
                 closed: bool) -> None:
     """Appels d'un bloc <tool_use> (réparé au besoin), ou le bloc rendu illisible."""
@@ -420,7 +427,7 @@ def _read_block(body: str, calls: List[Dict[str, Any]], broken: List[Dict[str, s
         logger.info("Bloc <tool_use> réparé (%s) : %s", how,
                     ", ".join(call["name"] for call in found))
     if error is not None or not found:
-        detail = error or "aucun objet avec « name »"
+        detail = error or _NO_NAME
         logger.warning("Bloc <tool_use> illisible (%s) : %r", detail, body[:120])
         broken.append({"name": _tool_name_hint(body), "reason": "json" if closed else "truncated",
                        "detail": detail})
@@ -557,14 +564,20 @@ def _broken_tool_note(broken: List[Dict[str, str]]) -> str:
     notes = []
     for item in broken:
         if item["reason"] == "truncated":
-            text = ("Ton dernier bloc <tool_use> est coupé (pas de </tool_use>) : rien n'a été "
-                    "exécuté. S'il était long, écris le fichier en plusieurs fois : write_file "
-                    "avec le début, puis edit_file pour ajouter la suite.")
+            text = ("Your last <tool_use> block is cut off (no </tool_use>): nothing was "
+                    "executed. If it was long, write the file in several steps: write_file "
+                    "with the beginning, then edit_file to add the rest.")
+        elif item["detail"] == _NO_NAME:
+            # Un bloc lisible mais sans outil nommé : lui parler de guillemets et
+            # d'accolades ne dit pas ce qui manque
+            text = ("Your <tool_use> block does not name a tool: nothing was executed. "
+                    "Rewrite it with the name of the tool: "
+                    '{"name": "<tool_name>", "input": {<JSON arguments>}}.')
         else:
-            text = (f"Ton bloc <tool_use> n'est pas du JSON valide ({item['detail']}) : rien "
-                    "n'a été exécuté. Réécris-le en entier, en JSON strict : guillemets du "
-                    "contenu échappés (\\\"), retours à la ligne écrits \\n, toutes les "
-                    "accolades fermées.")
+            text = (f"Your <tool_use> block is not valid JSON ({item['detail']}): nothing "
+                    "was executed. Rewrite it in full, in strict JSON: quotes of the "
+                    "content escaped (\\\"), line breaks written \\n, all the "
+                    "braces closed.")
         notes.append(f'<tool_error name="{item["name"]}">\n{text}\n</tool_error>')
     return "\n\n".join(notes)
 
@@ -881,9 +894,9 @@ class AgenticExecutor:
             # pour l'inciter à conclure sans nouvel appel d'outil.
             if worst_count >= self.LOOP_SOFT_LIMIT:
                 results_block += (
-                    "\n\n[Système] Tu viens de répéter la même action plusieurs fois. "
-                    "Si le fichier est déjà créé et la tâche terminée, réponds MAINTENANT "
-                    "sans appel d'outil pour conclure. N'effectue pas à nouveau la même action."
+                    "\n\n[System] You have just repeated the same action several times. "
+                    "If the file is already created and the task done, reply NOW "
+                    "without a tool call to conclude. Do not perform the same action again."
                 )
             messages.append({"role": "user", "content": results_block})
 
@@ -1036,13 +1049,13 @@ class AgenticExecutor:
                 )
             except asyncio.TimeoutError:
                 result = {
-                    "content": "[Timeout : aucune réponse de l'extension VS Code "
-                    "dans le délai imparti.]",
+                    "content": "[Timeout: no answer from the VS Code extension "
+                    "within the time limit.]",
                     "is_error": True,
                 }
             except Exception as exc:
                 logger.exception("Erreur lors de l'exécution distante de %s", call_name)
-                result = {"content": f"[Erreur exécution : {exc}]", "is_error": True}
+                result = {"content": f"[Error during execution: {exc}]", "is_error": True}
             content_len = len(result.get("content", "")) if isinstance(result, dict) else 0
             logger.info(
                 "← Tool result: %s [call_id=%s, is_error=%s, %d chars]",

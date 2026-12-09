@@ -714,7 +714,7 @@ class ConversationResponseMixin:
             # puis le contexte RAG si disponible
             instructions = ""
             if context and context.get("rag_context"):
-                instructions = f"CONTEXTE DOCUMENTAIRE:\n{context['rag_context']}\n\nUtilise ce contexte pour répondre."
+                instructions = f"DOCUMENT CONTEXT:\n{context['rag_context']}\n\nUse this context to answer."
             system_prompt = with_modelfile(instructions, tools=False)
 
             print(f"🧠 [LLM] Génération via Ollama pour: '{user_input}'")

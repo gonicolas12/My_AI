@@ -118,9 +118,9 @@ def select_passages(
         parts.append("[…]")
 
     note = (
-        f"[Document long : extraits choisis selon la question ({used} caractères sur "
-        f"{len(text)}). Si la réponse n'y figure pas, dis-le au lieu d'affirmer que "
-        "l'information n'existe pas.]"
+        f"[Long document: excerpts chosen according to the question ({used} characters out of "
+        f"{len(text)}). If the answer is not in them, say so instead of asserting that "
+        "the information does not exist.]"
     )
     return "\n".join([note, *parts])
 

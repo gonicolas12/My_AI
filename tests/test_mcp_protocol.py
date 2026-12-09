@@ -102,7 +102,7 @@ def test_engine_asks_then_keeps_always_allowed_tools():
     # pylint: disable=protected-access
     assert engine._mcp_tool_refused("web_search", {}, None) is None
     refused = engine._mcp_tool_refused("git__commit", {"message": "x"}, None)
-    assert refused.startswith("[Appel refusé par l'utilisateur]") and "commit" in refused
+    assert refused.startswith("[Call refused by the user]") and "commit" in refused
 
     asked = []
     assert engine._mcp_tool_refused(
@@ -113,7 +113,7 @@ def test_engine_asks_then_keeps_always_allowed_tools():
     assert allowed == [("git", "commit")]
     assert mcp_servers.user_server("git") == {"allowed_tools": ["commit"]}
     assert engine._mcp_tool_refused("git__commit", {}, lambda *_: "deny").startswith(
-        "[Appel refusé")
+        "[Call refused")
 
     # Un refus est un échec pour la ligne d'outil et pour la boucle d'outils
     assert chat_service._tool_summary("git__commit", refused)["ok"] is False

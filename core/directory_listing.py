@@ -266,30 +266,30 @@ def _entries(folder: str, pattern: str) -> List[_Entry]:
 
 def _size(octets: int) -> str:
     if octets < 1024:
-        return f"{octets} octets"
+        return f"{octets} bytes"
     value = float(octets)
-    for unit in ("Ko", "Mo", "Go", "To"):
+    for unit in ("KB", "MB", "GB", "TB"):
         value /= 1024
-        if value < 1024 or unit == "To":
+        if value < 1024 or unit == "TB":
             break
-    return f"{value:.0f} {unit}" if value >= 10 else f"{value:.1f} {unit}".replace(".", ",")
+    return f"{value:.0f} {unit}" if value >= 10 else f"{value:.1f} {unit}"
 
 
 def _when(moment: datetime, today: date) -> str:
     days = (today - moment.date()).days
     if days == 0:
-        return f"aujourd'hui à {moment:%H:%M}"
+        return f"today at {moment:%H:%M}"
     if days == 1:
-        return f"hier à {moment:%H:%M}"
-    return f"le {moment:%d/%m/%Y} à {moment:%H:%M}"
+        return f"yesterday at {moment:%H:%M}"
+    return f"{moment:%Y-%m-%d %H:%M}"
 
 
 def _details(entry: _Entry, today: date) -> Tuple[str, str]:
-    """(« 342 Ko », « créé aujourd'hui à 09:12, modifié le 12/03/2026 à 14:30 »)."""
-    kind = "dossier" if entry.is_dir else _size(entry.size)
+    """(« 342 KB », « created today at 09:12, modified 2026-03-12 14:30 »)."""
+    kind = "folder" if entry.is_dir else _size(entry.size)
     if entry.created and entry.created.date() != entry.modified.date():
-        return kind, (f"créé {_when(entry.created, today)}, "
-                      f"modifié {_when(entry.modified, today)}")
+        return kind, (f"created {_when(entry.created, today)}, "
+                      f"modified {_when(entry.modified, today)}")
     return kind, _when(entry.latest, today)
 
 
@@ -309,10 +309,10 @@ def describe_file(path: str, now: Optional[datetime] = None) -> str:
 def _count(entries: List[_Entry]) -> str:
     folders = sum(entry.is_dir for entry in entries)
     files = len(entries) - folders
-    parts = [f"{files} fichier{'s' if files > 1 else ''}"] if files else []
+    parts = [f"{files} file{'s' if files > 1 else ''}"] if files else []
     if folders:
-        parts.append(f"{folders} dossier{'s' if folders > 1 else ''}")
-    return " et ".join(parts)
+        parts.append(f"{folders} folder{'s' if folders > 1 else ''}")
+    return " and ".join(parts)
 
 
 def _period_label(period: Period, today: date) -> str:
@@ -320,42 +320,42 @@ def _period_label(period: Period, today: date) -> str:
     if last is None or last >= today:
         days = (today - first).days if first else None
         if days == 0:
-            return f"aujourd'hui ({today:%d/%m/%Y})"
+            return f"today ({today:%Y-%m-%d})"
         if days == 1:
-            return f"depuis hier ({first:%d/%m/%Y})"
+            return f"since yesterday ({first:%Y-%m-%d})"
         if first and days == today.weekday():
-            # « cette semaine » : sans ce rappel, le modèle en inventait le début
-            return f"cette semaine (depuis le lundi {first:%d/%m/%Y})"
-        return f"depuis le {first:%d/%m/%Y}" if first else "jusqu'à aujourd'hui"
+            # « this week » : sans ce rappel, le modèle en inventait le début
+            return f"this week (since Monday {first:%Y-%m-%d})"
+        return f"since {first:%Y-%m-%d}" if first else "until today"
     if first is None:
-        return f"jusqu'au {last:%d/%m/%Y}"
+        return f"until {last:%Y-%m-%d}"
     if first == last:
-        yesterday = "hier, " if (today - first).days == 1 else ""
-        return f"{yesterday}le {first:%d/%m/%Y}"
-    return f"du {first:%d/%m/%Y} au {last:%d/%m/%Y}"
+        yesterday = "yesterday, " if (today - first).days == 1 else ""
+        return f"{yesterday}on {first:%Y-%m-%d}"
+    return f"from {first:%Y-%m-%d} to {last:%Y-%m-%d}"
 
 
 def _outside(everything: List[_Entry], period: Period) -> str:
-    """« Hors période : 5 plus récents, 27 plus anciens. » : ce que le filtre écarte."""
+    """« Outside the period: 5 more recent, 27 older. » : ce que le filtre écarte."""
     last = period[1]
     left = [entry for entry in everything if not entry.within(period)]
     newer = sum(last is not None and entry.latest.date() > last for entry in left)
     older = len(left) - newer
-    parts = [f"{newer} plus récent{'s' if newer > 1 else ''}"] if newer else []
+    parts = [f"{newer} more recent"] if newer else []
     if older:
-        parts.append(f"{older} plus ancien{'s' if older > 1 else ''}")
-    return f" Hors période : {', '.join(parts)}." if parts else ""
+        parts.append(f"{older} older")
+    return f" Outside the period: {', '.join(parts)}." if parts else ""
 
 
 def _recent_counts(entries: List[_Entry], today: date) -> str:
-    """« Créés ou modifiés aujourd'hui : 3. Hier : 1. » : le compte, déjà fait."""
+    """« Created or modified today: 3. Yesterday: 1. » : le compte, déjà fait."""
     counts: Tuple[int, int] = (
         sum(entry.latest.date() == today for entry in entries),
         sum((today - entry.latest.date()).days == 1 for entry in entries),
     )
-    text = f" Créés ou modifiés aujourd'hui : {counts[0]}."
+    text = f" Created or modified today: {counts[0]}."
     if counts[1]:
-        text += f" Hier : {counts[1]}."
+        text += f" Yesterday: {counts[1]}."
     return text
 
 
@@ -383,25 +383,25 @@ def describe_directory(
     if pattern == "*.*":
         pattern = "*"
     if not os.path.isdir(folder):
-        return f"Erreur : dossier introuvable : {path}"
+        return f"Error: folder not found: {path}"
 
     note = ""
     try:
         wanted = parse_period(period, today)
     except (ValueError, OverflowError):
         wanted = None
-        note = f"(Période « {period} » non comprise : tout est listé.)\n"
+        note = f"(Period « {period} » not understood: everything is listed.)\n"
 
     try:
         everything = _entries(folder, pattern)
     except OSError as exc:
-        return f"Erreur listage répertoire : {exc}"
+        return f"Error listing directory: {exc}"
     everything.sort(key=lambda entry: (-entry.latest.timestamp(), entry.name.lower()))
-    filtered = "" if pattern == "*" else f" (filtre : {pattern})"
+    filtered = "" if pattern == "*" else f" (filter: {pattern})"
     shown_folder = os.path.abspath(folder)
 
     if not everything:
-        return f"Aucun fichier trouvé dans {path} (pattern: {pattern})"
+        return f"No file found in {path} (pattern: {pattern})"
 
     kept: List[_Entry] = everything
     if wanted:
@@ -410,29 +410,29 @@ def describe_directory(
         outside = _outside(everything, wanted)
         if not kept:
             return (
-                f"{note}Dossier {shown_folder}{filtered} : aucun élément créé ou modifié "
-                f"{label}, sur {len(everything)} au total.{outside}\n"
-                f"Le plus récent du dossier : {_line(everything[0], today)[2:]}"
+                f"{note}Folder {shown_folder}{filtered}: no item created or modified "
+                f"{label}, out of {len(everything)} in total.{outside}\n"
+                f"Most recent in the folder: {_line(everything[0], today)[2:]}"
             )
         header = (
-            f"Dossier {shown_folder}{filtered} — créé ou modifié {label} : "
-            f"{_count(kept)}, sur {len(everything)} éléments au total.{outside}"
+            f"Folder {shown_folder}{filtered} — created or modified {label}: "
+            f"{_count(kept)}, out of {len(everything)} items in total.{outside}"
         )
         recent = ""
     else:
         header = (
-            f"Contenu de {shown_folder}{filtered} — {_count(kept)}, "
-            "du plus récent au plus ancien."
+            f"Content of {shown_folder}{filtered} — {_count(kept)}, "
+            "from the most recent to the oldest."
         )
         recent = _recent_counts(everything, today)
 
-    lines = [note + header, f"Date du jour : {today:%d/%m/%Y}.{recent}", ""]
+    lines = [note + header, f"Today's date: {today:%Y-%m-%d}.{recent}", ""]
     lines += [_line(entry, today) for entry in kept[:MAX_ENTRIES]]
     hidden = len(kept) - MAX_ENTRIES
     if hidden > 0:
         lines.append(
-            f"({hidden} éléments plus anciens non affichés : précise pattern ou period "
-            "pour les voir.)"
+            f"({hidden} older items not shown: specify pattern or period "
+            "to see them.)"
         )
-    lines += ["", f"Chemin complet d'un élément : {os.path.join(shown_folder, '<nom>')}"]
+    lines += ["", f"Full path of an item: {os.path.join(shown_folder, '<name>')}"]
     return "\n".join(lines)

@@ -106,39 +106,39 @@ _CUSTOM_PALETTE = [
 ]
 
 # Prompt de génération de system prompt (identique au GUI desktop).
-_AGENT_GEN_PROMPT = """Tu dois créer un system prompt pour un agent IA spécialisé.
+_AGENT_GEN_PROMPT = """You must create a system prompt for a specialized AI agent.
 
-Voici le nom de l'agent: {name}
-Voici la description de son rôle: {role}
+Here is the agent's name: {name}
+Here is the description of its role: {role}
 
-Génère un system prompt complet en suivant EXACTEMENT ce format:
+Generate a complete system prompt following EXACTLY this format:
 
-Tu es {name}, un expert en [domaine basé sur la description].
+You are {name}, an expert in [field based on the description].
 
-EXPERTISE: [liste des domaines d'expertise basée sur la description]
+EXPERTISE: [list of the areas of expertise based on the description]
 
-COMPORTEMENT:
-- [comportement 1]
-- [comportement 2]
-- [comportement 3]
-- [comportement 4]
-- [comportement 5]
+BEHAVIOR:
+- [behavior 1]
+- [behavior 2]
+- [behavior 3]
+- [behavior 4]
+- [behavior 5]
 
-FORMAT DE RÉPONSE:
+REPLY FORMAT:
 - [format 1]
 - [format 2]
 - [format 3]
 - [format 4]
 
-Réponds UNIQUEMENT avec le system prompt, rien d'autre. Pas d'explication, pas de commentaire.
-Génère aussi à la fin, sur une ligne séparée commençant par "TEMPERATURE:", une valeur de température entre 0.1 et 0.9 adaptée au rôle (précis = bas, créatif = haut).
-Ensuite, sur une dernière ligne séparée commençant par "SUMMARY:", génère un résumé de 3-4 mots maximum du rôle de l'agent, avec la première lettre en majuscule (ex: "Recherche web avancée" ou "Analyse de données").
+Reply ONLY with the system prompt, nothing else. No explanation, no comment.
+Also generate at the end, on a separate line starting with "TEMPERATURE:", a temperature value between 0.1 and 0.9 suited to the role (precise = low, creative = high).
+Then, on a last separate line starting with "SUMMARY:", generate a summary of the agent's role in 3-4 words at most, with the first letter capitalized (e.g. "Recherche web avancée" or "Analyse de données").
 
 ({language})"""
 
 _AGENT_GEN_SYSTEM = (
-    "Tu es un assistant qui génère des system prompts pour des agents IA. "
-    "Réponds uniquement avec le contenu demandé, sans explications."
+    "You are an assistant that generates system prompts for AI agents. "
+    "Reply only with the requested content, without explanations."
 )
 
 
@@ -551,14 +551,14 @@ class AgentRelayService:
         """Lit le contenu textuel d'un fichier joint (PDF/DOCX/Excel/PowerPoint/code/texte).
 
         Même lecture que la page Agents du GUI (`processors.attachments`). Un
-        document illisible devient « [Erreur de lecture : …] », comme dans le
+        document illisible devient « [Error reading the file: …] », comme dans le
         GUI, et jamais ses octets bruts.
         """
         try:
             return read_attachment_text(file_path)
         except Exception as exc:
             logger.warning("Lecture %s échouée : %s", file_path, exc)
-            return f"[Erreur de lecture : {exc}]"
+            return f"[Error reading the file: {exc}]"
 
     def _describe_image(self, image_path: str) -> str:
         """Décrit une image via le modèle vision (même pipeline que le GUI)."""
@@ -594,14 +594,14 @@ class AgentRelayService:
             desc = self._describe_image(image_path)
             if desc:
                 sections.append(
-                    f"--- Image jointe : {fname} ---\n"
-                    f"Description de l'image :\n{desc}"
+                    f"--- Attached image: {fname} ---\n"
+                    f"Image description:\n{desc}"
                 )
             else:
                 sections.append(
-                    f"--- Image jointe : {fname} ---\n"
-                    f"[Aucun modèle vision disponible. "
-                    f"Installez-en un : ollama pull qwen3.5:4b]"
+                    f"--- Attached image: {fname} ---\n"
+                    f"[No vision model available. "
+                    f"Install one: ollama pull qwen3.5:4b]"
                 )
         for fp in file_paths or []:
             if not fp or not os.path.isfile(fp):
@@ -609,7 +609,7 @@ class AgentRelayService:
             content = self._read_attached_file(fp)
             if content:
                 sections.append(
-                    f"--- Fichier joint : {os.path.basename(fp)} ---\n{content}"
+                    f"--- Attached file: {os.path.basename(fp)} ---\n{content}"
                 )
         if sections:
             return task + "\n\n" + "\n\n".join(sections)
@@ -683,7 +683,7 @@ class AgentRelayService:
                 ]
                 if parts:
                     sep = "\n---\n"
-                    return f"Contexte précédent:\n{sep.join(parts)}\n\nTâche: {task}"
+                    return f"Previous context:\n{sep.join(parts)}\n\nTask: {task}"
                 return task
 
             for step in plan["steps"]:

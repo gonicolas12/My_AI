@@ -105,7 +105,7 @@ def test_the_chat_prompt_is_the_same_from_one_call_to_the_next():
     prompt = engine._chat_system_prompt()
 
     assert prompt == engine._chat_system_prompt()
-    assert "Sois direct et précis." in prompt and "'generate_document'" in prompt
+    assert "Be direct and precise." in prompt and "'generate_document'" in prompt
 
 
 def test_the_prompt_is_read_with_the_tools_then_without():

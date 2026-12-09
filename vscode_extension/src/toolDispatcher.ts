@@ -144,7 +144,7 @@ export class ToolDispatcher {
     if (!isKnownTool(name)) {
       const result: ToolResult = {
         call_id: callId,
-        content: `Outil inconnu : "${name}"`,
+        content: `Unknown tool: "${name}"`,
         is_error: true,
       };
       this.emit({
@@ -161,8 +161,8 @@ export class ToolDispatcher {
     if (!ctx) {
       const result: ToolResult = {
         call_id: callId,
-        content: 'Aucun workspace VS Code ouvert. '
-          + 'Ouvre un dossier dans VS Code pour permettre à l\'agent d\'agir.',
+        content: 'No VS Code workspace is open. '
+          + 'Open a folder in VS Code to let the agent act.',
         is_error: true,
       };
       this.emit({
@@ -179,7 +179,7 @@ export class ToolDispatcher {
     if (decision === 'denied' || cancelled()) {
       const result: ToolResult = {
         call_id: callId,
-        content: 'L\'utilisateur a refusé cette opération.',
+        content: 'The user refused this operation.',
         is_error: true,
       };
       this.emit({ kind: 'denied', callId, toolName: name, input });
@@ -194,7 +194,7 @@ export class ToolDispatcher {
       outcome = await handler(input, ctx);
     } catch (err) {
       outcome = {
-        content: `Exception côté extension : ${(err as Error).message}`,
+        content: `Exception on the extension side: ${(err as Error).message}`,
         isError: true,
       };
     }

@@ -205,7 +205,7 @@ def test_xlsx_unknown_sheet_is_refused_with_a_useful_message(editor, source_fact
         str(source), [{"action": "set_cell", "sheet": "Néant", "cell": "A1", "value": 1}]
     )
     assert result["success"] is False
-    assert "Néant" in result["error"] and "disponibles" in result["error"]
+    assert "Néant" in result["error"] and "Available sheets" in result["error"]
 
 
 # ── PPTX ───────────────────────────────────────────────────────────────────
@@ -259,7 +259,7 @@ def test_pdf_is_regenerated_and_says_so(editor, source_factory):
 
     assert result["success"] is True
     assert _snapshot(source) == before
-    assert any("pas modifiable en place" in note for note in result["notes"])
+    assert any("cannot be edited in place" in note for note in result["notes"])
 
     text = PDFProcessor().extract_text(result["file_path"])
     assert "Protection" in text and "Conservation" not in text
@@ -287,7 +287,7 @@ def test_pdf_text_is_rejoined_into_paragraphs(editor, source_factory, monkeypatc
 def test_missing_file_is_reported(editor):
     result = editor.edit("nulle_part/absent.docx", [{"action": "replace_text", "find": "a"}])
     assert result["success"] is False
-    assert "introuvable" in result["error"].lower()
+    assert "not found" in result["error"].lower()
 
 
 def test_unsupported_format_is_reported(editor, tmp_path):
@@ -295,7 +295,7 @@ def test_unsupported_format_is_reported(editor, tmp_path):
     path.write_bytes(b"\x89PNG\r\n")
     result = editor.edit(str(path), [{"action": "replace_text", "find": "a"}])
     assert result["success"] is False
-    assert "non modifiable" in result["error"]
+    assert "cannot be edited" in result["error"]
 
 
 def test_no_operation_is_reported(editor, source_factory):
@@ -310,7 +310,7 @@ def test_unmatched_replacement_is_reported(editor, source_factory):
         str(source), [{"action": "replace_text", "find": "texte absent", "replace": "x"}]
     )
     assert result["success"] is False
-    assert "introuvable" in result["error"]
+    assert "not found" in result["error"]
 
 
 def test_missing_required_field_is_reported(editor, source_factory):

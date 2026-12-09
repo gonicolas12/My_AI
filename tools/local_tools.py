@@ -33,20 +33,20 @@ def local_math(expr: str) -> Any:
         # comme une chaîne ou un booléen, qui restent refusés
         if isinstance(node, ast.Constant):
             if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
-                raise ValueError("Expression non autorisée")
+                raise ValueError("Expression not allowed")
             return node.value
         elif isinstance(node, ast.BinOp):  # <left> <operator> <right>
             op_type = type(node.op)
             if op_type in allowed_operators:
                 return allowed_operators[op_type](_eval(node.left), _eval(node.right))
             else:
-                raise ValueError("Opérateur non autorisé")
+                raise ValueError("Operator not allowed")
         elif isinstance(node, ast.UnaryOp):  # - <operand> ou + <operand>
             op_type = type(node.op)
             if op_type in allowed_operators:
                 return allowed_operators[op_type](_eval(node.operand))
             else:
-                raise ValueError("Opérateur unaire non autorisé")
+                raise ValueError("Unary operator not allowed")
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             if isinstance(node.func.value, ast.Name) and node.func.value.id == "math":
                 func = getattr(math, node.func.attr, None)
@@ -55,15 +55,15 @@ def local_math(expr: str) -> Any:
                     for arg in node.args
                 ):
                     return func(*[_eval(arg) for arg in node.args])
-            raise ValueError("Fonction mathématique non autorisée")
+            raise ValueError("Math function not allowed")
         else:
-            raise ValueError("Expression non autorisée")
+            raise ValueError("Expression not allowed")
 
     try:
         node = ast.parse(expr, mode="eval").body
         return _eval(node)
     except (SyntaxError, ValueError, TypeError) as e:
-        return f"Erreur: {e}"
+        return f"Error: {e}"
 
 
 def local_search(pattern: str, folder: str = ".") -> List[str]:

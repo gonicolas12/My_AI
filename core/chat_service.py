@@ -100,7 +100,11 @@ SESSION_RENAME_MAX = 120
 MESSAGE_GONE = "chat.messageGone"
 
 # Résultat d'outil en échec (début du texte renvoyé par l'outil)
-_FAILED_TOOL_STARTS = ("❌", "⚠️", "Erreur", "[Erreur", "[Suppression annulée", "[Interrompu",
+_FAILED_TOOL_STARTS = ("❌", "⚠️", "Error", "[Error", "[Deletion cancelled", "[Interrupted",
+                       "[Call refused",
+                       # avant le passage des retours d'outils en anglais (serveurs MCP,
+                       # anciennes conversations)
+                       "Erreur", "[Erreur", "[Suppression annulée", "[Interrompu",
                        "[Appel refusé")
 # Demande d'accord sans réponse : refusée au bout de ce délai (s)
 _CONFIRM_TIMEOUT = 300.0

@@ -800,7 +800,7 @@ if __name__ == "__main__":
             return await self.web_generator.generate_code_from_web(query, language)
         else:
             # Fallback si RealWebCodeGenerator n'est pas disponible
-            return {"success": False, "error": "Générateur web non disponible"}
+            return {"success": False, "error": "Web generator not available"}
 
 
 class StackOverflowCodeExtractor:

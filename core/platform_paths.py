@@ -25,25 +25,25 @@ def path_examples() -> Dict[str, str]:
         return {
             "os": "Windows",
             "home": "C:\\Users\\...",
-            "named_dir": "C:\\Users\\Nom",
-            "file": "C:\\Users\\...\\fichier.txt",
-            "roots": "C:\\, D:\\, répertoires systèmes",
+            "named_dir": "C:\\Users\\Name",
+            "file": "C:\\Users\\...\\file.txt",
+            "roots": "C:\\, D:\\, system directories",
             "sep": "\\",
         }
     if sys.platform == "darwin":
         return {
             "os": "macOS",
             "home": "/Users/...",
-            "named_dir": "/Users/nom",
-            "file": "/Users/.../fichier.txt",
+            "named_dir": "/Users/name",
+            "file": "/Users/.../file.txt",
             "roots": "/, /Users, /Applications, /Volumes",
             "sep": "/",
         }
     return {
         "os": "Linux",
         "home": "/home/...",
-        "named_dir": "/home/nom",
-        "file": "/home/.../fichier.txt",
+        "named_dir": "/home/name",
+        "file": "/home/.../file.txt",
         "roots": "/, /home, /mnt, /media",
         "sep": "/",
     }

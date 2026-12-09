@@ -59,7 +59,7 @@ def test_requete_optimisee_hors_historique_et_sans_consignes_de_forme():
     assert query == "marques voitures fiables"
     call = agent.llm.calls[0]
     assert call["use_history"] is False and call["save_history"] is False
-    assert "pas les consignes de présentation (tableau, liste, résumé, sources)" in call["prompt"]
+    assert "not the presentation instructions (table, list, summary, sources)" in call["prompt"]
 
 
 def test_historique_garde_la_question_et_pas_les_resultats_bruts():
@@ -91,10 +91,10 @@ def test_historique_inchange_si_la_demande_n_y_est_pas():
 
 def test_synthese_respecte_la_forme_demandee():
     prompt = WebSearchAgent._synthesis_prompt("Fais un tableau des marques", "[1] Source")  # pylint: disable=protected-access
-    assert "QUESTION ORIGINALE: Fais un tableau des marques" in prompt
+    assert "ORIGINAL QUESTION: Fais un tableau des marques" in prompt
     assert "[1] Source" in prompt
-    assert "Respecte la forme demandée dans la question (tableau, liste" in prompt
-    assert "termine par le bloc 📚 Sources" in prompt
+    assert "Follow the form requested in the question (table, list" in prompt
+    assert "end with the 📚 Sources block" in prompt
 
 
 def test_sortie_sans_etat_de_recherche_et_sources_citees_seulement(monkeypatch):

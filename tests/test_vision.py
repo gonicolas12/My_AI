@@ -166,7 +166,7 @@ def test_the_image_goes_with_the_question_to_the_chat_model(ollama):
     assert request["think"] is False  # sans bloc « Réflexion »
     # L'historique garde la question, pas l'image
     assert llm.conversation_history == [
-        {"role": "user", "content": "[Image jointe] Que vois-tu ?"},
+        {"role": "user", "content": "[Attached image] Que vois-tu ?"},
         {"role": "assistant", "content": "Un chat roux."},
     ]
 
@@ -185,7 +185,7 @@ def test_a_dedicated_vision_model_describes_then_the_chat_model_writes(ollama):
     assert write["model"] == "my_ai" and "images" not in write["messages"][-1]
     assert DESCRIPTION in write["messages"][-1]["content"]
     assert llm.conversation_history[0] == {
-        "role": "user", "content": "[Image jointe] Que vois-tu ?",
+        "role": "user", "content": "[Attached image] Que vois-tu ?",
     }
 
 
@@ -232,7 +232,7 @@ def test_memory_instructions_replace_the_detailed_description(ollama, monkeypatc
     ollama["requests"].clear()
     llm.describe_image(IMAGE)  # description détaillée (chat, agents) : inchangée
     ((_url, request),) = ollama["requests"]
-    assert request["prompt"].startswith("Décris précisément et en détail")
+    assert request["prompt"].startswith("Describe precisely and in detail")
     assert request["options"]["num_predict"] == 800
 
     answers = iter(["   ", DESCRIPTION])
@@ -244,4 +244,4 @@ def test_memory_instructions_replace_the_detailed_description(ollama, monkeypatc
 
     monkeypatch.setattr(local_llm, "_resilient_post", post)
     assert llm.describe_image(IMAGE, instructions="Un paragraphe.") == DESCRIPTION
-    assert sent[0] == "Un paragraphe." and sent[1].startswith("Décris précisément")
+    assert sent[0] == "Un paragraphe." and sent[1].startswith("Describe precisely")

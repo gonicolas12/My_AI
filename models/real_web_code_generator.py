@@ -80,13 +80,13 @@ class RealWebCodeGenerator:
                 # 4. Échec total
                 return {
                     "success": False,
-                    "error": f"Aucune solution trouvée sur le web pour: {query}"
+                    "error": f"No solution found on the web for: {query}"
                 }
 
         except Exception as e:
             return {
                 "success": False,
-                "error": f"Erreur recherche web: {str(e)}"
+                "error": f"Web search error: {str(e)}"
             }
 
     async def _search_github_real(self, query: str, language: str) -> List[Dict]:

@@ -80,11 +80,11 @@ _UNREADABLE_SUFFIXES = (
     ".mp3", ".mp4", ".jpg", ".jpeg", ".png", ".gif",
 )
 
-_MONTHS_FR = (
-    "janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
-    "septembre", "octobre", "novembre", "décembre",
+_MONTHS = (
+    "January", "February", "March", "April", "May", "June", "July", "August",
+    "September", "October", "November", "December",
 )
-_DAYS_FR = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 _STOPWORDS = frozenset(
     """
@@ -147,19 +147,19 @@ _WEATHER_NOISE = frozenset(
 )
 
 # Codes météo de l'OMS renvoyés par Open-Meteo
-_WMO_FR = {
-    0: "ciel dégagé", 1: "plutôt dégagé", 2: "partiellement nuageux", 3: "couvert",
-    45: "brouillard", 48: "brouillard givrant",
-    51: "bruine légère", 53: "bruine", 55: "bruine dense",
-    56: "bruine verglaçante légère", 57: "bruine verglaçante",
-    61: "pluie faible", 63: "pluie modérée", 65: "pluie forte",
-    66: "pluie verglaçante faible", 67: "pluie verglaçante forte",
-    71: "neige faible", 73: "neige modérée", 75: "neige forte", 77: "grains de neige",
-    80: "averses faibles", 81: "averses", 82: "averses violentes",
-    85: "averses de neige faibles", 86: "averses de neige fortes",
-    95: "orage", 96: "orage avec grêle", 99: "orage avec forte grêle",
+_WMO = {
+    0: "clear sky", 1: "mainly clear", 2: "partly cloudy", 3: "overcast",
+    45: "fog", 48: "freezing fog",
+    51: "light drizzle", 53: "drizzle", 55: "dense drizzle",
+    56: "light freezing drizzle", 57: "freezing drizzle",
+    61: "light rain", 63: "moderate rain", 65: "heavy rain",
+    66: "light freezing rain", 67: "heavy freezing rain",
+    71: "light snow", 73: "moderate snow", 75: "heavy snow", 77: "snow grains",
+    80: "light showers", 81: "showers", 82: "violent showers",
+    85: "light snow showers", 86: "heavy snow showers",
+    95: "thunderstorm", 96: "thunderstorm with hail", 99: "thunderstorm with heavy hail",
 }
-_WIND_FR = ("nord", "nord-est", "est", "sud-est", "sud", "sud-ouest", "ouest", "nord-ouest")
+_WIND = ("north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west")
 
 # Lecture des pages : balises sans texte utile, puis blocs de texte gardés
 _NOISE_TAGS = (
@@ -431,10 +431,6 @@ def _is_french(text: str) -> bool:
     return not words & _ENGLISH_WORDS
 
 
-def _french_date(day: date) -> str:
-    return f"{day.day} {_MONTHS_FR[day.month - 1]} {day.year}"
-
-
 def _number(value: float, decimals: int = 1) -> str:
     text = f"{value:.{decimals}f}"
     if decimals:
@@ -647,7 +643,7 @@ def _search_yahoo(query: str, french: bool) -> List[SearchResult]:
         raise _Blocked("HTTP 500 INKApi Error")
     response.raise_for_status()
     if "consent." in urlparse(response.url).netloc:
-        raise _Blocked("page de consentement")
+        raise _Blocked("consent page")
     soup = _soup(response.content)
 
     results = []
@@ -728,24 +724,24 @@ def search_engines(query: str) -> SearchResponse:
     french = _is_french(query)
     for name, engine in _ENGINES:
         if _paused(name):
-            response.notes.append(f"{name} en pause")
+            response.notes.append(f"{name} paused")
             continue
         started = time.monotonic()
         try:
             results = _dedupe(engine(query, french))
         except _Blocked as exc:
             _pause(name, _BLOCKED_PAUSE)
-            response.notes.append(f"{name} bloqué ({exc})")
+            response.notes.append(f"{name} blocked ({exc})")
             print(f"⏸️ [WEB] {name} en pause {_BLOCKED_PAUSE // 60} min ({exc})")
             continue
         except (requests.RequestException, ValueError) as exc:
             # ValueError : JSON illisible (page d'erreur à la place de l'API)
             _pause(name, _ERROR_PAUSE)
-            response.notes.append(f"{name} injoignable")
+            response.notes.append(f"{name} unreachable")
             print(f"⚠️ [WEB] {name} injoignable : {type(exc).__name__}: {str(exc)[:120]}")
             continue
         except Exception as exc:  # noqa: BLE001 - page de résultats inattendue
-            response.notes.append(f"{name} illisible")
+            response.notes.append(f"{name} unreadable")
             print(f"⚠️ [WEB] {name} illisible : {type(exc).__name__}: {str(exc)[:120]}")
             continue
         elapsed = time.monotonic() - started
@@ -754,7 +750,7 @@ def search_engines(query: str) -> SearchResponse:
             response.engine = name
             response.results = results
             return response
-        response.notes.append(f"{name} sans résultat")
+        response.notes.append(f"{name} without result")
     return response
 
 
@@ -782,7 +778,7 @@ def _fetch_html(url: str, seconds: float = _PAGE_SECONDS) -> Tuple[bytes, Option
         response.raise_for_status()
         content_type = response.headers.get("Content-Type", "").lower()
         if "html" not in content_type and "xml" not in content_type:
-            raise ValueError(f"pas une page HTML ({content_type or 'type inconnu'})")
+            raise ValueError(f"not an HTML page ({content_type or 'unknown type'})")
         encoding = None
         if "charset=" in content_type:
             encoding = content_type.split("charset=", 1)[1].split(";")[0].strip(" \"'")
@@ -978,30 +974,30 @@ def _sources_block(results: List[SearchResult]) -> str:
 def format_results(response: SearchResponse) -> str:
     """Sources numérotées, puis le bloc de liens que le modèle recopie."""
     lines = [
-        f"Résultats de recherche web pour « {response.query} » "
-        f"({response.engine}, {_french_date(date.today())}) :",
+        f"Web search results for « {response.query} » "
+        f"({response.engine}, {date.today():%Y-%m-%d}):",
         "",
     ]
     for number, result in enumerate(response.results, 1):
         lines.append(f"[{number}] {result.title}")
         # Même écriture que dans le bloc Sources : extract_sources (utils/
         # citations.py) y verrait sinon deux adresses, la brute coupée à « ( »
-        lines.append(f"Lien : {_link_target(result.url)}")
+        lines.append(f"Link: {_link_target(result.url)}")
         if result.snippet:
-            lines.append(f"Extrait : {result.snippet}")
+            lines.append(f"Excerpt: {result.snippet}")
         if result.content and result.content != result.snippet:
-            lines.append(f"Contenu de la page :\n{result.content}")
+            lines.append(f"Page content:\n{result.content}")
         lines.append("")
     lines.append(_sources_block(response.results))
     return "\n".join(lines)
 
 
 def _no_result_message(response: SearchResponse) -> str:
-    reasons = " ; ".join(response.notes) or "aucun moteur disponible"
+    reasons = "; ".join(response.notes) or "no engine available"
     return (
-        f"Aucun résultat trouvé pour « {response.query} » ({reasons}). "
-        "Reformule avec d'autres mots-clés, ou réponds avec ce que tu sais "
-        "en précisant que la recherche n'a rien donné."
+        f"No result found for « {response.query} » ({reasons}). "
+        "Rephrase with other keywords, or answer with what you know "
+        "while making clear that the search returned nothing."
     )
 
 
@@ -1053,37 +1049,37 @@ def _weather_report(place: Dict) -> str:
     today = date.today()
     try:
         moment = datetime.fromisoformat(measured)
-        measured = f"{_french_date(moment.date())} à {moment:%H:%M}"
+        measured = f"{moment:%Y-%m-%d} at {moment:%H:%M}"
         today = moment.date()
     except ValueError:
         pass
 
     wind_dir = current.get("wind_direction_10m")
-    wind_from = f" de {_WIND_FR[round(wind_dir / 45) % 8]}" if wind_dir is not None else ""
+    wind_from = f" from the {_WIND[round(wind_dir / 45) % 8]}" if wind_dir is not None else ""
     lines = [
-        f"Météo à {location} — données Open-Meteo du {measured} (heure locale) :",
+        f"Weather in {location} — Open-Meteo data from {measured} (local time):",
         "",
         (
-            f"Maintenant : {_WMO_FR.get(current.get('weather_code'), 'temps inconnu')}, "
+            f"Now: {_WMO.get(current.get('weather_code'), 'unknown weather')}, "
             f"{_number(current.get('temperature_2m', 0))} °C "
-            f"(ressenti {_number(current.get('apparent_temperature', 0))} °C), "
-            f"humidité {current.get('relative_humidity_2m', '?')} %, "
-            f"vent {_number(current.get('wind_speed_10m', 0), 0)} km/h{wind_from}, "
-            f"précipitations {_number(current.get('precipitation', 0))} mm."
+            f"(feels like {_number(current.get('apparent_temperature', 0))} °C), "
+            f"humidity {current.get('relative_humidity_2m', '?')} %, "
+            f"wind {_number(current.get('wind_speed_10m', 0), 0)} km/h{wind_from}, "
+            f"precipitation {_number(current.get('precipitation', 0))} mm."
         ),
         "",
-        "Prévisions :",
+        "Forecast:",
     ]
     for i, day_text in enumerate(daily.get("time") or []):
         try:
             day = date.fromisoformat(day_text)
-            label = f"{_DAYS_FR[day.weekday()]} {day.day} {_MONTHS_FR[day.month - 1]}"
+            label = f"{_DAYS[day.weekday()]} {day.day} {_MONTHS[day.month - 1]}"
             # Le modèle ignore la date du jour : sans ces repères, « demain »
             # devenait la première ligne, celle d'aujourd'hui
             if day == today:
-                label = f"aujourd'hui ({label})"
+                label = f"today ({label})"
             elif day == today + timedelta(days=1):
-                label = f"demain ({label})"
+                label = f"tomorrow ({label})"
         except ValueError:
             label = day_text
 
@@ -1093,22 +1089,22 @@ def _weather_report(place: Dict) -> str:
 
         rain = value("precipitation_sum") or 0
         chance = value("precipitation_probability_max")
-        # Le code du jour est le temps le plus marqué : « pluie faible »
+        # Le code du jour est le temps le plus marqué : « light rain »
         # avec 0 mm au total ne mérite pas de cumul
-        # « probabilité de pluie » : « risque 98 % » était relu « 98 % d'orage »
+        # « probability of rain » : « risque 98 % » était relu « 98 % d'orage »
         if rain >= 0.1:
-            rain_text = f", pluie {_number(rain)} mm"
+            rain_text = f", rain {_number(rain)} mm"
             if chance is not None:
-                rain_text += f" (probabilité de pluie {chance} %)"
+                rain_text += f" (probability of rain {chance} %)"
         elif chance is not None and chance >= 20:
-            rain_text = f", probabilité de pluie {chance} %"
+            rain_text = f", probability of rain {chance} %"
         else:
             rain_text = ""
         lines.append(
-            f"- {label} : {_WMO_FR.get(value('weather_code'), 'temps inconnu')}, "
-            f"{_number(value('temperature_2m_min') or 0, 0)} à "
+            f"- {label}: {_WMO.get(value('weather_code'), 'unknown weather')}, "
+            f"{_number(value('temperature_2m_min') or 0, 0)} to "
             f"{_number(value('temperature_2m_max') or 0, 0)} °C{rain_text}, "
-            f"vent jusqu'à {_number(value('wind_speed_10m_max') or 0, 0)} km/h"
+            f"wind up to {_number(value('wind_speed_10m_max') or 0, 0)} km/h"
         )
 
     source = SearchResult(
@@ -1238,12 +1234,12 @@ class EnhancedInternetSearchEngine:
         """
         query = " ".join((query or "").split())
         if not query:
-            return "Aucun résultat : requête de recherche vide."
+            return "No result: empty search query."
         try:
             return self._answer(query)
         except Exception as exc:  # noqa: BLE001 - l'outil renvoie toujours du texte
             print(f"❌ [WEB] Recherche impossible : {type(exc).__name__}: {exc}")
-            return f"Recherche impossible ({type(exc).__name__}). Aucun résultat pour « {query} »."
+            return f"Search failed ({type(exc).__name__}). No result for « {query} »."
 
     def _answer(self, query: str) -> str:
         url = _first_url(query)
@@ -1280,15 +1276,15 @@ class EnhancedInternetSearchEngine:
             title, blocks = page_blocks(raw, encoding)
         except requests.HTTPError as exc:
             status = exc.response.status_code if exc.response is not None else "?"
-            return f"Page illisible (erreur HTTP {status}) : {url}"
+            return f"Unreadable page (HTTP error {status}): {url}"
         except Exception as exc:  # noqa: BLE001 - l'outil renvoie toujours du texte
-            return f"Page illisible ({type(exc).__name__}: {str(exc)[:120]}) : {url}"
+            return f"Unreadable page ({type(exc).__name__}: {str(exc)[:120]}): {url}"
         text = select_passages(blocks, [], _URL_PAGE_CHARS)
         if not text:
-            return f"Aucun texte lisible sur la page {url} (contenu affiché en JavaScript ?)."
+            return f"No readable text on the page {url} (content rendered with JavaScript?)."
         source = SearchResult(title=title or _domain(url), url=url)
         result = "\n".join([
-            f"Contenu de la page « {source.title} » ({_link_target(url)}) :",
+            f"Content of the page « {source.title} » ({_link_target(url)}):",
             "",
             text,
             "",

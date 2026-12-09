@@ -80,7 +80,7 @@ export function resolveWorkspacePath(
   ctx: ToolContext,
 ): string {
   if (typeof rawPath !== 'string' || rawPath.length === 0) {
-    throw new Error('path est vide');
+    throw new Error('path is empty');
   }
 
   // Treat both absolute and relative paths uniformly: resolve against root.
@@ -96,8 +96,8 @@ export function resolveWorkspacePath(
 
   if (!isInside && !ctx.allowOutsideWorkspace) {
     throw new Error(
-      `Chemin hors workspace refusé : "${rawPath}". `
-        + `Le modèle doit demander l'autorisation explicite pour sortir du workspace.`,
+      `Path outside the workspace refused: "${rawPath}". `
+        + `The model must ask for explicit permission to leave the workspace.`,
     );
   }
   return resolved;
@@ -122,13 +122,13 @@ async function handleReadFile(
   try {
     bytes = await vscode.workspace.fs.readFile(uri);
   } catch (err) {
-    return errorOutcome(`Lecture impossible : ${(err as Error).message}`);
+    return errorOutcome(`Cannot read the file: ${(err as Error).message}`);
   }
 
   if (bytes.byteLength > MAX_READ_FILE_BYTES) {
     return errorOutcome(
-      `Fichier trop volumineux (${bytes.byteLength} octets > `
-        + `${MAX_READ_FILE_BYTES}). Précise un offset/limit pour paginer.`,
+      `File too large (${bytes.byteLength} bytes > `
+        + `${MAX_READ_FILE_BYTES}). Give an offset/limit to paginate.`,
     );
   }
 
@@ -145,7 +145,7 @@ async function handleReadFile(
   const totalLines = lines.length;
   const isTruncated = totalLines > slice.length;
   const header = isTruncated
-    ? `(lignes ${startIdx + 1}-${endIdx} sur ${totalLines})\n`
+    ? `(lines ${startIdx + 1}-${endIdx} of ${totalLines})\n`
     : '';
 
   // Quand le fichier est plus gros que ce qu'on a renvoyé, on AJOUTE un
@@ -156,9 +156,9 @@ async function handleReadFile(
   if (isTruncated) {
     if (endIdx < totalLines) {
       const remaining = totalLines - endIdx;
-      footer = `\n\n[Fichier tronqué : ${remaining} ligne(s) restante(s). `
-        + `Pour lire la suite, rappelle read_file avec `
-        + `offset=${endIdx + 1} (et limit identique ou plus grand).]`;
+      footer = `\n\n[File truncated: ${remaining} line(s) left. `
+        + `To read the rest, call read_file again with `
+        + `offset=${endIdx + 1} (and the same limit or a larger one).]`;
     }
   }
 
@@ -195,14 +195,14 @@ async function handleWriteFile(
   try {
     await vscode.workspace.fs.writeFile(uri, TEXT_ENCODER.encode(content));
   } catch (err) {
-    return errorOutcome(`Écriture impossible : ${(err as Error).message}`);
+    return errorOutcome(`Cannot write the file: ${(err as Error).message}`);
   }
 
-  const verb = existed ? 'modifié' : 'créé';
+  const verb = existed ? 'modified' : 'created';
   const lines = content.split('\n').length;
   return okOutcome(
     `${verb} ${vscode.workspace.asRelativePath(uri)} `
-      + `(${content.length} caractères, ${lines} lignes)`,
+      + `(${content.length} characters, ${lines} lines)`,
   );
 }
 
@@ -220,10 +220,10 @@ async function handleEditFile(
   const replaceAll = Boolean(input.replace_all ?? false);
 
   if (!oldString) {
-    return errorOutcome('old_string vide');
+    return errorOutcome('old_string is empty');
   }
   if (oldString === newString) {
-    return errorOutcome('old_string et new_string sont identiques');
+    return errorOutcome('old_string and new_string are identical');
   }
 
   const abs = resolveWorkspacePath(rawPath, ctx);
@@ -234,17 +234,17 @@ async function handleEditFile(
     const bytes = await vscode.workspace.fs.readFile(uri);
     original = TEXT_DECODER.decode(bytes);
   } catch (err) {
-    return errorOutcome(`Lecture impossible : ${(err as Error).message}`);
+    return errorOutcome(`Cannot read the file: ${(err as Error).message}`);
   }
 
   const occurrences = countOccurrences(original, oldString);
   if (occurrences === 0) {
-    return errorOutcome('old_string introuvable dans le fichier');
+    return errorOutcome('old_string not found in the file');
   }
   if (occurrences > 1 && !replaceAll) {
     return errorOutcome(
-      `old_string apparaît ${occurrences} fois. Élargis le contexte pour `
-        + `garantir l'unicité, ou passe replace_all=true.`,
+      `old_string appears ${occurrences} times. Widen the context to `
+        + `guarantee uniqueness, or pass replace_all=true.`,
     );
   }
 
@@ -255,12 +255,12 @@ async function handleEditFile(
   try {
     await vscode.workspace.fs.writeFile(uri, TEXT_ENCODER.encode(updated));
   } catch (err) {
-    return errorOutcome(`Écriture impossible : ${(err as Error).message}`);
+    return errorOutcome(`Cannot write the file: ${(err as Error).message}`);
   }
 
   return okOutcome(
-    `Édité ${vscode.workspace.asRelativePath(uri)} `
-      + `(${replaceAll ? occurrences : 1} remplacement(s))`,
+    `Edited ${vscode.workspace.asRelativePath(uri)} `
+      + `(${replaceAll ? occurrences : 1} replacement(s))`,
   );
 }
 
@@ -280,7 +280,7 @@ async function handleListDir(
   try {
     entries = await vscode.workspace.fs.readDirectory(uri);
   } catch (err) {
-    return errorOutcome(`Lecture du dossier impossible : ${(err as Error).message}`);
+    return errorOutcome(`Cannot read the folder: ${(err as Error).message}`);
   }
 
   // Sort: dirs first, then files, both alphabetical
@@ -304,10 +304,10 @@ async function handleListDir(
   });
 
   const truncated = entries.length > MAX_LIST_ENTRIES
-    ? `\n… (${entries.length - MAX_LIST_ENTRIES} autres entrées tronquées)`
+    ? `\n… (${entries.length - MAX_LIST_ENTRIES} other entries truncated)`
     : '';
   const rel = vscode.workspace.asRelativePath(uri);
-  const header = `Listing de ${rel || '.'} (${entries.length} entrées)\n`;
+  const header = `Listing of ${rel || '.'} (${entries.length} entries)\n`;
   return okOutcome(header + lines.join('\n') + truncated);
 }
 
@@ -321,14 +321,14 @@ async function handleGlob(
 ): Promise<ToolOutcome> {
   const pattern = String(input.pattern ?? '').trim();
   if (!pattern) {
-    return errorOutcome('pattern vide');
+    return errorOutcome('pattern is empty');
   }
 
   let results: vscode.Uri[];
   try {
     results = await vscode.workspace.findFiles(pattern, undefined, MAX_LIST_ENTRIES + 1);
   } catch (err) {
-    return errorOutcome(`Recherche glob impossible : ${(err as Error).message}`);
+    return errorOutcome(`Glob search failed: ${(err as Error).message}`);
   }
 
   const truncated = results.length > MAX_LIST_ENTRIES;
@@ -337,10 +337,10 @@ async function handleGlob(
     .map((uri) => vscode.workspace.asRelativePath(uri));
 
   if (lines.length === 0) {
-    return okOutcome('(aucun fichier ne correspond)');
+    return okOutcome('(no file matches)');
   }
   const note = truncated
-    ? `\n… (${results.length - MAX_LIST_ENTRIES} matchs supplémentaires tronqués)`
+    ? `\n… (${results.length - MAX_LIST_ENTRIES} more matches truncated)`
     : '';
   return okOutcome(lines.join('\n') + note);
 }
@@ -355,7 +355,7 @@ async function handleGrep(
 ): Promise<ToolOutcome> {
   const pattern = String(input.pattern ?? '');
   if (!pattern) {
-    return errorOutcome('pattern vide');
+    return errorOutcome('pattern is empty');
   }
   const rawPath = String(input.path ?? '');
   const globFilter = String(input.glob ?? '');
@@ -464,12 +464,12 @@ async function tryRipgrep(args: GrepArgs): Promise<ToolOutcome | null> {
       resolved = true;
       // rg exit code 1 == no match, not an error
       if (code !== 0 && code !== 1) {
-        resolve(errorOutcome(`ripgrep a échoué (code ${code}): ${stderr.trim()}`));
+        resolve(errorOutcome(`ripgrep failed (code ${code}): ${stderr.trim()}`));
         return;
       }
       const trimmed = stdout.trimEnd();
       if (!trimmed) {
-        resolve(okOutcome('(aucun résultat)'));
+        resolve(okOutcome('(no result)'));
         return;
       }
       // Replace absolute paths with workspace-relative paths so the
@@ -495,14 +495,14 @@ async function jsGrep(args: GrepArgs): Promise<ToolOutcome> {
   try {
     regex = new RegExp(args.pattern, args.caseInsensitive ? 'gi' : 'g');
   } catch (err) {
-    return errorOutcome(`Regex invalide : ${(err as Error).message}`);
+    return errorOutcome(`Invalid regex: ${(err as Error).message}`);
   }
   const include = args.globFilter || '**/*';
   let files: vscode.Uri[];
   try {
     files = await vscode.workspace.findFiles(include, undefined, 5000);
   } catch (err) {
-    return errorOutcome(`Découverte des fichiers impossible : ${(err as Error).message}`);
+    return errorOutcome(`File discovery failed: ${(err as Error).message}`);
   }
 
   const matches: string[] = [];
@@ -540,7 +540,7 @@ async function jsGrep(args: GrepArgs): Promise<ToolOutcome> {
   }
 
   if (matches.length === 0) {
-    return okOutcome('(aucun résultat)');
+    return okOutcome('(no result)');
   }
   return okOutcome(matches.join('\n'));
 }
@@ -555,7 +555,7 @@ async function handleRunCommand(
 ): Promise<ToolOutcome> {
   const command = String(input.command ?? '').trim();
   if (!command) {
-    return errorOutcome('command vide');
+    return errorOutcome('command is empty');
   }
   const cwdRaw = String(input.cwd ?? '');
   const cwd = cwdRaw ? resolveWorkspacePath(cwdRaw, ctx) : ctx.workspaceRoot;
@@ -605,7 +605,7 @@ async function handleRunCommand(
       }
       resolved = true;
       clearTimeout(timer);
-      resolve(errorOutcome(`spawn a échoué : ${err.message}`));
+      resolve(errorOutcome(`spawn failed: ${err.message}`));
     });
     proc.on('close', (code, signal) => {
       if (resolved) {
@@ -643,7 +643,7 @@ async function handleGetActiveEditor(
 ): Promise<ToolOutcome> {
   const editor = vscode.window.activeTextEditor;
   if (!editor) {
-    return okOutcome('(aucun éditeur actif)');
+    return okOutcome('(no active editor)');
   }
   const doc = editor.document;
   const rel = vscode.workspace.asRelativePath(doc.uri);
@@ -660,7 +660,7 @@ async function handleGetActiveEditor(
   if (!sel.isEmpty) {
     const selText = doc.getText(sel);
     const selLines = selText.split('\n').length;
-    parts.push(`selection: lines ${sel.start.line + 1}-${sel.end.line + 1} (${selLines} lignes)`);
+    parts.push(`selection: lines ${sel.start.line + 1}-${sel.end.line + 1} (${selLines} lines)`);
     parts.push('--- selection ---');
     parts.push(selText.slice(0, 8000));
   }
@@ -689,9 +689,9 @@ async function handleOpenFile(
       editor.selection = new vscode.Selection(target, target);
       editor.revealRange(new vscode.Range(target, target), vscode.TextEditorRevealType.InCenter);
     }
-    return okOutcome(`Ouvert : ${vscode.workspace.asRelativePath(uri)}`);
+    return okOutcome(`Opened: ${vscode.workspace.asRelativePath(uri)}`);
   } catch (err) {
-    return errorOutcome(`Ouverture impossible : ${(err as Error).message}`);
+    return errorOutcome(`Cannot open the file: ${(err as Error).message}`);
   }
 }
 
@@ -713,7 +713,7 @@ function capContent(content: string): string {
   }
   return (
     content.slice(0, MAX_TOOL_RESULT_BYTES)
-    + `\n… (sortie tronquée à ${MAX_TOOL_RESULT_BYTES} caractères)`
+    + `\n… (output truncated to ${MAX_TOOL_RESULT_BYTES} characters)`
   );
 }
 

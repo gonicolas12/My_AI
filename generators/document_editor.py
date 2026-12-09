@@ -72,21 +72,21 @@ class DocumentEditor:
         """
         source = Path(path).expanduser()
         if not source.exists():
-            return {"success": False, "error": f"Fichier introuvable : {path}"}
+            return {"success": False, "error": f"File not found: {path}"}
 
         suffix = source.suffix.lower()
         if suffix not in SUPPORTED_EXTENSIONS:
             return {
                 "success": False,
                 "error": (
-                    f"Format non modifiable : {suffix}. "
-                    f"Formats acceptés : {', '.join(sorted(SUPPORTED_EXTENSIONS))}."
+                    f"Format cannot be edited: {suffix}. "
+                    f"Accepted formats: {', '.join(sorted(SUPPORTED_EXTENSIONS))}."
                 ),
             }
 
         operations = _normalize_operations(operations)
         if not operations:
-            return {"success": False, "error": "Aucune opération d'édition fournie."}
+            return {"success": False, "error": "No edit operation provided."}
 
         destination = self._destination(source, output_name)
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -105,14 +105,14 @@ class DocumentEditor:
         except DocumentEditError as exc:
             return {"success": False, "error": str(exc)}
         except (OSError, ValueError, KeyError, ImportError) as exc:
-            return {"success": False, "error": f"Erreur lors de la modification : {exc}"}
+            return {"success": False, "error": f"Error during the edit: {exc}"}
 
         if applied == 0:
             return {
                 "success": False,
                 "error": (
-                    "Aucune opération n'a pu être appliquée : le texte recherché "
-                    "est introuvable dans le document."
+                    "No operation could be applied: the text searched for "
+                    "was not found in the document."
                 ),
             }
 
@@ -160,10 +160,10 @@ class DocumentEditor:
                 if count:
                     applied += count
                 else:
-                    notes.append(f"Section « {heading} » introuvable.")
+                    notes.append(f"Section « {heading} » not found.")
 
             else:
-                notes.append(f"Opération « {action} » ignorée pour un DOCX.")
+                notes.append(f"Operation « {action} » ignored for a DOCX.")
 
         document.save(str(destination))
         return applied, notes
@@ -194,7 +194,7 @@ class DocumentEditor:
                 values = operation.get("values")
                 if not isinstance(values, (list, tuple)):
                     raise DocumentEditError(
-                        "append_row attend une liste 'values' de valeurs de cellules."
+                        "append_row expects a 'values' list of cell values."
                     )
                 sheet.append(list(values))
                 applied += 1
@@ -209,7 +209,7 @@ class DocumentEditor:
                                 applied += 1
 
             else:
-                notes.append(f"Opération « {action} » ignorée pour un classeur.")
+                notes.append(f"Operation « {action} » ignored for a workbook.")
 
         workbook.save(str(destination))
         return applied, notes
@@ -246,7 +246,7 @@ class DocumentEditor:
                 applied += _pptx_delete_paragraphs(presentation, needle)
 
             else:
-                notes.append(f"Opération « {action} » ignorée pour une présentation.")
+                notes.append(f"Operation « {action} » ignored for a presentation.")
 
         presentation.save(str(destination))
         return applied, notes
@@ -267,8 +267,8 @@ class DocumentEditor:
         text = PDFProcessor().extract_text(str(source))
         if not text or not text.strip():
             raise DocumentEditError(
-                "Texte du PDF illisible (document scanné ou protégé) : "
-                "modification impossible."
+                "PDF text unreadable (scanned or protected document): "
+                "cannot be edited."
             )
 
         text, applied = _apply_text_operations(text, operations)
@@ -280,8 +280,8 @@ class DocumentEditor:
         generator.build(parse_markdown(text, line_breaks=False), "pdf", source.stem, destination)
 
         return applied, [
-            "Un PDF n'est pas modifiable en place : un nouveau PDF a été "
-            "régénéré à partir du texte extrait, sans la mise en page d'origine."
+            "A PDF cannot be edited in place: a new PDF was "
+            "regenerated from the extracted text, without the original layout."
         ]
 
     # ── Texte / Markdown / CSV ─────────────────────────────────────────────
@@ -384,7 +384,7 @@ def _require(operation: Dict[str, Any], field: str) -> str:
     value = operation.get(field)
     if value is None or str(value) == "":
         raise DocumentEditError(
-            f"Champ « {field} » manquant pour l'opération « {operation['action']} »."
+            f"Field « {field} » missing for the operation « {operation['action']} »."
         )
     return str(value)
 
@@ -630,7 +630,7 @@ def _resolve_sheet(workbook, name: str):
         if sheet.title.lower() == name.lower():
             return sheet
     raise DocumentEditError(
-        f"Feuille « {name} » introuvable. Feuilles disponibles : "
+        f"Sheet « {name} » not found. Available sheets: "
         f"{', '.join(workbook.sheetnames)}."
     )
 

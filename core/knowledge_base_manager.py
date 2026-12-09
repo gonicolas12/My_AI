@@ -88,9 +88,9 @@ def scope_note(fact: Dict) -> str:
     """Portée d'un fait pour le modèle, entre parenthèses après lui ("" pour le chat)."""
     scope, project = fact_scope(fact)
     if scope == SCOPE_CODE:
-        return "pour tous ses projets de code"
+        return "for all their code projects"
     if scope == SCOPE_PROJECT:
-        return f"pour son projet de code « {project_name(project)} »"
+        return f"for their code project « {project_name(project)} »"
     return ""
 
 _QUERY_STOPWORDS = {
@@ -240,7 +240,7 @@ def user_fact_for_prompt(text: str) -> str:
     « L'utilisateur : sa sorella si chiama Giulia »).
     """
     if message_language(text):
-        return f"L'utilisateur t'a dit : « {text} »"
+        return f"The user told you: « {text} »"
     if not _FIRST_PERSON_RE.search(text):
         return text
     english = bool(_ENGLISH_MARKER_RE.search(text)) and not _FRENCH_MARKER_RE.search(text)
@@ -251,7 +251,7 @@ def user_fact_for_prompt(text: str) -> str:
     else:
         converted = _french_in_third_person(text)
     if converted is None or _FIRST_PERSON_RE.search(converted):
-        return f"L'utilisateur t'a dit : « {text} »"
+        return f"The user told you: « {text} »"
     subject = "the user" if english else "l'utilisateur"
     if subject not in converted.lower():
         if re.match(r"S(?:on|a|es|ien(?:ne)?s?)\b", converted):  # « Mon chat » devenu « Son chat »
@@ -267,13 +267,66 @@ _I_SUBJECT_RE = re.compile(r"(?i:(?<![\w'’])(?:je\b|j['’]))|(?<![\w'’])I\b
 _YOUR_RE = re.compile(r"(?<![\w'’])(?:ton|ta|tes|toi|tien(?:ne)?s?|your|yours)\b", re.IGNORECASE)
 
 
-def is_assistant_fact(text: str) -> bool:
+# Les mêmes mots dans les dix autres langues de My_AI : ceux de la deuxième personne
+# (l'IA) et de la première (l'utilisateur). « Te llamas Jarvis » était rangé avec les
+# faits sur l'utilisateur : « ¿Cómo te llamas? » recevait « My_AI ».
+_OTHER_YOU = {
+    "es": r"tú|te|ti|tu|tus|tuy[oa]s?|usted|contigo",
+    "de": r"du|dich|dir|dein\w*",
+    "it": r"tu|ti|te|tuo|tua|tuoi|tue",
+    "pt": r"tu|te|ti|teu|tua|teus|tuas|você|contigo",
+    "nl": r"jij|je|jou|jouw",
+    "ru": r"ты|тебя|тебе|тобой|тво[йяёеи]\w*",
+    "zh": r"你|您",
+    "ja": r"あなた|君|きみ",
+    "ko": r"(?:너|네|당신)(?:의|는|은|가|이|를|을)?",
+    "ar": r"أنت|انت|اسمك",
+}
+_OTHER_ME = {
+    "es": r"yo|me|mí|mi|mis|mí[oa]s?|conmigo",
+    "de": r"ich|mich|mir|mein\w*",
+    "it": r"io|mi|me|mio|mia|miei|mie",
+    "pt": r"eu|me|mim|meu|minha|meus|minhas|comigo",
+    "nl": r"ik|mij|me|mijn",
+    "ru": r"я|меня|мне|мной|мо[йяёеи]\w*",
+    "zh": r"我",
+    "ja": r"私|わたし|僕|ぼく|俺",
+    "ko": r"(?:나|저|내|제)(?:의|는|은|가|이|를|을)?",
+    "ar": r"أنا|انا|اسمي",
+}
+
+
+def _person_re(words: str, code: str) -> "re.Pattern[str]":
+    # Le chinois et le japonais s'écrivent sans espaces : pas de limite de mot
+    if code in ("zh", "ja"):
+        return re.compile(f"(?:{words})")
+    return re.compile(rf"(?<![\w'’])(?:{words})(?![\w])", re.IGNORECASE)
+
+
+_OTHER_YOU_RE = {code: _person_re(words, code) for code, words in _OTHER_YOU.items()}
+_OTHER_ME_RE = {code: _person_re(words, code) for code, words in _OTHER_ME.items()}
+
+
+def is_assistant_fact(text: str, language: Optional[str] = None) -> bool:
     """
     Le fait parle-t-il de l'IA plutôt que de l'utilisateur ? « tu t'appelles
     Jarvis », « tu dois toujours me répondre en anglais », « ton nom est
     Jarvis » : des consignes pour elle, à appliquer, dont elle parle à la
     première personne (« Je m'appelle Jarvis »).
+
+    language : la langue du tour, pour un fait trop court pour que la sienne
+    soit reconnue (« Te llamas Jarvis » : aucune). Celle du fait prime.
     """
+    code = message_language(text)
+    if not code and language in _OTHER_YOU_RE and not _FIRST_PERSON_RE.search(text):
+        code = language
+    if code:
+        you = _OTHER_YOU_RE[code].search(text)
+        me = _OTHER_ME_RE[code].search(text)
+        if you is not None and (me is None or you.start() < me.start()):
+            return True
+        if message_language(text):
+            return False
     you = _YOU_SUBJECT_RE.search(text)
     me = _I_SUBJECT_RE.search(text)
     if you:
@@ -542,7 +595,7 @@ def fact_for_prompt(text: str) -> str:
     if not is_assistant_fact(text):
         return user_fact_for_prompt(text)
     if _FIRST_PERSON_RE.search(text):
-        return f"L'utilisateur t'a demandé : « {text} »"
+        return f"The user asked you: « {text} »"
     return text[:1].upper() + text[1:]
 
 
@@ -1671,11 +1724,11 @@ class KnowledgeBaseManager:
         """
         pool = self.get_all_facts() if facts is None else list(facts)
         found = self.select_facts(query, max_facts=n_results, include_recent=False, facts=pool)
-        header = "Faits mémorisés :"
+        header = "Remembered facts:"
         if not found:
             fallback = pool if recent is None else list(recent)
             found = self.select_facts(query, max_facts=n_results, facts=fallback)
-            header = "Aucun fait ne correspond exactement ; les plus récents :"
+            header = "No fact matches exactly; the most recent ones:"
         if not found:
             return ""
         return header + "\n" + "\n".join(self.format_facts(found, with_scope=True))
@@ -1704,9 +1757,9 @@ class KnowledgeBaseManager:
         return content_words(text)
 
     @classmethod
-    def is_about_assistant(cls, fact: Dict) -> bool:
+    def is_about_assistant(cls, fact: Dict, language: Optional[str] = None) -> bool:
         """Le fait est-il une consigne pour l'IA (voir is_assistant_fact) ?"""
-        return is_assistant_fact(cls._fact_text(fact))
+        return is_assistant_fact(cls._fact_text(fact), language)
 
     @classmethod
     def prompt_text(cls, fact: Dict) -> str:
