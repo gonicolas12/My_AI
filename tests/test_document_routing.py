@@ -49,9 +49,9 @@ _GENERATE_OK = _document_success_message({
     "outline": ["Introduction", "Espèces", "Conservation"],
 })
 _EDIT_OK = (
-    r"Succès : 2 modification(s) appliquée(s). Copie modifiée écrite à "
-    r"C:\out\rapport_modifie.docx. Le fichier d'origine (C:\src\rapport.docx) "
-    "n'a pas été touché."
+    r"Success: 2 change(s) applied. Modified copy written to "
+    r"C:\out\rapport_modifie.docx. The original file (C:\src\rapport.docx) "
+    "was not touched."
 )
 
 
@@ -129,12 +129,12 @@ def test_generated_document_fallback_confirmation():
     assert "rapport.docx" in message
     assert "prêt" in message
     # Le chemin extrait s'arrête avant la taille et le plan
-    assert "octets" not in message and "Plan du document" not in message
+    assert "bytes" not in message and "Document outline" not in message
 
 
 def test_success_message_carries_the_plan_for_the_synthesis():
     """Sans plan, la synthèse devrait inventer le contenu du document."""
-    assert "Plan du document : Introduction ; Espèces ; Conservation." in _GENERATE_OK
+    assert "Document outline: Introduction ; Espèces ; Conservation." in _GENERATE_OK
     assert "« Les baleines »" in _GENERATE_OK
 
 
@@ -152,7 +152,7 @@ def test_success_message_without_sections():
     message = _document_success_message({
         "format": "md", "title": "T", "file_path": "C:/x.md", "size": 1, "outline": [],
     })
-    assert "(pas de sections)" in message
+    assert "(no sections)" in message
 
 
 def test_edited_document_confirmation_reassures_about_the_source():
@@ -180,7 +180,7 @@ def test_no_fallback_on_tool_failure():
     assert (
         _document_confirmation(
             [{"tool": "generate_document"}],
-            {"generate_document": "Génération impossible : Ollama arrêté"},
+            {"generate_document": "Error: generation failed: Ollama arrêté"},
         )
         is None
     )
@@ -194,7 +194,7 @@ def test_no_fallback_when_the_path_is_unreadable():
     """Sans chemin exploitable, mieux vaut laisser le modèle formuler."""
     assert (
         _document_confirmation(
-            [{"tool": "generate_document"}], {"generate_document": "Succès."}
+            [{"tool": "generate_document"}], {"generate_document": "Success."}
         )
         is None
     )
@@ -213,15 +213,15 @@ def test_search_results_are_remembered():
 def test_producing_tools_are_not_research():
     """Le chemin d'un document produit n'a rien à faire dans la documentation."""
     holder = _ResearchHolder()
-    holder.remember("generate_document", "Succès : document créé à " + "x" * 300)
-    holder.remember("write_local_file", "Succès : fichier écrit " + "y" * 300)
+    holder.remember("generate_document", "Success: document created at " + "x" * 300)
+    holder.remember("write_local_file", "Success: file written to " + "y" * 300)
     assert holder.context() == ""
 
 
 def test_short_or_empty_results_are_ignored():
     """Une erreur ou un « aucun résultat » n'aide pas le rédacteur."""
     holder = _ResearchHolder()
-    holder.remember("web_search", "Aucun résultat trouvé.")
+    holder.remember("web_search", "No result found.")
     holder.remember("search_memory", "")
     holder.remember("read_local_file", None)
     assert holder.context() == ""
@@ -279,7 +279,7 @@ def test_research_is_injected_into_the_writing_prompt(monkeypatch):
         )
     )
     assert result["success"] is True
-    assert "INFORMATIONS COLLECTÉES" in captured["prompt"]
+    assert "INFORMATION COLLECTED" in captured["prompt"]
     assert "30 mètres" in captured["prompt"]
 
     from pathlib import Path
@@ -307,7 +307,7 @@ def test_no_research_leaves_the_prompt_clean():
             "un rapport", fmt="md", filename="pytest_no_research"
         )
     )
-    assert "INFORMATIONS COLLECTÉES" not in captured["prompt"]
+    assert "INFORMATION COLLECTED" not in captured["prompt"]
 
     from pathlib import Path
 
@@ -498,12 +498,12 @@ def test_no_nudge_when_the_document_tool_is_unavailable():
 _STORAGE = "crée un document Word sur le stockage des produits chimiques"
 # Message réel d'une recherche vide (models/internet_search._no_result_message)
 _NO_RESULT = (
-    "Aucun résultat trouvé pour « stockage produits chimiques » (aucun moteur "
-    "disponible). Reformule avec d'autres mots-clés, ou réponds avec ce que tu "
-    "sais en précisant que la recherche n'a rien donné."
+    "No result found for « stockage produits chimiques » (no engine available). "
+    "Rephrase with other keywords, or answer with what you know "
+    "while making clear that the search returned nothing."
 )
 _RULES = "Voici les règles : séparer les produits incompatibles et ventiler le local."
-_WRITE_OK = "Succès : fichier écrit/modifié avec succès à l'emplacement rapport.txt"
+_WRITE_OK = "Success: file written to rapport.txt"
 
 
 def _searches(count):
@@ -643,7 +643,7 @@ def test_empty_searches_without_a_document_to_create(user_input, tools):
 
 def test_a_search_with_results_is_not_an_empty_search():
     empty = {"tool": "web_search", "result_preview": _NO_RESULT[:200]}
-    useful = {"tool": "web_search", "result_preview": "Résultats de recherche web pour « stockage »"}
+    useful = {"tool": "web_search", "result_preview": "Web search results for « stockage »"}
     assert _searches_came_back_empty([empty] * MAX_EMPTY_SEARCHES)
     assert not _searches_came_back_empty([empty] * (MAX_EMPTY_SEARCHES - 1))
     assert not _searches_came_back_empty([useful] + [empty] * MAX_EMPTY_SEARCHES)
@@ -741,7 +741,7 @@ def test_a_follow_up_keeps_the_loop_going():
         _STORAGE + " puis déplace-le dans Projets",
         [_GENERATE_CALL, move, "C'est fait."],
         tools=_TOOLS + [{"type": "function", "function": {"name": "move_local_file"}}],
-        results={"move_local_file": "Succès : déplacé/renommé de a.docx vers Projets"},
+        results={"move_local_file": "Success: moved/renamed from a.docx to Projets"},
     )
     assert executed == ["generate_document", "move_local_file"]
 
@@ -750,7 +750,7 @@ def test_a_failed_document_keeps_the_loop_going():
     _result, calls, _shown, _executed, _llm = _run_scripted(
         _STORAGE,
         [_GENERATE_CALL, "Je n'ai pas pu créer le document."],
-        results={"generate_document": "Génération impossible : Ollama arrêté"},
+        results={"generate_document": "Error: generation failed: Ollama arrêté"},
     )
     assert len(calls) == 2
 

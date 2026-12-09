@@ -276,34 +276,34 @@ Erreur technique : {str(e)}"""
                     f"[{i}] {url}" for i, (_lbl, url) in enumerate(source_pairs, 1)
                 )
 
-            system_prompt = """Tu es un assistant IA expert qui synthétise des informations de recherche internet.
-Ton rôle est de fournir une réponse claire, structurée et informative basée sur les résultats de recherche.
+            system_prompt = """You are an expert AI assistant that synthesizes internet search information.
+Your role is to provide a clear, structured and informative answer based on the search results.
 
 Instructions:
-- Réponds de manière naturelle et conversationnelle en français
-- Utilise le formatage Markdown (gras, listes, titres) pour structurer ta réponse
-- Sois précis et cite les informations importantes
-- Réponds DIRECTEMENT à la question, sans section "Introduction" ni "Conclusion"
-- Ne mentionne pas que tu analyses des "résultats de recherche", réponds directement
-- Si les résultats contiennent des informations contradictoires, mentionne-le
-- Quand une affirmation provient d'une source précise, ajoute juste après un marqueur de citation numéroté entre crochets (ex. [1], [2]) correspondant à la liste des sources fournie
-- N'invente jamais de numéro de source : n'utilise que ceux présents dans la liste
-- Garde un ton amical et accessible"""
+- Reply naturally and conversationally in the user's language (French by default)
+- Use Markdown formatting (bold, lists, headings) to structure your answer
+- Be precise and cite the important information
+- Answer the question DIRECTLY, with no "Introduction" or "Conclusion" section
+- Do not mention that you are analyzing "search results", answer directly
+- If the results contain contradictory information, mention it
+- When a statement comes from a specific source, add right after it a numbered citation marker in square brackets (e.g. [1], [2]) matching the list of sources provided
+- Never invent a source number: use only those present in the list
+- Keep a friendly and accessible tone"""
 
             sources_ref_block = (
-                f"\n\nSources numérotées (pour tes marqueurs [n]) :\n{sources_ref}"
+                f"\n\nNumbered sources (for your [n] markers):\n{sources_ref}"
                 if sources_ref else ""
             )
             # Plusieurs sources avec leurs passages : 4 000 caractères n'en
             # gardaient que la première. La consigne de l'outil (« termine par
             # ce bloc ») est retirée : ici, la liste est ajoutée après la réponse.
             results_for_model = raw_results.replace(SOURCES_NOTE, "").strip()
-            user_prompt = f"""Question de l'utilisateur: {original_question}
+            user_prompt = f"""User's question: {original_question}
 
-Informations trouvées sur internet concernant "{search_query}":
+Information found on the internet about "{search_query}":
 {results_for_model[:12000]}{sources_ref_block}
 
-Génère la réponse finale directement à la question utilisateur, avec uniquement les informations présentes dans les sources fournies. Place des marqueurs de citation [n] inline après les affirmations issues d'une source. N'écris pas de liste de sources : elle est ajoutée après ta réponse."""
+Generate the final answer directly to the user's question, using only the information present in the sources provided. Place inline [n] citation markers after the statements that come from a source. Do not write a list of sources: it is added after your answer."""
 
             print("🦙 [OLLAMA] Génération de la réponse basée sur la recherche...")
 
@@ -397,17 +397,17 @@ Génère la réponse finale directement à la question utilisateur, avec uniquem
         """Utilise Ollama pour transformer une requête naturelle en requête de recherche concise."""
         try:
             prompt = (
-                f"Transforme cette demande en une requête courte pour un moteur de recherche web "
-                f"(3 à 8 mots-clés essentiels, dans la langue de la demande, sans verbes ni "
-                f"politesse, sans année si la demande n'en contient pas). Garde seulement le "
-                f"sujet à chercher, pas les consignes de présentation (tableau, liste, résumé, "
-                f"sources). Réponds UNIQUEMENT avec la requête, rien d'autre.\n\nDemande: {query}"
+                f"Turn this request into a short query for a web search engine "
+                f"(3 to 8 essential keywords, in the language of the request, without verbs or "
+                f"polite phrases, without a year if the request does not contain one). Keep only the "
+                f"subject to search for, not the presentation instructions (table, list, summary, "
+                f"sources). Reply ONLY with the query, nothing else.\n\nRequest: {query}"
             )
 
             # Hors historique : cet échange se retrouvait sinon dans la conversation
             response = self.local_llm.generate(
                 prompt=prompt,
-                system_prompt="Tu es un expert en recherche d'information. Réponds uniquement avec la requête optimisée, sans explication ni ponctuation.",
+                system_prompt="You are an expert in information retrieval. Reply only with the optimized query, without explanation or punctuation.",
                 save_history=False,
                 use_history=False,
             )
@@ -444,7 +444,7 @@ Assurez-vous d'inclure une URL complète commençant par http:// ou https://"""
             # Contenu principal de la page ; Ollama le résume s'il tourne
             result = self.internet_search.summarize_url(url)
             if (
-                result.startswith("Contenu de la page")
+                result.startswith(("Content of the page", "Contenu de la page"))
                 and self.local_llm
                 and self.local_llm.is_ollama_available
             ):

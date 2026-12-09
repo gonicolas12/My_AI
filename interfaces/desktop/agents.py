@@ -626,11 +626,11 @@ class AgentsService:
             # Même description que le chat (LocalLLM.describe_image), partagée avec le mobile
             description = executor._describe_image(item["path"])  # pylint: disable=protected-access
             if description:
-                sections.append(f"--- Image jointe : {name} ---\nDescription de l'image :\n"
+                sections.append(f"--- Attached image: {name} ---\nImage description:\n"
                                 f"{description}")
             else:
-                sections.append(f"--- Image jointe : {name} ---\n[Aucun modèle vision disponible. "
-                                "Installez-en un : ollama pull qwen3.5:4b]")
+                sections.append(f"--- Attached image: {name} ---\n[No vision model available. "
+                                "Install one: ollama pull qwen3.5:4b]")
         return run.task + "\n\n" + "\n\n".join(sections) if sections else run.task
 
     def _on_event(self, run: Run, event: Dict[str, Any]) -> None:

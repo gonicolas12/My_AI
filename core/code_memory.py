@@ -286,13 +286,18 @@ def _in_their_words(fact: str, message: str, written: str) -> bool:
     return not (_loose(written) in _loose(fact) and _loose(written) != _loose(fact))
 
 
+# Qui parle, dans les échanges donnés au modèle (« User » ou « Assistant ») : ses
+# messages à lui ; « Utilisateur » : l'ancien libellé, encore accepté
+_USER_LABELS = ("User", "Utilisateur")
+
+
 def _last_statement(context: Sequence[Tuple[str, str]]) -> str:
     """
     Sa dernière information dans les échanges : son dernier message, nettoyé, s'il n'est
     ni une question, ni une autre demande, ni lui-même une demande de mémoire ; "" sinon.
     """
     for who, text in reversed(list(context)):
-        if who != "Utilisateur":
+        if who not in _USER_LABELS:
             continue
         if asks_to_remember(text) or asks_to_forget(text) or is_request(text):
             return ""
@@ -330,34 +335,34 @@ _READ_SCHEMA: Dict[str, Any] = {
 
 # Le message demande de retenir ou d'oublier : le modèle doit dire quoi
 _ASKED_SYSTEM = (
-    "Tu tiens la mémoire de My_AI pour la conversation Code d'un développeur. Son "
-    "dernier message te demande de retenir, de remplacer ou d'oublier quelque chose : "
-    "dis quoi.\n"
+    "You keep My_AI's memory for the Code conversation of a developer. Their "
+    "last message asks you to remember, replace or forget something: "
+    "say what.\n"
     "\n"
-    "Réponds seulement par un objet JSON : {\"remember\": [\"…\"], \"forget\": [numéros]}.\n"
+    "Answer only with a JSON object: {\"remember\": [\"…\"], \"forget\": [numbers]}.\n"
     "\n"
-    "remember : les informations à retenir, une phrase chacune.\n"
-    "- S'il renvoie à une information de la liste « Déjà retenu » (« retiens-le pour "
-    "tous mes projets » juste après l'avoir fait retenir), recopie-la exactement comme "
-    "elle y est écrite.\n"
-    "- S'il renvoie à autre chose qui précède (« retiens ça », « garde ça en tête »), "
-    "écris-le comme lui le dirait. Dans les messages de l'assistant, « tu » désigne "
-    "l'utilisateur : écris « je ».\n"
-    "- Sinon, garde ses mots et sa personne : « je… » quand il parle de lui, « tu… » "
-    "pour une consigne qu'il te donne.\n"
-    "- Jamais ce qu'il te demande de faire maintenant (« ajoute une route », « corrige "
-    "ce bug »), même écrit comme déjà fait (« j'ai ajouté une route ») : c'est une tâche, "
-    "pas une information. Ni les mots qui disent pour quels projets. Ne réponds jamais "
-    "à sa place.\n"
+    "remember: the pieces of information to remember, one sentence each.\n"
+    "- If they refer to a piece of information from the « Already remembered » list "
+    "(« retiens-le pour tous mes projets » right after having had it remembered), copy "
+    "it exactly as it is written there.\n"
+    "- If they refer to something else that comes before (« retiens ça », « garde ça en "
+    "tête »), write it as they would say it. In the assistant's messages, « tu » means "
+    "the user: write « je ».\n"
+    "- Otherwise, keep their words and their grammatical person: « je… » when they talk "
+    "about themselves, « tu… » for an instruction they give you.\n"
+    "- Never what they ask you to do now (« ajoute une route », « corrige "
+    "ce bug »), even written as already done (« j'ai ajouté une route »): it is a task, "
+    "not a piece of information. Nor the words that say for which projects. Never answer "
+    "in their place.\n"
     "\n"
-    "forget : les numéros des informations de « Déjà retenu » qu'il demande d'oublier, "
-    "ou que sa nouvelle information remplace (la nouvelle va alors dans remember). "
-    "Aucun autre numéro.\n"
+    "forget: the numbers of the pieces of information in « Already remembered » that they "
+    "ask to forget, or that their new information replaces (the new one then goes in "
+    "remember). No other number.\n"
     "\n"
-    "Listes vides s'il n'y a rien à retenir ni à oublier.\n"
+    "Empty lists if there is nothing to remember or to forget.\n"
     "\n"
-    "Exemples, avec « 1. (projet notes) j'indente avec des tabulations » dans « Déjà "
-    "retenu » :\n"
+    "Examples, with « 1. (project notes) j'indente avec des tabulations » in « Already "
+    "remembered »:\n"
     "- « retiens le pour tous mes projets » → {\"remember\": [\"j'indente avec des "
     "tabulations\"], \"forget\": []}\n"
     "- « non, retiens plutôt que j'indente avec des espaces » → {\"remember\": [\"j'indente "
@@ -369,28 +374,28 @@ _ASKED_SYSTEM = (
 
 # Sans demande : le modèle peut retenir une préférence durable, rien d'autre
 _SPONTANEOUS_SYSTEM = (
-    "Tu tiens la mémoire de My_AI pour la conversation Code d'un développeur. Lis son "
-    "dernier message : dit-il, de façon durable, comment il travaille ou veut que son "
-    "code soit écrit ? Une préférence, une convention, un outil, une règle de son "
-    "projet : « j'utilise toujours black », « dans ce projet les noms sont en anglais », "
+    "You keep My_AI's memory for the Code conversation of a developer. Read their "
+    "last message: do they say, in a lasting way, how they work or want their "
+    "code to be written? A preference, a convention, a tool, a rule of their "
+    "project: « j'utilise toujours black », « dans ce projet les noms sont en anglais », "
     "« mes commits sont en anglais », « le port de l'api est 8000 ».\n"
     "\n"
-    "Réponds seulement par un objet JSON : {\"remember\": [\"…\"], \"forget\": [numéros]}.\n"
+    "Answer only with a JSON object: {\"remember\": [\"…\"], \"forget\": [numbers]}.\n"
     "\n"
-    "remember : ces informations durables, une phrase chacune, avec ses mots (« je… »). "
-    "Rien d'autre : ni la tâche qu'il te demande (« ajoute une route », « corrige ce "
-    "bug »), ni une question, ni un détail du travail en cours (un nom de fonction, une "
-    "erreur), ni ce qui ne vaut que pour cette demande (« ici, utilise une boucle »). "
-    "Dans le doute, rien.\n"
+    "remember: these lasting pieces of information, one sentence each, in their words "
+    "(« je… »). Nothing else: neither the task they ask of you (« ajoute une route », "
+    "« corrige ce bug »), nor a question, nor a detail of the work in progress (a function "
+    "name, an error), nor what only holds for this request (« ici, utilise une boucle »). "
+    "When in doubt, nothing.\n"
     "\n"
-    "forget : les numéros des informations de « Déjà retenu » que son message contredit "
-    "et remplace ; la nouvelle va alors dans remember. Aucun autre numéro.\n"
+    "forget: the numbers of the pieces of information in « Already remembered » that their "
+    "message contradicts and replaces; the new one then goes in remember. No other number.\n"
     "\n"
-    "Exemple, avec « 1. (projet notes) j'indente avec des tabulations » dans « Déjà "
-    "retenu » : « en fait, j'indente avec des espaces maintenant » → {\"remember\": "
+    "Example, with « 1. (project notes) j'indente avec des tabulations » in « Already "
+    "remembered »: « en fait, j'indente avec des espaces maintenant » → {\"remember\": "
     "[\"j'indente avec des espaces\"], \"forget\": [1]}.\n"
     "\n"
-    "La plupart des messages ne contiennent rien à retenir : {\"remember\": [], "
+    "Most messages contain nothing to remember: {\"remember\": [], "
     "\"forget\": []}."
 )
 
@@ -399,19 +404,19 @@ def _read_prompt(message: str, context: Sequence[Tuple[str, str]],
                  known: Sequence[Tuple[str, str]], project: str) -> str:
     """Ce que le modèle lit d'un message (MemoryReader) : les faits déjà retenus,
     numérotés, les échanges précédents (pour une demande), puis le message."""
-    lines = [f"Projet ouvert : {project or 'aucun'}", ""]
+    lines = [f"Open project: {project or 'none'}", ""]
     if known:
-        lines.append("Déjà retenu :")
+        lines.append("Already remembered:")
         lines.extend(f"{number}. ({where}) {value}"
                      for number, (where, value) in enumerate(known, 1))
     else:
-        lines.append("Déjà retenu : rien")
+        lines.append("Already remembered: nothing")
     if context:
-        lines += ["", "Échanges précédents :"]
-        lines.extend(f"{who} : {text}" for who, text in context)
+        lines += ["", "Previous exchanges:"]
+        lines.extend(f"{who}: {text}" for who, text in context)
     if len(message) > _READ_MESSAGE_CHARS:
         message = message[:_READ_MESSAGE_CHARS] + "…"
-    lines += ["", "Dernier message de l'utilisateur :", message]
+    lines += ["", "User's last message:", message]
     return "\n".join(lines)
 
 
@@ -421,30 +426,30 @@ def _read_prompt(message: str, context: Sequence[Tuple[str, str]],
 # moi toujours en anglais » le prénom et le nom du chat). Le second appel a tranché
 # juste dans les 17 cas essayés, en 1,4 à 3 s.
 _CONFIRM_ASKED_SYSTEM = (
-    "Tu tiens la mémoire de My_AI, un assistant personnel. Des informations de la "
-    "mémoire de l'utilisateur, numérotées, vont être retirées à cause de son dernier "
-    "message. Juge chacune à part. Réponds true seulement si son message demande de "
-    "l'oublier (il la désigne : « oublie où j'habite », « oublie tout », « oublie que je "
-    "veux des réponses courtes » pour « tu dois me répondre brièvement ») ou si ce qu'il "
-    "demande de retenir la rend fausse (même sujet : « j'habite à Nantes » remplace "
-    "« j'habite à Lyon ») ; false si elle parle d'autre chose, même d'un sujet voisin "
-    "(« oublie que j'ai une voiture » ne vise pas « mon vélo est rouge »)."
+    "You keep the memory of My_AI, a personal assistant. Pieces of information from the "
+    "user's memory, numbered, are about to be removed because of their last "
+    "message. Judge each one separately. Answer true only if their message asks to "
+    "forget it (they point to it: « oublie où j'habite », « oublie tout », « oublie que je "
+    "veux des réponses courtes » for « tu dois me répondre brièvement ») or if what they "
+    "ask to remember makes it false (same subject: « j'habite à Nantes » replaces "
+    "« j'habite à Lyon »); false if it is about something else, even a neighbouring subject "
+    "(« oublie que j'ai une voiture » does not target « mon vélo est rouge »)."
 )
-# « Juge chacune à part » et les deux derniers exemples : avec deux faits à trancher,
+# « Judge each one separately » et les deux derniers exemples : avec deux faits à trancher,
 # « oublie que j'ai un chien » retirait « mon chat s'appelle Félix », et « oublie que
 # je veux des réponses en anglais » gardait la consigne de répondre en anglais
 # (34 verdicts justes sur 38, 38 avec)
 _CONFIRM_SPONTANEOUS_SYSTEM = (
-    "Tu tiens la mémoire de My_AI, un assistant personnel. Des informations de la "
-    "mémoire de l'utilisateur, numérotées, vont être retirées à cause de son dernier "
-    "message. Pour chacune, réponds true seulement si son message la rend fausse : il dit "
-    "autre chose sur le même sujet (« j'ai déménagé à Nantes » rend fausse « j'habite à "
-    "Lyon » ; « je code maintenant sous VS Code » rend fausse « j'utilise PyCharm » : deux "
-    "outils pour le même usage). « Maintenant », « désormais », « je suis passé à » "
-    "annoncent un tel changement : ce qui valait avant pour le même usage ne vaut plus. "
-    "Réponds false si elle parle d'autre chose, même s'il dit quelque chose de nouveau sur "
-    "lui. Réponds false aussi quand elle reste vraie avec ce qu'il ajoute (« j'ai aussi un "
-    "chien » ne rend pas fausse « j'ai un chat »)."
+    "You keep the memory of My_AI, a personal assistant. Pieces of information from the "
+    "user's memory, numbered, are about to be removed because of their last "
+    "message. For each one, answer true only if their message makes it false: they say "
+    "something else on the same subject (« j'ai déménagé à Nantes » makes « j'habite à "
+    "Lyon » false; « je code maintenant sous VS Code » makes « j'utilise PyCharm » false: two "
+    "tools for the same use). « Maintenant », « désormais », « je suis passé à » "
+    "announce such a change: what held before for the same use no longer holds. "
+    "Answer false if it is about something else, even if they say something new about "
+    "themselves. Answer false too when it stays true with what they add (« j'ai aussi un "
+    "chien » does not make « j'ai un chat » false)."
 )
 # L'exemple des outils : sans lui, le second appel gardait « j'utilise black » pour
 # « maintenant je formate avec ruff », et de même jest pour vitest, ou des commits en
@@ -462,14 +467,14 @@ def _confirm_prompt(message: str, new: Sequence[str], candidates: Sequence[str],
     retenu, puis les faits qu'il retirerait, numérotés."""
     if len(message) > _READ_MESSAGE_CHARS:
         message = message[:_READ_MESSAGE_CHARS] + "…"
-    lines = ["Dernier message de l'utilisateur :", message, ""]
+    lines = ["User's last message:", message, ""]
     if new:
-        lines.append("Ce qu'il demande de retenir :" if asked else "Ce qui en est retenu :")
+        lines.append("What they ask to remember:" if asked else "What is remembered from it:")
         lines.extend(f"- {fact}" for fact in new)
         lines.append("")
-    lines.append("Informations qui vont être retirées de sa mémoire :")
+    lines.append("Pieces of information about to be removed from their memory:")
     lines.extend(f"{number}. {fact}" for number, fact in enumerate(candidates, 1))
-    lines += ["", "Pour chaque numéro, true (à retirer) ou false (à garder)."]
+    lines += ["", "For each number, true (to remove) or false (to keep)."]
     return "\n".join(lines)
 
 
@@ -478,7 +483,8 @@ def _known_lines(known: Sequence[Dict[str, Any]]) -> List[Tuple[str, str]]:
     lines = []
     for fact in known:
         scope, folder = fact_scope(fact)
-        where = f"projet {project_name(folder)}" if scope == SCOPE_PROJECT else "tous ses projets"
+        where = (f"project {project_name(folder)}" if scope == SCOPE_PROJECT
+                 else "all their projects")
         lines.append((where, str(fact.get("value") or "")))
     return lines
 
@@ -622,8 +628,8 @@ class Remembered:
     def where(self) -> str:
         """Pour quoi elle vaut, dans le prompt du modèle."""
         if self.scope == SCOPE_PROJECT:
-            return f"le projet « {project_name(self.project)} »"
-        return "tous ses projets"
+            return f"the project « {project_name(self.project)} »"
+        return "all their projects"
 
 
 @dataclass
@@ -667,45 +673,46 @@ class MemoryUpdate:
         sans demande, ou pour une demande sans effet qu'il n'a pas à commenter."""
         if not self.asked:
             return ""
-        hidden = " Ne recopie pas cette note."
-        then = (" Son message ne demande rien d'autre : ta réponse se limite à cela, "
-                "sans outil." if self.alone
-                else " Puis réponds au reste de son message.")
+        hidden = " Do not copy this note."
+        then = (" Their message asks for nothing else: your reply is limited to that, "
+                "without a tool." if self.alone
+                else " Then answer the rest of their message.")
         if self.unclear:
-            return ("[Mémoire] L'utilisateur demande de retenir quelque chose, mais on ne "
-                    "sait pas quoi : My_AI n'a rien enregistré. Ne dis pas que c'est noté ; "
-                    f"demande-lui en une phrase ce qu'il veut que tu retiennes.{hidden}")
+            return ("[Memory] The user asks to remember something, but it is not "
+                    "clear what: My_AI saved nothing. Do not say that it is noted; "
+                    f"ask them in one sentence what they want you to remember.{hidden}")
         if self.missing:
-            return ("[Mémoire] L'utilisateur demande d'oublier quelque chose, mais My_AI n'a "
-                    "rien de tel dans sa mémoire pour son code : rien n'a été retiré. "
-                    f"Dis-le-lui en une phrase.{then}{hidden}")
+            return ("[Memory] The user asks to forget something, but My_AI has "
+                    "nothing of the kind in its memory for their code: nothing was removed. "
+                    f"Tell them so in one sentence.{then}{hidden}")
         if self.failed:
-            return ("[Mémoire] My_AI n'a pas pu lire ce que l'utilisateur demande de "
-                    "retenir : rien n'a changé dans sa mémoire. Ne dis pas que c'est noté ; "
-                    f"dis-le-lui en une phrase, et propose-lui de le reformuler.{then}{hidden}")
+            return ("[Memory] My_AI could not read what the user asks to "
+                    "remember: nothing changed in its memory. Do not say that it is noted; "
+                    "tell them so in one sentence, and suggest that they rephrase it."
+                    f"{then}{hidden}")
         new = [item for item in self.remembered if item.created]
         known = [item for item in self.remembered if not item.created]
         done = []
         if self.forgotten:
-            done.append("de retirer de sa mémoire : " + " ; ".join(
+            done.append("removed from its memory: " + " ; ".join(
                 f"« {item.fact} »" for item in self.forgotten))
         if new:
-            done.append("d'enregistrer dans sa mémoire, " + " ; ".join(
-                f"pour {item.where()} : {fact_for_prompt(item.fact)}" for item in new))
+            done.append("saved to its memory, " + " ; ".join(
+                f"for {item.where()}: {fact_for_prompt(item.fact)}" for item in new))
         if not done:
             if not known:
                 return ""
-            return ("[Mémoire] C'était déjà dans la mémoire de My_AI, " + " ; ".join(
-                f"pour {item.where()} : {fact_for_prompt(item.fact)}" for item in known)
-                + f". Dis-le-lui en une phrase.{then}{hidden}")
-        note = "[Mémoire] À la demande de l'utilisateur, My_AI vient " + " et ".join(done) + "."
+            return ("[Memory] This was already in My_AI's memory, " + " ; ".join(
+                f"for {item.where()}: {fact_for_prompt(item.fact)}" for item in known)
+                + f". Tell them so in one sentence.{then}{hidden}")
+        note = "[Memory] At the user's request, My_AI has just " + " and ".join(done) + "."
         if known:
-            note += " C'était déjà dans sa mémoire : " + " ; ".join(
+            note += " This was already in its memory: " + " ; ".join(
                 fact_for_prompt(item.fact) for item in known) + "."
         single = len(new) == 1 and not self.forgotten and not known
         confirmation = memorization_confirmation(new[0].fact) if single else None
-        example = f" (par exemple : « {confirmation} »)" if confirmation else ""
-        return f"{note} Confirme-le-lui en une phrase{example}.{then}{hidden}"
+        example = f" (for example: « {confirmation} »)" if confirmation else ""
+        return f"{note} Confirm it to them in one sentence{example}.{then}{hidden}"
 
 
 def rereader(reader: Any, message: str, known: Sequence[Tuple[str, str]],
@@ -800,7 +807,7 @@ def apply_reading(kb: Any, message: str, reading: Reading, known: Sequence[Dict[
     # Un fait déjà retenu n'est repris que si le message ou les échanges en parlent
     # (« retiens-le pour tous mes projets », juste après l'avoir fait retenir).
     # Après une réponse qui disait l'information déjà enregistrée, le vrai modèle
-    # recopiait sinon toute la liste « Déjà retenu » pour « retiens ça » : cinq
+    # recopiait sinon toute la liste « Already remembered » pour « retiens ça » : cinq
     # cartes « Mémorisé », et les faits du code copiés dans le chat
     said = [message] + [text for _who, text in context]
     retained = {_loose(str(fact.get("value") or "")) for fact in known}
@@ -841,7 +848,7 @@ def apply_reading(kb: Any, message: str, reading: Reading, known: Sequence[Dict[
         # casier est bien le 4815. Si tu veux que je m'en souvienne, dis-moi
         # « retiens ça » ») : à la deuxième personne, le fait passerait pour une
         # consigne pour l'IA. S'il n'en tire rien, la première lecture reste
-        own = [(who, text) for who, text in context if who == "Utilisateur"]
+        own = [(who, text) for who, text in context if who in _USER_LABELS]
         if own and len(own) < len(context):
             try:
                 again = reread(own)
@@ -864,7 +871,7 @@ def apply_reading(kb: Any, message: str, reading: Reading, known: Sequence[Dict[
         # français, recopiait l'exemple de sa consigne (« mon frère s'appelle Paul »),
         # qu'un seul mot commun avec la réponse en français de l'assistant laissait
         # passer ; ou il traduisait sa phrase. Sinon : sa dernière information, ses mots
-        own = " ".join([message] + [text for who, text in context if who == "Utilisateur"])
+        own = " ".join([message] + [text for who, text in context if who in _USER_LABELS])
         mine = [fact for fact in kept if _covered(fact, own)]
         if not mine:
             said = _last_statement(context)
@@ -976,7 +983,7 @@ class CodeMemory:
 
     def prompt_block(self, roots: Sequence[str],
                      facts: Optional[List[Dict[str, Any]]] = None) -> str:
-        """Section « Mémoire » du prompt système : les faits du code, puis comment
+        """Section « Memory » du prompt système : les faits du code, puis comment
         lire le reste de la mémoire et y écrire."""
         facts = self.facts(roots) if facts is None else facts
         lines: List[str] = []
@@ -989,31 +996,31 @@ class CodeMemory:
             elif scope == SCOPE_CODE:
                 everywhere.append(fact)
         if facts:
-            lines.append("Ce que l'utilisateur t'a demandé de retenir pour son code "
-                         "(fenêtre 🧠 Mémoire de My_AI) :")
+            lines.append("What the user asked you to remember for their code "
+                         "(🧠 Memory window of My_AI):")
             for name, group in projects.items():
-                lines.append(f"Pour le projet {name} :")
+                lines.append(f"For the project {name}:")
                 lines.extend(f"- {self._kb.prompt_text(fact)}" for fact in group)
             if everywhere:
-                lines.append("Pour tous ses projets :")
+                lines.append("For all their projects:")
                 lines.extend(f"- {self._kb.prompt_text(fact)}" for fact in everywhere)
             lines.append("")
             lines.append(
-                "Applique ces consignes quand elles concernent ce que tu fais. Ne les recopie "
-                "pas dans les fichiers, les commentaires ou les messages de commit, et n'en "
-                "parle que si on te le demande.")
+                "Apply these instructions when they concern what you are doing. Do not copy "
+                "them into files, comments or commit messages, and only talk about "
+                "them if you are asked to.")
         lines.append(
-            "Le reste de sa mémoire (ce qu'il t'a dit sur lui, documents qu'il a mis dans "
-            "My_AI : cahiers des charges, notes…) se lit avec l'outil search_memory, "
-            "seulement quand il en parle.")
+            "The rest of their memory (what they told you about themselves, documents they "
+            "put in My_AI: requirements documents, notes…) is read with the search_memory "
+            "tool, only when they talk about it.")
         lines.append(
-            "Tu n'écris pas toi-même dans cette mémoire : My_AI s'en charge. Quand "
-            "l'utilisateur te demande de retenir, de remplacer ou d'oublier quelque chose "
-            "(« retiens que… », « retiens plutôt que… », « oublie que… »), une note [Mémoire] "
-            "à la fin de son message te dit ce qui a été fait ; tu ne la recopies pas. Une "
-            "préférence durable qu'il donne en passant (« j'utilise toujours black »), My_AI "
-            "la retient de lui-même et l'affiche par une carte : applique-la, sans dire "
-            "toi-même que tu l'as notée.")
+            "You do not write in this memory yourself: My_AI takes care of it. When "
+            "the user asks you to remember, replace or forget something "
+            "(« retiens que… », « retiens plutôt que… », « oublie que… »), a [Memory] note "
+            "at the end of their message tells you what was done; you do not copy it. A "
+            "lasting preference they give in passing (« j'utilise toujours black »), My_AI "
+            "remembers it by itself and shows it with a card: apply it, without saying "
+            "yourself that you noted it.")
         return "\n".join(lines)
 
     @staticmethod
@@ -1036,7 +1043,7 @@ class CodeMemory:
 
         asked (par défaut : asks) : le message demande de retenir ou d'oublier. Le
         modèle de la conversation (llm) lit alors quoi retenir, remplacer ou
-        oublier, avec les derniers échanges (context : (« Utilisateur » ou
+        oublier, avec les derniers échanges (context : (« User » ou
         « Assistant », texte)) et les faits déjà retenus ; sans lui, s'il échoue ou
         ne trouve rien, les règles de remember_request lisent les « retiens que… ».
         Sinon, il lit si le message donne une préférence durable, à retenir, au
@@ -1109,7 +1116,7 @@ class CodeMemory:
         if self._search is not None:
             return self._search(query, n_results, document, facts=pool, recent=code)
         found = self._kb.search_text(query, n_results, facts=pool, recent=code)
-        return found or "Aucun résultat dans la mémoire (faits mémorisés et documents indexés)."
+        return found or "No result in the memory (remembered facts and indexed documents)."
 
 
 def code_memory_for(engine: Any) -> Optional[CodeMemory]:

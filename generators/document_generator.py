@@ -299,15 +299,15 @@ class DocumentGenerator:
         if is_interrupted_callback and is_interrupted_callback():
             return ""
 
-        user_prompt = f"Rédige le document demandé ci-dessous.\n\nDemande : {brief}\n"
+        user_prompt = f"Write the document requested below.\n\nRequest: {brief}\n"
         if title:
-            user_prompt += f"Titre imposé : {title}\n"
+            user_prompt += f"Required title: {title}\n"
         if research and research.strip():
             # Le modèle a cherché avant d'écrire : ces faits priment sur sa
             # mémoire paramétrique, sans quoi la recherche n'aurait servi à rien.
             user_prompt += (
-                "\nINFORMATIONS COLLECTÉES — appuie-toi EN PRIORITÉ dessus et "
-                "n'invente pas de faits qui les contrediraient :\n"
+                "\nINFORMATION COLLECTED — rely on it FIRST and "
+                "do not invent facts that would contradict it:\n"
                 f"{research.strip()}\n"
             )
         if memory and memory.strip():
@@ -315,12 +315,12 @@ class DocumentGenerator:
             # rien d'autre que ce qui sert le document : son chat n'a rien à
             # faire dans son CV
             user_prompt += (
-                "\nCE QUE TU SAIS DE L'UTILISATEUR (sa mémoire) : n'en reprends que "
-                "ce qui sert ce document (son nom et son poste pour un CV, par "
-                "exemple), et rien d'autre :\n"
+                "\nWHAT YOU KNOW ABOUT THE USER (their memory): use only "
+                "what serves this document (their name and job title for a CV, for "
+                "example), and nothing else:\n"
                 f"{memory.strip()}\n"
             )
-        user_prompt += "\nRéponds UNIQUEMENT avec le Markdown du document."
+        user_prompt += "\nReply ONLY with the Markdown of the document."
 
         # save_history/use_history à False : la rédaction du document ne doit
         # pas polluer le fil de conversation du chat.
@@ -338,31 +338,31 @@ class DocumentGenerator:
     def _content_system_prompt(fmt: str) -> str:
         """Construit la consigne de rédaction adaptée au format cible."""
         common = (
-            "Tu es un rédacteur professionnel. Tu produis des documents "
-            "structurés, factuels et directement exploitables.\n"
-            "Règles de sortie STRICTES :\n"
-            "- Réponds UNIQUEMENT en Markdown, sans phrase d'introduction ni "
-            "de commentaire sur ton propre travail.\n"
-            "- N'encadre JAMAIS ta réponse entière dans un bloc de code.\n"
-            "- Structure avec des titres `#`, `##`, `###`.\n"
-            "- Utilise des listes à puces et des tableaux Markdown quand cela "
-            "clarifie le propos.\n"
-            "- Mets en gras (`**`) les termes clés.\n"
-            "- Écris dans la langue de la demande.\n"
+            "You are a professional writer. You produce documents that are "
+            "structured, factual and directly usable.\n"
+            "STRICT output rules:\n"
+            "- Reply ONLY in Markdown, without any introductory sentence or "
+            "comment on your own work.\n"
+            "- NEVER wrap your whole reply in a code block.\n"
+            "- Structure with `#`, `##`, `###` headings.\n"
+            "- Use bullet lists and Markdown tables when that "
+            "makes the point clearer.\n"
+            "- Put key terms in bold (`**`).\n"
+            "- Write in the language of the request.\n"
         )
         specific = {
             "pptx": (
-                "- Le document servira de PRÉSENTATION : chaque `##` devient "
-                "une diapositive. Vise 4 à 6 puces courtes par `##`, pas de "
-                "longs paragraphes.\n"
+                "- The document will be used as a PRESENTATION: each `##` becomes "
+                "a slide. Aim for 4 to 6 short bullets per `##`, no "
+                "long paragraphs.\n"
             ),
             "xlsx": (
-                "- Le document servira de CLASSEUR : privilégie les tableaux "
-                "Markdown, un par `##`, avec une ligne d'en-tête explicite et "
-                "des valeurs dans les cellules.\n"
+                "- The document will be used as a WORKBOOK: prefer Markdown "
+                "tables, one per `##`, with an explicit header row and "
+                "values in the cells.\n"
             ),
         }
-        return common + specific.get(fmt, "- Vise un document complet et détaillé.\n")
+        return common + specific.get(fmt, "- Aim for a complete and detailed document.\n")
 
     # ── Backend DOCX ───────────────────────────────────────────────────────
 

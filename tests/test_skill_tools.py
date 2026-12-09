@@ -69,10 +69,10 @@ def test_prompt_block_lists_the_enabled_skills(lib):
     lib.create("revue", "Revue de code", STEPS)
     lib.set_enabled("revue", False)
     block = prompt_block(lib)
-    assert "- `mail` : " + MAIL in block and "revue" not in block
+    assert "- `mail`: " + MAIL in block and "revue" not in block
     assert "use_skill" in block
     lib.set_enabled("mail", False)
-    assert "Aucun skill activé" in prompt_block(lib)
+    assert "No skill enabled" in prompt_block(lib)
 
 
 def test_named_skills(lib):
@@ -231,7 +231,7 @@ def test_use_create_update_delete(lib):
                                                     "instructions": "- Lis tout"})
     assert not created.is_error and created.action == "created"
     assert created.skill["name"] == "relecture-contrat"
-    assert "nom normalisé" in created.text
+    assert "normalized name" in created.text
 
     (skills.SKILLS_DIR / "relecture-contrat" / "clauses.md").write_text("Clauses", "utf-8")
     used = call_skill_tool(lib, "use_skill", {"name": "relecture contrat"})
@@ -248,7 +248,7 @@ def test_use_create_update_delete(lib):
 
     refused = call_skill_tool(lib, "delete_skill", {"name": "relecture-contrat"})
     assert refused.is_error and refused.text == REFUSED.format(name="relecture-contrat")
-    assert refused.text.startswith("[Appel refusé")  # échec, pour la boucle et la fenêtre
+    assert refused.text.startswith("[Call refused")  # échec, pour la boucle et la fenêtre
     assert lib.get("relecture-contrat") is not None
     deleted = call_skill_tool(lib, "delete_skill", {"name": "relecture-contrat"},
                               confirm_delete=lambda skill: skill.name == "relecture-contrat")
@@ -278,14 +278,14 @@ def test_files_block_lists_the_files_and_joins_the_short_ones_it_cites(lib):
     instructions citent sont joints, dans l'ordre où elles les citent."""
     skill = _fiche(lib, rows=3000)
     block = skill_tools.files_block(skill)
-    assert "se lisent seulement avec use_skill (name « fiche-produit », file), pas avec les " \
-           "outils de fichiers (read_local_file, list_directory, read_file…)" in block
-    assert "inutile de les relire" in block and "écris dans ta réponse" in block
+    assert "are read only with use_skill (name « fiche-produit », file), not with the " \
+           "file tools (read_local_file, list_directory, read_file…)" in block
+    assert "no need to read them again" in block and "write in your reply" in block
     lines = block.splitlines()
-    assert "- references/regles.md (1 Ko) : son texte suit" in lines
+    assert "- references/regles.md (1 KB): its text follows" in lines
     assert any(line.startswith("- references/catalogue.csv (") and line.endswith(
-        " Ko) : long : cherche ce qu'il te faut avec use_skill, file et query") for line in lines)
-    assert any(line.startswith("- scripts/controler.py") and "run_skill_script le lance" in line
+        " KB): long: search for what you need with use_skill, file and query") for line in lines)
+    assert any(line.startswith("- scripts/controler.py") and "run_skill_script runs it" in line
                for line in lines)
     assert any(line.startswith("- logo.png") and "image" in line for line in lines)
     # Cités d'abord (règles, puis modèle), puis le reste qui tient
@@ -295,8 +295,8 @@ def test_files_block_lists_the_files_and_joins_the_short_ones_it_cites(lib):
     assert "Le prix s'écrit avec €." in block and "print('ok')" not in block
     # Budget : les suivants seulement listés
     small = skill_tools.files_block(skill, budget=30)
-    assert small.count("<file path=") == 1 and "- assets/modele.md (1 Ko) : à lire avec " \
-        "use_skill et file" in small
+    assert small.count("<file path=") == 1 and "- assets/modele.md (1 KB): to read with " \
+        "use_skill and file" in small
     assert skill_tools.files_block(lib.create("vide", MAIL, STEPS)) == ""
 
 
@@ -325,31 +325,31 @@ def test_use_skill_reads_searches_and_pages_the_files(lib):
     found = call_skill_tool(lib, "use_skill", {"name": "fiche-produit",
                                                "file": "references/catalogue.csv",
                                                "query": "ref-042"})
-    assert found.text.endswith("(1 trouvée) :\n\nref,nom,prix\nREF-042,Lampe 42,42.50")
+    assert found.text.endswith("(1 found):\n\nref,nom,prix\nREF-042,Lampe 42,42.50")
     words = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "file": "catalogue.csv",
                                                "query": "Lampe 2999"})
     assert "REF-2999,Lampe 2999" in words.text
     none = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "file": "catalogue.csv",
                                               "query": "REF-9999"})
-    assert "aucune ligne ne contient « REF-9999 »" in none.text and "REF-001" in none.text
+    assert "no line contains « REF-9999 »" in none.text and "REF-001" in none.text
     # Chemin inventé par le modèle : retrouvé
     rules = call_skill_tool(lib, "use_skill", {
         "name": "fiche-produit", "file": "C:\\Users\\x\\skills\\fiche-produit\\regles.md"})
     assert rules.text.endswith("Le prix s'écrit avec €.")
     # Long fichier : par parties
     first = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "file": "catalogue.csv"})
-    assert first.text.rstrip().endswith("la suite avec use_skill et « part » : 2]")
+    assert first.text.rstrip().endswith("the rest with use_skill and « part »: 2]")
     second = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "file": "catalogue.csv",
                                                 "part": 2})
-    assert "[Partie 2 sur 4 : la suite avec use_skill et « part » : 3]" in second.text
+    assert "[Part 2 of 4: the rest with use_skill and « part »: 3]" in second.text
     assert "REF-001," not in second.text
     last = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "file": "catalogue.csv",
                                               "part": 9})
-    assert last.text.endswith("[Partie 4 sur 4 (la dernière)]")
+    assert last.text.endswith("[Part 4 of 4 (the last one)]")
     assert "REF-3000,Lampe 3000" in last.text
     instructions = call_skill_tool(lib, "use_skill", {"name": "fiche-produit",
                                                       "query": "modele.md"})
-    assert "instructions (1 trouvée) :\n" in instructions.text
+    assert "instructions (1 found):\n" in instructions.text
     assert "3. Remplis modele.md." in instructions.text
 
 
@@ -361,18 +361,18 @@ def test_a_search_without_a_file_covers_the_whole_skill(lib):
     lib.add_files("fiche-produit", {"procedure.pdf": b"%PDF-1.4"})
     found = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "query": "REF-2042"})
     assert not found.is_error and FICHE in found.text
-    assert found.text.index(FICHE) < found.text.index("Lignes du skill")
-    assert "Lignes du skill « fiche-produit » qui contiennent « REF-2042 » :\n\n" \
-           "references/catalogue.csv (1 trouvée) :\nref,nom,prix\nREF-2042,Lampe 2042,2042.50" \
+    assert found.text.index(FICHE) < found.text.index("Lines of the skill")
+    assert "Lines of the skill « fiche-produit » that contain « REF-2042 »:\n\n" \
+           "references/catalogue.csv (1 found):\nref,nom,prix\nREF-2042,Lampe 2042,2042.50" \
         in found.text
-    assert "Documents non parcourus (use_skill avec file et query) : procedure.pdf." \
+    assert "Documents not searched (use_skill with file and query): procedure.pdf." \
         in found.text
     none = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "query": "REF-9999"})
-    assert "aucune, ni dans ses instructions ni dans ses fichiers texte" in none.text
+    assert "none, neither in its instructions nor in its text files" in none.text
     # Fichier inventé et recherche : le skill, puis les lignes trouvées
     both = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "file": "REF-2042.md",
                                               "query": "REF-2042"})
-    assert both.text.startswith("Le skill « fiche-produit » n'a pas de fichier « REF-2042.md »")
+    assert both.text.startswith("The skill « fiche-produit » has no file « REF-2042.md »")
     assert "REF-2042,Lampe 2042,2042.50" in both.text
 
 
@@ -382,11 +382,11 @@ def test_an_invented_file_gives_the_instructions(lib):
     _fiche(lib)
     invented = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "file": "REF-081.md"})
     assert not invented.is_error and invented.action == "used"
-    assert invented.text.startswith("Le skill « fiche-produit » n'a pas de fichier « REF-081.md »")
+    assert invented.text.startswith("The skill « fiche-produit » has no file « REF-081.md »")
     assert FICHE in invented.text and '<file path="references/regles.md">' in invented.text
     # Un vrai fichier binaire reste une erreur
     image = call_skill_tool(lib, "use_skill", {"name": "fiche-produit", "file": "logo.png"})
-    assert image.is_error and "n'est pas un fichier texte" in image.text
+    assert image.is_error and "is not a text file" in image.text
 
 
 CAS_SCRIPT = ("import sys\nfrom pathlib import Path\n"
@@ -403,7 +403,7 @@ def test_a_script_runs_only_after_the_user_agrees(lib, tmp_path):
     _with_script(lib)
     call = {"name": "verif-cas", "script": "scripts/verifier.py", "args": "64-17-5 'mot clé'"}
     refused = call_skill_tool(lib, "run_skill_script", call)
-    assert refused.is_error and refused.text.startswith("[Appel refusé par l'utilisateur]")
+    assert refused.is_error and refused.text.startswith("[Call refused by the user]")
     assert "« scripts/verifier.py 64-17-5 mot clé »" in refused.text
     assert not list(tmp_path.rglob("rapport.txt"))
     asked = []
@@ -417,7 +417,7 @@ def test_a_script_runs_only_after_the_user_agrees(lib, tmp_path):
     # Un script qui ne peut pas tourner ne demande rien
     absent = call_skill_tool(lib, "run_skill_script", {"name": "verif-cas", "script": "x.py"},
                              confirm_script=lambda *_args: pytest.fail("accord demandé"))
-    assert absent.is_error and "n'a pas de script « x.py »" in absent.text
+    assert absent.is_error and "has no script “x.py”" in absent.text
 
 
 def test_the_script_tool_is_offered_only_with_a_script(lib):
@@ -433,8 +433,8 @@ def test_the_script_tool_is_offered_only_with_a_script(lib):
     assert chat[-1]["function"]["name"] == "run_skill_script"
     # Son fichier le dit au modèle
     block = skill_tools.files_block(lib.get("verif-cas"))
-    assert "- scripts/verifier.py (1 Ko) : script : run_skill_script le lance quand les " \
-           "instructions le demandent (l'utilisateur accepte chaque lancement)" in block
+    assert "- scripts/verifier.py (1 KB): script: run_skill_script runs it when the " \
+           "instructions ask for it (the user approves each run)" in block
 
 
 def test_the_chat_asks_before_a_script_and_shows_what_it_made(lib):
@@ -457,7 +457,7 @@ def test_the_chat_asks_before_a_script_and_shows_what_it_made(lib):
     denied = skill_tools.run_for_chat(lib, "run_skill_script",
                                       {"name": "verif-cas", "script": "verifier.py"},
                                       on_tool_confirm=lambda *_args: "deny")
-    assert denied.startswith("[Appel refusé par l'utilisateur]")
+    assert denied.startswith("[Call refused by the user]")
 
 
 def test_search_text_keeps_the_header_or_the_neighbours():
@@ -485,7 +485,7 @@ def test_create_skill_keeps_the_files_joined_to_the_message(lib, tmp_path):
     created = call_skill_tool(lib, "create_skill", {
         "name": "fiche", "description": "Fiche produit", "instructions": "Lis catalogue.csv"},
         attachments=attached)
-    assert "Fichiers rangés dans le skill : catalogue.csv, regles.md." in created.text
+    assert "Files put in the skill: catalogue.csv, regles.md." in created.text
     assert [path for path, _size in lib.get("fiche").files()] == ["catalogue.csv", "regles.md"]
     # Ceux qu'il nomme seulement, rangés où il le dit ; ceux de messages d'avant aussi
     earlier = skill_tools.Attachments(message=_attached(tmp_path, "modele.md"),
@@ -494,7 +494,7 @@ def test_create_skill_keeps_the_files_joined_to_the_message(lib, tmp_path):
         "name": "autre", "description": "Autre", "instructions": "Étapes",
         "files": ["references/regles.md", "absent.pdf"]}, attachments=earlier)
     assert [path for path, _size in lib.get("autre").files()] == ["references/regles.md"]
-    assert "absent.pdf" in chosen.text and "fichiers joints : modele.md, Règles.md" in chosen.text
+    assert "absent.pdf" in chosen.text and "attached files: modele.md, Règles.md" in chosen.text
     # Une liste vide : aucun ; sans fichier joint : rien à ranger
     call_skill_tool(lib, "create_skill", {"name": "rien", "description": "R",
                                           "instructions": "I", "files": []},
@@ -502,7 +502,7 @@ def test_create_skill_keeps_the_files_joined_to_the_message(lib, tmp_path):
     assert lib.get("rien").files() == []
     assert call_skill_tool(lib, "create_skill", {"name": "seul", "description": "S",
                                                  "instructions": "I"}).text \
-        == "Skill « seul » créé."
+        == "Skill « seul » created."
 
 
 def test_update_skill_adds_and_removes_files(lib, tmp_path):
@@ -511,22 +511,22 @@ def test_update_skill_adds_and_removes_files(lib, tmp_path):
     added = call_skill_tool(lib, "update_skill", {"name": "fiche-produit",
                                                   "files": ["references/tarifs.csv"]},
                             attachments=attached)
-    assert added.action == "updated" and "fichiers ajoutés : references/tarifs.csv" in added.text
+    assert added.action == "updated" and "files added: references/tarifs.csv" in added.text
     assert lib.get("fiche-produit").instructions == FICHE
     # Sans « files », ceux du message, avec le reste de la modification
     appended = call_skill_tool(lib, "update_skill", {"name": "fiche-produit",
                                                      "append": "4. Vérifie tarifs.csv."},
                                attachments=attached)
-    assert "ajout à la fin" in appended.text and "fichiers ajoutés : tarifs.csv" in appended.text
+    assert "addition at the end" in appended.text and "files added: tarifs.csv" in appended.text
     removed = call_skill_tool(lib, "update_skill", {"name": "fiche-produit",
                                                     "remove_files": ["logo.png", "tarifs.csv"]})
-    assert "fichiers retirés : logo.png, tarifs.csv" in removed.text
+    assert "files removed: logo.png, tarifs.csv" in removed.text
     files = [path for path, _size in lib.get("fiche-produit").files()]
     assert "logo.png" not in files and "references/tarifs.csv" in files
     unknown = call_skill_tool(lib, "update_skill", {"name": "fiche-produit",
                                                     "description": "Autre",
                                                     "remove_files": ["absent.md"]})
-    assert unknown.is_error and "rien n'est modifié" in unknown.text
+    assert unknown.is_error and "nothing is modified" in unknown.text
     assert lib.get("fiche-produit").description != "Autre"
 
 
@@ -549,27 +549,27 @@ def test_update_adds_or_replaces_a_passage_and_keeps_the_rest(lib):
     lib.create("guide", MAIL, steps)
 
     added = call_skill_tool(lib, "update_skill", {"name": "guide", "append": "- Règle 11"})
-    assert added.action == "updated" and "ajout à la fin" in added.text
+    assert added.action == "updated" and "addition at the end" in added.text
     assert lib.get("guide").instructions == steps + "\n- Règle 11"
 
     replaced = call_skill_tool(lib, "update_skill", {"name": "guide", "old_text": "- Règle 3",
                                                      "new_text": "- Règle trois"})
-    assert "passage remplacé" in replaced.text
+    assert "passage replaced" in replaced.text
     assert "- Règle trois" in lib.get("guide").instructions
     assert "- Règle 3\n" not in lib.get("guide").instructions
 
     for arguments, words in (
-            ({"old_text": "- Règle 42", "new_text": "x"}, "ne se trouve pas"),
-            ({"old_text": "- Règle 1", "new_text": "x"}, "apparaît 3 fois"),  # 1, 10, 11
-            ({"old_text": "- Règle 2"}, "Donne « new_text »"),
-            ({"append": "- Règle 12", "instructions": "- Tout"}, "pas les deux")):
+            ({"old_text": "- Règle 42", "new_text": "x"}, "is not in its instructions"),
+            ({"old_text": "- Règle 1", "new_text": "x"}, "appears 3 times"),  # 1, 10, 11
+            ({"old_text": "- Règle 2"}, "Give « new_text »"),
+            ({"append": "- Règle 12", "instructions": "- Tout"}, "not both")):
         error = call_skill_tool(lib, "update_skill", {"name": "guide", **arguments})
         assert error.is_error and words in error.text, (arguments, error.text)
     before = lib.get("guide").instructions
 
     shortened = call_skill_tool(lib, "update_skill", {"name": "guide",
                                                       "instructions": "- Règle 11\n- Règle 12"})
-    assert shortened.is_error and shortened.text.startswith("[Modification refusée]")
+    assert shortened.is_error and shortened.text.startswith("[Modification refused]")
     assert "« append »" in shortened.text and lib.get("guide").instructions == before
     # Une règle reformulée (une ligne perdue) passe ; une réécriture demandée aussi
     reworded = before.replace("- Règle 5", "- Règle cinq")
@@ -583,15 +583,15 @@ def test_update_adds_or_replaces_a_passage_and_keeps_the_rest(lib):
                                                   "append": "\n- Une seule règle\n- Une autre"})
     assert not again.is_error and lib.get("guide").instructions == "- Une seule règle\n- Une autre"
     same = call_skill_tool(lib, "update_skill", {"name": "guide", "append": "- Une autre"})
-    assert same.is_error and "déjà dans les instructions" in same.text
+    assert same.is_error and "already in the instructions" in same.text
 
 
 def test_tool_errors_are_readable_by_the_model(lib):
     missing = call_skill_tool(lib, "use_skill", {"name": "absent"})
-    assert missing.is_error and missing.text == "Erreur : Aucun skill ne s'appelle « absent »."
+    assert missing.is_error and missing.text == "Error: No skill is named “absent”."
     bad = call_skill_tool(lib, "create_skill", {"name": "x", "description": "",
                                                 "instructions": "y"})
-    assert bad.is_error and bad.text.startswith("Erreur : Le skill « x » n'a pas de description")
+    assert bad.is_error and bad.text.startswith("Error: The skill “x” has no description")
     assert call_skill_tool(None, "use_skill", {}).is_error
     assert call_skill_tool(lib, "autre", {}).is_error
 
@@ -636,12 +636,12 @@ def test_engine_turn_context(lib):
     engine = _engine(lib)
     context = AIEngine._skills_context  # pylint: disable=protected-access
     assert context(engine, "Bonjour", True) == ""
-    assert "create_skill en crée un" in context(engine, "Crée un skill", True)
+    assert "create_skill creates one" in context(engine, "Crée un skill", True)
     lib.create("redaction-mail", MAIL, STEPS)
     listed = context(engine, "Écris un mail à Paul", True)
-    assert "- `redaction-mail` : " in listed and STEPS not in listed
+    assert "- `redaction-mail`: " in listed and STEPS not in listed
     named = context(engine, "Avec redaction-mail, écris à Paul", True)
-    assert STEPS in named and "nommé dans le message" in named
+    assert STEPS in named and "named in the message" in named
     # Sans outils : seulement les instructions d'un skill nommé
     assert context(engine, "Écris un mail", False) == ""
     assert STEPS in context(engine, "Avec redaction-mail", False)
@@ -662,16 +662,16 @@ def test_engine_runs_a_skill_tool_with_its_card_and_its_confirmation(lib):
                   on_skill=lambda action, skill: cards.append((action, skill["name"])))
     text = run(engine, "create_skill", {"name": "mail", "description": MAIL,
                                         "instructions": STEPS}, **kwargs)
-    assert text == "Skill « mail » créé." and cards == [("created", "mail")]
-    assert run(engine, "delete_skill", {"name": "mail"}, **kwargs).startswith("[Appel refusé")
+    assert text == "Skill « mail » created." and cards == [("created", "mail")]
+    assert run(engine, "delete_skill", {"name": "mail"}, **kwargs).startswith("[Call refused")
     assert lib.get("mail") is not None
-    assert run(engine, "delete_skill", {"name": "mail"}, **kwargs) == "Skill « mail » supprimé."
+    assert run(engine, "delete_skill", {"name": "mail"}, **kwargs) == "Skill « mail » deleted."
     assert asked == [("delete_skill", "mail", {"name": "mail"})] * 2
     assert calls == ["create_skill", "delete_skill", "delete_skill"]
     assert cards == [("created", "mail"), ("deleted", "mail")] and len(results) == 3
     # Sans personne pour confirmer (appel sans fenêtre) : jamais de suppression
     lib.create("autre", MAIL, STEPS)
-    assert run(engine, "delete_skill", {"name": "autre"}).startswith("[Appel refusé")
+    assert run(engine, "delete_skill", {"name": "autre"}).startswith("[Call refused")
 
 
 def test_read_local_file_reads_the_files_of_a_skill_of_the_turn(lib, monkeypatch):
@@ -702,7 +702,7 @@ def test_read_local_file_reads_the_files_of_a_skill_of_the_turn(lib, monkeypatch
     AIEngine._skills_context(engine, "Avec fiche-produit, fais REF-042", True)  # pylint: disable=protected-access
     assert read("references/regles.md").endswith("Le prix s'écrit avec €.")
     invented = read("C:\\Users\\moi\\skills\\fiche-produit\\references\\regles.md")
-    assert invented.startswith("Fichier « references/regles.md » du skill « fiche-produit »")
+    assert invented.startswith("File « references/regles.md » of the skill « fiche-produit »")
     assert read("references/absent.md") == "Texte de la FDS"
     # Un skill lu avec use_skill, sans être nommé, en est un aussi
     lib.create("autre", MAIL, "Lis guide.md")
@@ -766,7 +766,7 @@ def test_the_files_joined_to_a_skill_request_reach_its_tool(lib, tmp_path):
     engine._skill_attachments = (_attached(tmp_path, "catalogue.csv"), [])  # pylint: disable=protected-access
     text = AIEngine._run_skill_tool(engine, "create_skill", {  # pylint: disable=protected-access
         "name": "fiche", "description": "Fiche produit", "instructions": "Lis catalogue.csv"})
-    assert "Fichiers rangés dans le skill : catalogue.csv." in text
+    assert "Files put in the skill: catalogue.csv." in text
     assert [path for path, _size in lib.get("fiche").files()] == ["catalogue.csv"]
 
 
@@ -788,7 +788,7 @@ def test_the_tool_loop_of_process_query_stream_runs_a_skill_tool(lib):
         "Crée un skill pour mes mails", on_token=lambda _token: None,
         on_tool_call=lambda name, _args: rows.append(name),
         on_skill=lambda action, skill: cards.append((action, skill["name"])))
-    assert answer == "Skill « mail » créé."
+    assert answer == "Skill « mail » created."
     assert rows == ["create_skill"] and cards == [("created", "mail")]
     assert lib.get("mail").origin == "chat"
 
@@ -821,10 +821,10 @@ def test_after_reading_a_skill_the_answer_follows_it(lib, monkeypatch, tmp_path)
             last.append(server.requests[-1]["messages"][-1]["content"])
     finally:
         kb.close()
-    assert "Les instructions du skill sont ci-dessus" in last[0]
-    assert "Tu interviens en bout de processus" not in last[0]
-    assert "Tu interviens en bout de processus" in last[1]
-    assert "Suis aussi les instructions du skill lu" in last[1]
+    assert "The skill's instructions are above" in last[0]
+    assert "You come in at the end of the process" not in last[0]
+    assert "You come in at the end of the process" in last[1]
+    assert "Also follow the instructions of the skill read" in last[1]
 
 
 # ── Service du chat ──────────────────────────────────────────────────────────
@@ -961,7 +961,7 @@ def test_code_prompt_is_unchanged_without_skills(hub, loop, lib):
     hub.send("Et maintenant ?", "vscode")
     wait_until(lambda: len(vscode.of("response")) == 2)
     prompt = _system_prompt(hub)
-    assert "# Skills" in prompt and "- `mail` : " in prompt and "### delete_skill" in prompt
+    assert "# Skills" in prompt and "- `mail`: " in prompt and "### delete_skill" in prompt
 
 
 def test_code_creates_a_skill_on_the_pc_with_its_card(hub, loop, lib):
@@ -1011,7 +1011,7 @@ def test_code_keeps_the_files_joined_to_the_message(hub, loop, lib, tmp_path):
              files=[(str(catalogue), "catalogue.csv")])
     wait_until(lambda: phone.of("code_done"))
     assert [path for path, _size in lib.get("fiche").files()] == ["catalogue.csv"]
-    assert "Fichiers rangés dans le skill : catalogue.csv." in phone.of("code_tool")[-1]["output"]
+    assert "Files put in the skill: catalogue.csv." in phone.of("code_tool")[-1]["output"]
 
 
 async def run_a_script(run):
@@ -1043,7 +1043,7 @@ def test_code_runs_a_script_after_its_card_is_approved(hub, loop, lib, decision,
         assert "arguments : ['7']" in final
         assert phone.of("code_tool")[-1]["status"] == "completed"
     else:
-        assert final.startswith("[Appel refusé par l'utilisateur]")
+        assert final.startswith("[Call refused by the user]")
         assert phone.of("code_tool")[-1]["status"] == "denied"
 
 
@@ -1086,7 +1086,7 @@ def test_code_reads_in_the_skill_a_file_the_project_lacks(hub, loop, lib, in_pro
     if in_project:
         assert final == "# Modèle du projet"
     else:
-        assert final.startswith("Fichier « assets/modele.md » du skill « fiche » (il n'est pas")
+        assert final.startswith("File « assets/modele.md » of the skill « fiche » (it is not")
         assert final.endswith("## {nom} [{ref}]")
 
 
@@ -1111,7 +1111,7 @@ def test_code_deletes_a_skill_after_its_card_is_approved(hub, loop, lib, decisio
     assert final["status"] == ("denied" if kept else "completed")
     assert "options" not in final
     if kept:
-        assert final["output"].startswith("[Appel refusé")
+        assert final["output"].startswith("[Call refused")
 
 
 def test_code_slash_command_and_named_skill_reach_the_model(hub, loop, lib):

@@ -100,7 +100,7 @@ _VAR_RE = re.compile(r"\$\{(?:env:)?([A-Za-z_][A-Za-z0-9_]*)\}")
 _INTERRUPTED: contextvars.ContextVar[Optional[Callable[[], bool]]] = contextvars.ContextVar(
     "mcp_interrupted", default=None)
 
-INTERRUPTED_RESULT = "[Interrompu par l'utilisateur]"
+INTERRUPTED_RESULT = "[Interrupted by the user]"
 
 
 @contextlib.contextmanager
@@ -448,7 +448,7 @@ def _result_text(server: str, tool: str, result: Any) -> str:
     remplacés par leur chemin (rendu tel quel en base64, une image de 400 x 300
     faisait 480 700 caractères, plus que tout le contexte du modèle) ; le tout
     est coupé à MAX_RESULT_CHARS. Une erreur signalée par le serveur (isError)
-    commence par « [Erreur serveur MCP … » : la fenêtre et la boucle d'outils la
+    commence par « [Error from MCP server … » : la fenêtre et la boucle d'outils la
     comptent comme un échec.
     """
     parts: List[str] = []
@@ -458,8 +458,8 @@ def _result_text(server: str, tool: str, result: Any) -> str:
             if kind in ("image", "audio"):
                 path = _save_binary(server, tool, getattr(block, "data", ""),
                                     getattr(block, "mimeType", None))
-                label = "Image enregistrée" if kind == "image" else "Son enregistré"
-                parts.append(f"[{label} : {path}]")
+                label = "Image saved" if kind == "image" else "Audio saved"
+                parts.append(f"[{label}: {path}]")
             elif kind == "resource":
                 resource = getattr(block, "resource", None)
                 text = getattr(resource, "text", None)
@@ -468,25 +468,25 @@ def _result_text(server: str, tool: str, result: Any) -> str:
                 else:
                     path = _save_binary(server, tool, getattr(resource, "blob", ""),
                                         getattr(resource, "mimeType", None))
-                    parts.append(f"[Fichier enregistré : {path}]")
+                    parts.append(f"[File saved: {path}]")
             elif kind == "resource_link":
                 name = getattr(block, "name", "") or getattr(block, "uri", "")
-                parts.append(f"[Ressource : {name} — {getattr(block, 'uri', '')}]")
+                parts.append(f"[Resource: {name} — {getattr(block, 'uri', '')}]")
             elif hasattr(block, "text"):
                 parts.append(str(block.text))
             else:
                 parts.append(str(block)[:500])
         except (OSError, ValueError) as exc:
-            parts.append(f"[Contenu « {kind} » illisible : {exc}]")
+            parts.append(f"[Unreadable « {kind} » content: {exc}]")
     structured = getattr(result, "structuredContent", None)
     if not parts and structured is not None:
         parts.append(json.dumps(structured, ensure_ascii=False))
     text = "\n".join(parts)
     if len(text) > MAX_RESULT_CHARS:
-        text = (f"{text[:MAX_RESULT_CHARS]}\n[… résultat tronqué : {len(text)} caractères, "
-                f"{MAX_RESULT_CHARS} gardés]")
+        text = (f"{text[:MAX_RESULT_CHARS]}\n[… result truncated: {len(text)} characters, "
+                f"{MAX_RESULT_CHARS} kept]")
     if getattr(result, "isError", False) is True:
-        return f"[Erreur serveur MCP '{server}'] {text.strip() or 'erreur sans message'}"
+        return f"[Error from MCP server '{server}'] {text.strip() or 'error without a message'}"
     return text
 
 
@@ -1571,8 +1571,8 @@ class MCPManager:
         server = tool_name.partition("__")[0]
         status = self.server_status(server) if "__" in tool_name else None
         if status is not None:
-            return f"[Erreur serveur MCP '{server}'] serveur non connecté ({status['state']})"
-        return f"[Outil inconnu : {tool_name}]"
+            return f"[Error from MCP server '{server}'] server not connected ({status['state']})"
+        return f"[Unknown tool: {tool_name}]"
 
     async def execute_tool_async(self, tool_name: str, arguments: Dict) -> str:
         """Exécute un outil (local ou externe) de manière asynchrone."""
@@ -1586,7 +1586,7 @@ class MCPManager:
                 loop = asyncio.get_running_loop()
                 return await loop.run_in_executor(None, lambda: fn(**arguments))
             except Exception as exc:
-                return f"[Erreur outil '{tool_name}'] {exc}"
+                return f"[Error in tool '{tool_name}'] {exc}"
 
         # 2. Outil MCP externe
         external = self._external_tools.get(tool_name)
@@ -1597,7 +1597,7 @@ class MCPManager:
                 try:
                     return await self._call_external(conn, original_name, arguments)
                 except Exception as exc:  # pylint: disable=broad-except
-                    return f"[Erreur serveur MCP '{server_name}'] {_reason(exc)}"
+                    return f"[Error from MCP server '{server_name}'] {_reason(exc)}"
 
         return self._unavailable(tool_name)
 
@@ -1629,7 +1629,7 @@ class MCPManager:
                 return INTERRUPTED_RESULT
             except concurrent.futures.TimeoutError:
                 if future.done():  # l'appel lui-même a levé TimeoutError
-                    return f"[Erreur serveur MCP '{server}'] {_reason(future.exception())}"
+                    return f"[Error from MCP server '{server}'] {_reason(future.exception())}"
                 stopped = False
                 if is_interrupted is not None:
                     try:
@@ -1641,10 +1641,10 @@ class MCPManager:
                     return INTERRUPTED_RESULT
                 if time.monotonic() > deadline:
                     future.cancel()
-                    return (f"[Erreur serveur MCP '{server}'] pas de réponse en "
+                    return (f"[Error from MCP server '{server}'] no answer within "
                             f"{conn.config.timeout:.0f} s")
             except Exception as exc:  # pylint: disable=broad-except
-                return f"[Erreur serveur MCP '{server}'] {_reason(exc)}"
+                return f"[Error from MCP server '{server}'] {_reason(exc)}"
 
     def execute_tool_sync(self, tool_name: str, arguments: Dict) -> str:
         """Wrapper synchrone pour execute_tool_async().

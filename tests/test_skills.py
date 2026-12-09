@@ -136,13 +136,18 @@ def test_create_refuses_what_the_standard_refuses(lib):
         lib.create("!!!", MAIL, STEPS)
 
 
-def test_errors_speak_the_language_of_the_window_and_french_to_the_model(lib):
+def test_errors_speak_the_language_of_the_window_and_english_to_the_model(lib):
+    set_language("fr")
+    with pytest.raises(SkillNotFound) as missing:
+        lib.require("absent")
+    assert str(missing.value) == "Aucun skill ne s'appelle « absent »."
+    assert missing.value.for_model() == "No skill is named “absent”."
     set_language("en")
     try:
         with pytest.raises(SkillNotFound) as missing:
             lib.require("absent")
         assert str(missing.value) == "No skill is named “absent”."
-        assert missing.value.for_model() == "Aucun skill ne s'appelle « absent »."
+        assert missing.value.for_model() == "No skill is named “absent”."
     finally:
         set_language("fr")
 

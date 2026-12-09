@@ -147,7 +147,11 @@ class AgentOrchestrator:
         print(f"👥 Agents impliqués: {len(workflow)}")
 
         results = []
-        context = {"original_task": task_description}
+        # Langue des réponses : celle de la tâche de l'utilisateur (les tâches des
+        # étapes de WorkflowTemplates sont écrites en anglais pour le modèle),
+        # sinon la langue par défaut des Réglages
+        context = {"original_task": task_description,
+                   "language": reply_language(task_description)}
 
         for step_idx, step in enumerate(workflow, 1):
             agent_type = step["agent"]
@@ -211,7 +215,11 @@ class AgentOrchestrator:
         print(f"👥 Agents impliqués: {len(workflow)}")
 
         results = []
-        context = {"original_task": task_description}
+        # Langue des réponses : celle de la tâche de l'utilisateur (les tâches des
+        # étapes de WorkflowTemplates sont écrites en anglais pour le modèle),
+        # sinon la langue par défaut des Réglages
+        context = {"original_task": task_description,
+                   "language": reply_language(task_description)}
 
         for step_idx, step in enumerate(workflow, 1):
             # Vérifier si on doit s'arrêter avant de commencer l'étape suivante
@@ -422,17 +430,17 @@ class AgentOrchestrator:
 
             if round_num == 1:
                 prompt_a = (
-                    f"Débat - Tu es le proposant. Sujet : {topic}\n"
-                    f"Présente ton argument initial en faveur de ta position."
+                    f"Debate - You are the proponent. Topic: {topic}\n"
+                    f"Present your opening argument in favor of your position."
                 )
             else:
                 prompt_a = (
-                    f"Débat - Tour {round_num}. L'opposant a répondu :\n\n"
+                    f"Debate - Round {round_num}. The opponent replied:\n\n"
                     f"\"{last_argument}\"\n\n"
-                    f"Réponds à ses arguments et renforce ta position."
+                    f"Respond to their arguments and strengthen your position."
                 )
 
-            context_a = {"debate_role": "proposant", "round": round_num, "topic": topic,
+            context_a = {"debate_role": "proponent", "round": round_num, "topic": topic,
                          "language": language}
             result_a = self.execute_single_task_stream(agent_type_a, prompt_a, context_a, on_token)
             argument_a = result_a.get("result", "")
@@ -451,12 +459,12 @@ class AgentOrchestrator:
                 on_round_start(round_num, agent_type_b)
 
             prompt_b = (
-                f"Débat - Tu es l'opposant. Sujet : {topic}\n"
-                f"Le proposant argue :\n\n\"{argument_a}\"\n\n"
-                f"Contre-argumente et défends ta position opposée."
+                f"Debate - You are the opponent. Topic: {topic}\n"
+                f"The proponent argues:\n\n\"{argument_a}\"\n\n"
+                f"Counter-argue and defend your opposing position."
             )
 
-            context_b = {"debate_role": "opposant", "round": round_num, "topic": topic,
+            context_b = {"debate_role": "opponent", "round": round_num, "topic": topic,
                          "language": language}
             result_b = self.execute_single_task_stream(agent_type_b, prompt_b, context_b, on_token)
             argument_b = result_b.get("result", "")
@@ -561,17 +569,17 @@ class WorkflowTemplates:
             [
                 {
                     "agent": "planner",
-                    "task": f"Planifie le développement: {project_description}",
+                    "task": f"Plan the development: {project_description}",
                     "pass_result": True,
                 },
                 {
                     "agent": "code",
-                    "task": "Génère le code selon le plan",
+                    "task": "Generate the code according to the plan",
                     "pass_result": True,
                 },
                 {
                     "agent": "debug",
-                    "task": "Vérifie et corrige le code généré",
+                    "task": "Check and fix the generated code",
                     "pass_result": True,
                 },
             ],
@@ -585,17 +593,17 @@ class WorkflowTemplates:
             [
                 {
                     "agent": "web",
-                    "task": f"Recherche approfondie sur: {topic}",
+                    "task": f"In-depth research on: {topic}",
                     "pass_result": True,
                 },
                 {
                     "agent": "analyst",
-                    "task": "Analyse les informations recueillies",
+                    "task": "Analyze the information gathered",
                     "pass_result": True,
                 },
                 {
                     "agent": "creative",
-                    "task": "Rédige un document structuré et clair",
+                    "task": "Write a clear, structured document",
                     "pass_result": False,
                 },
             ],
@@ -609,12 +617,12 @@ class WorkflowTemplates:
             [
                 {
                     "agent": "debug",
-                    "task": f"Analyse l'erreur: {error}\nCode: {code[:500]}",
+                    "task": f"Analyze the error: {error}\nCode: {code[:500]}",
                     "pass_result": True,
                 },
                 {
                     "agent": "code",
-                    "task": "Génère le code corrigé",
+                    "task": "Generate the corrected code",
                     "pass_result": False,
                 },
             ],

@@ -285,7 +285,7 @@ def _reminded(default, detected, text="ok", facts=False):
         language_detector=_Detector(default, detected),
         _memory_reply_language=lambda: None,
         _message_in_english=lambda _text: detected == "en",
-        # Des faits en mémoire : le bloc MÉMOIRE PERSISTANTE, en français, sera montré
+        # Des faits en mémoire : le bloc PERSISTENT MEMORY sera montré
         _memory_shown=lambda _text: facts,
         _LANG_SUFFIXES=AIEngine._LANG_SUFFIXES,  # pylint: disable=protected-access
     )
@@ -303,11 +303,11 @@ def test_engine_reminds_the_default_language_at_the_end_of_the_message():
     assert _reminded("ja", "de") is None
     assert _reminded("fr", "en") == "en"
     # Une demande de mémoire dans une autre langue : la sienne, lue sur son verbe (le
-    # bloc MÉMORISATION, en français, faisait répondre en français)
+    # bloc MEMORY UPDATE, alors en français, faisait répondre en français)
     assert _reminded("fr", "es", "Recuerda que vivo en Madrid") == "es"
     assert _reminded("fr", "es", "¿Qué tiempo hace en Madrid?") is None
     # Une question dans l'une de ces langues, avec des faits en mémoire : la sienne. Le
-    # bloc MÉMOIRE PERSISTANTE, en français, faisait encore répondre en français
+    # bloc PERSISTENT MEMORY, alors en français, faisait encore répondre en français
     # (« Em que trabalho? » → « Tu travailles comme enfermeiro »)
     assert _reminded("fr", "pt", "Em que trabalho?", facts=True) == "pt"
     assert _reminded("fr", "ru", "Как зовут моего сына?", facts=True) == "ru"

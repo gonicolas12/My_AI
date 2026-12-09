@@ -77,10 +77,10 @@ def test_a_script_runs_in_the_work_folder_of_its_skill(lib):
     assert not (skill.folder / "rapport.txt").exists()
     assert not (folder / "SKILL.md").exists()
     text = done.for_model()
-    assert text.startswith("Script « scripts/verifier.py 64-17-5 » du skill « verif-cas » lancé "
-                           f"dans {folder} (code de sortie 0, ")
-    assert "Sortie :\n64-17-5 : valide, connu : True" in text
-    assert "Fichiers créés ou modifiés dans ce dossier : rapport.txt." in text
+    assert text.startswith("Script « scripts/verifier.py 64-17-5 » of the skill « verif-cas » run "
+                           f"in {folder} (exit code 0, ")
+    assert "Output:\n64-17-5 : valide, connu : True" in text
+    assert "Files created or modified in this folder: rapport.txt." in text
 
 
 def test_the_copy_follows_the_skill(lib):
@@ -114,7 +114,7 @@ def test_joined_files_and_files_written_by_the_model(lib, tmp_path):
     assert done.stdout.strip() == "['connus.csv', 'fds.pdf', 'fiche.json']"
     assert done.attachments == ["fds.pdf", "connus.csv"] and done.inputs == ["fiche.json"]
     assert done.produced == []
-    assert "Fichiers joints copiés dans ce dossier : fds.pdf, connus.csv." in done.for_model()
+    assert "Attached files copied into this folder: fds.pdf, connus.csv." in done.for_model()
     for inputs, key in (({"references/connus.csv": "x"}, "skills.error.inputIsSkillFile"),
                         ({"../hors.txt": "x"}, "skills.error.badFilePath"),
                         ({"SKILL.md": "x"}, "skills.error.badFilePath"),
@@ -130,12 +130,12 @@ def test_failures_are_told_to_the_model(lib):
     _script(lib, "scripts/echoue.py", "import sys\nprint('début')\nsys.exit(3)\n")
     missing = skill_scripts.run(lib, "verif-cas", "scripts/casse.py")
     assert not missing.ok and missing.exit_code == 1
-    assert "Il manque le module Python « module_qui_n_existe_pas »" in missing.for_model()
+    assert "The Python module « module_qui_n_existe_pas » is missing" in missing.for_model()
     failed = skill_scripts.run(lib, "verif-cas", "scripts/echoue.py")
     assert failed.exit_code == 3
     text = failed.for_model()
-    assert "(code de sortie 3, " in text and "Sortie :\ndébut" in text
-    assert "Le script n'a pas abouti" in text
+    assert "(exit code 3, " in text and "Output:\ndébut" in text
+    assert "The script did not succeed" in text
 
 
 def test_a_script_that_runs_too_long_or_is_stopped_is_killed(lib):
@@ -143,12 +143,12 @@ def test_a_script_that_runs_too_long_or_is_stopped_is_killed(lib):
     began = time.monotonic()
     slow = skill_scripts.run(lib, "verif-cas", "scripts/lent.py", timeout=1)
     assert slow.timed_out and not slow.ok and time.monotonic() - began < 30
-    assert "arrêté au bout de 1 s" in slow.for_model()
+    assert "stopped after 1 s" in slow.for_model()
     asked = []
     stopped = skill_scripts.run(lib, "verif-cas", "scripts/lent.py",
                                 should_stop=lambda: asked.append(1) or len(asked) > 2)
     assert stopped.stopped and not stopped.timed_out
-    assert "l'utilisateur a arrêté la réponse" in stopped.for_model()
+    assert "the user stopped the reply" in stopped.for_model()
 
 
 def test_what_cannot_run_is_refused_before_asking(lib, monkeypatch):
@@ -172,7 +172,7 @@ def test_long_output_keeps_its_start_and_its_end(lib):
             "print('ERREUR' + 'y' * 30000 + 'DERNIERE', file=sys.stderr)\n")
     text = skill_scripts.run(lib, "verif-cas", "scripts/bavard.py").for_model()
     assert len(text) < skill_scripts.OUTPUT_MAX + 1000
-    for mark in ("DEBUT", "FIN", "ERREUR", "DERNIERE", "caractères coupés"):
+    for mark in ("DEBUT", "FIN", "ERREUR", "DERNIERE", "characters cut"):
         assert mark in text, mark
 
 

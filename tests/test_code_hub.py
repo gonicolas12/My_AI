@@ -405,8 +405,8 @@ def test_system_prompt_follows_the_workspace_and_the_language(hub, loop):
     assert system["num_ctx"] == 32768
     prompt = hub._llm_history[0]["content"]  # pylint: disable=protected-access
     assert "- api (C:\\dev\\api)" in prompt
-    assert "(français par défaut)" in prompt
-    assert "(anglais par défaut)" in build_system_prompt("", language="en")
+    assert "(French by default)" in prompt
+    assert "(English by default)" in build_system_prompt("", language="en")
 
 
 def relay_message(ws, server, timeout=10.0):
@@ -562,8 +562,8 @@ def test_desktop_attachments_reach_the_model(hub, loop, tmp_path):
     wait_until(lambda: vscode.of("response"))
     prompt = prompts[0]
     assert prompt.startswith("Fais cette page\n\n")
-    assert "Pièce jointe « app.py » :\n```\nprint('bonjour')\n```" in prompt
-    assert ("Image jointe « maquette.png », décrite par le modèle vision :\n"
+    assert "Attachment « app.py »:\n```\nprint('bonjour')\n```" in prompt
+    assert ("Attached image « maquette.png », described by the vision model:\n"
             "Un formulaire de connexion.") in prompt
     assert "# Notes de version" in prompt
     assert questions == ["Fais cette page"]
@@ -587,8 +587,8 @@ def test_attachments_stay_within_the_context_window(tmp_path):
 
     text = hub_module._attachment_blocks(files, None, "", room=20_000)
     assert "a" * 20_000 + "…" in text and "a" * 20_001 not in text
-    assert "[Pièce jointe « small.txt » non lue : trop de texte joint à ce message]" in text
-    assert "[Image jointe « capture.png » : aucun modèle ne voit les images" in text
+    assert "[Attachment « small.txt » not read: too much text attached to this message]" in text
+    assert "[Attached image « capture.png »: no model can see images" in text
 
 
 def test_code_page_routes_attach_and_send_files(hub, loop, tmp_path):
@@ -628,7 +628,7 @@ def test_code_page_routes_attach_and_send_files(hub, loop, tmp_path):
                        json={"text": "", "files": [{"path": str(image), "name": "capture.png"}]})
     assert sent.status_code == 200
     wait_until(lambda: vscode.of("response"))
-    assert prompts[0].startswith("Regarde les fichiers joints.\n\n[Image jointe « capture.png »")
+    assert prompts[0].startswith("Look at the attached files.\n\n[Attached image « capture.png »")
     app.code.close()
 
 
@@ -903,8 +903,8 @@ def test_remember_in_the_code_conversation_saves_for_the_open_folder(hub, loop, 
     parts = hub.snapshot()["messages"][1]["parts"]
     assert [p["kind"] for p in parts] == ["tool", "text"]
     # Le modèle le sait : la note suit son message
-    assert seen[0].startswith("Retiens que j'indente avec des tabulations\n\n[Mémoire] ")
-    assert "pour le projet « My_AI »" in seen[0]
+    assert seen[0].startswith("Retiens que j'indente avec des tabulations\n\n[Memory] ")
+    assert "for the project « My_AI »" in seen[0]
 
 
 def _reading_hub(hub, tmp_path, read):
@@ -947,9 +947,9 @@ def test_remember_it_for_all_my_projects_in_the_code_conversation(hub, loop, tmp
         ("je fais mes test avec pytest", "code")]
     assert [card["output"] for card in phone.of("code_tool")] == [
         tr("code.memory.savedProject", project="My_AI"), tr("code.memory.savedAll")]
-    assert "pour tous ses projets" in seen[1]
-    # Le modèle a lu l'échange précédent, tel qu'il s'affiche (sans note [Mémoire])
-    assert calls[1][1] == [("Utilisateur", "retiens que je fais mes test avec pytest"),
+    assert "for all their projects" in seen[1]
+    # Le modèle a lu l'échange précédent, tel qu'il s'affiche (sans note [Memory])
+    assert calls[1][1] == [("User", "retiens que je fais mes test avec pytest"),
                            ("Assistant", "C'est noté.")]
     assert calls[1][3:] == ("My_AI", True)
 
@@ -966,8 +966,8 @@ def test_a_remember_it_with_nothing_before_asks_what_to_remember(hub, loop, tmp_
 
     # Rien d'enregistré, pas de carte, et le modèle ne peut pas dire « c'est noté »
     assert kb.get_all_facts() == [] and not phone.of("code_tool")
-    assert seen[0].startswith("Retiens-le\n\n[Mémoire] L'utilisateur demande de retenir "
-                              "quelque chose, mais on ne sait pas quoi")
+    assert seen[0].startswith("Retiens-le\n\n[Memory] The user asks to remember "
+                              "something, but it is not clear what")
 
 
 def test_forget_in_the_code_conversation_shows_a_card_and_keeps_the_prompt(hub, loop,
@@ -996,7 +996,7 @@ def test_forget_in_the_code_conversation_shows_a_card_and_keeps_the_prompt(hub, 
     assert (card["name"], card["host"], card["input"]["fact"], card["output"]) == (
         "forget_fact", True, "J'indente avec des tabulations", tr("code.memory.forgotten"))
     assert vscode.of("code_tool")[0]["name"] == "forget_fact"
-    assert "retirer de sa mémoire : « J'indente avec des tabulations »" in seen[1]
+    assert "removed from its memory: « J'indente avec des tabulations »" in seen[1]
     # Le message suivant garde le même prompt système : la note a suffi au modèle
     hub.send("Merci beaucoup !", "desktop")
     wait_until(lambda: len(phone.of("code_done")) == 3)
@@ -1045,10 +1045,10 @@ CONFIRMED = "C'est noté : tu indentes avec des tabulations."
 
 
 async def echo_the_note(run):
-    """Le vrai modèle recopiait parfois la note [Mémoire] au bout de sa réponse."""
-    said = (CONFIRMED + "\n\n[Mémoire] À la demande de l'utilisateur, My_AI vient "
-            "d'enregistrer dans sa mémoire, pour le projet « My_AI » : …")
-    run["on_chunk"](CONFIRMED + "\n\n[Mé", 0)
+    """Le vrai modèle recopiait parfois la note [Memory] au bout de sa réponse."""
+    said = (CONFIRMED + "\n\n[Memory] At the user's request, My_AI has just "
+            "saved to its memory, for the project « My_AI »: …")
+    run["on_chunk"](CONFIRMED + "\n\n[Me", 0)
     run["on_chunk"](said, 0)
     run["history"].append({"role": "user", "content": run["user_message"]})
     run["history"].append({"role": "assistant", "content": said})
@@ -1071,20 +1071,28 @@ def test_the_note_the_model_copies_into_its_reply_is_not_shown(hub, loop, tmp_pa
 
 
 def test_only_the_copied_note_leaves_the_reply():
-    """Sans note, le vrai modèle écrivait « [Mémoire] J'ai retenu… » en tête de sa
+    """Sans note, le vrai modèle écrivait « [Memory] J'ai retenu… » en tête de sa
     réponse, et le garde-fou d'avant effaçait toute la réponse : seul le repère part."""
-    note = ("[Mémoire] À la demande de l'utilisateur, My_AI vient d'enregistrer dans sa "
-            "mémoire, pour le projet « api » : L'utilisateur indente avec des tabulations.")
+    note = ("[Memory] At the user's request, My_AI has just saved to its memory, "
+            "for the project « api »: L'utilisateur indente avec des tabulations.")
     copied = CONFIRMED + "\n\n" + note
     clean = hub_module._without_note  # pylint: disable=protected-access
 
     assert clean(copied, note) == CONFIRMED
-    assert clean(CONFIRMED + "\n\n[Mémoire] À la demande de l'uti", note) == CONFIRMED
+    assert clean(CONFIRMED + "\n\n[Memory] At the user's req", note) == CONFIRMED
+    assert clean(CONFIRMED + "\n\n[Me", note) == CONFIRMED
+    assert clean("[Memory] J'ai retenu que tu utilises black.") == (
+        "J'ai retenu que tu utilises black.")
+    assert clean("C'est noté. [Memory] Je l'appliquerai partout.", note) == (
+        "C'est noté. Je l'appliquerai partout.")
+    # L'ancien repère, « [Mémoire] » (conversations enregistrées avant les consignes en
+    # anglais, que le modèle imite encore) : il part de même
+    old = ("[Mémoire] À la demande de l'utilisateur, My_AI vient d'enregistrer dans sa "
+           "mémoire, pour le projet « api » : L'utilisateur indente avec des tabulations.")
+    assert clean(CONFIRMED + "\n\n" + old, old) == CONFIRMED
     assert clean(CONFIRMED + "\n\n[Mé", note) == CONFIRMED
     assert clean("[Mémoire] J'ai retenu que tu utilises black.") == (
         "J'ai retenu que tu utilises black.")
-    assert clean("C'est noté. [Mémoire] Je l'appliquerai partout.", note) == (
-        "C'est noté. Je l'appliquerai partout.")
 
 
 async def search_the_memory(run):
@@ -1134,7 +1142,7 @@ def test_the_system_prompt_lists_the_code_facts_and_stays_put(hub, loop, tmp_pat
         return hub._llm_history[0]["content"]  # pylint: disable=protected-access
 
     first = ask("Salut", 1)
-    assert "# Mémoire" in first and "- L'utilisateur indente avec des tabulations" in first
+    assert "# Memory" in first and "- L'utilisateur indente avec des tabulations" in first
     assert "Félix" not in first
     assert "### search_memory" in first
     assert ask("Retiens que j'écris mes commits en français", 2) == first
@@ -1153,7 +1161,7 @@ def test_the_system_prompt_lists_the_code_facts_and_stays_put(hub, loop, tmp_pat
 
 
 def test_facts_remembered_long_ago_come_back_when_the_start_goes(hub, loop, tmp_path):
-    """Au-delà du budget, les premiers échanges partent, notes [Mémoire] comprises (Ollama
+    """Au-delà du budget, les premiers échanges partent, notes [Memory] comprises (Ollama
     relit alors tout de toute façon) : les faits retenus rejoignent le prompt système."""
     kb = KnowledgeBaseManager(db_path=str(tmp_path / "facts.db"))
     memory = CodeMemory(kb)
@@ -1186,7 +1194,7 @@ def test_without_memory_the_prompt_is_the_same_as_before(hub, loop):
     hub.send("Salut", "vscode")
     wait_until(lambda: vscode.of("response"))
     prompt = hub._llm_history[0]["content"]  # pylint: disable=protected-access
-    assert "# Mémoire" not in prompt and "search_memory" not in prompt
+    assert "# Memory" not in prompt and "search_memory" not in prompt
     assert prompt == build_system_prompt(
         "Workspace folders:\n- My_AI (C:\dev\My_AI)\nPlatform: win32", language="fr")
     assert hub._memory_view is None  # pylint: disable=protected-access

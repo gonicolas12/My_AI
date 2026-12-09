@@ -255,10 +255,10 @@ if __name__ == "__main__":
                 return None
 
             # Construire un prompt optimisé pour la génération de code
-            system_prompt = f"""Tu es un expert en programmation {language}.
-Génère du code propre, bien commenté et fonctionnel.
-Réponds UNIQUEMENT avec le code, sans explications avant ou après.
-Le code doit être prêt à être exécuté."""
+            system_prompt = f"""You are an expert {language} programmer.
+Generate clean, well-commented and working code.
+Reply ONLY with the code, without explanations before or after.
+The code must be ready to run."""
 
             # Faits mémorisés (l'appelant ne les passe que si la demande parle de
             # l'utilisateur) : rien d'autre que ce qu'elle réclame, sans quoi
@@ -266,22 +266,22 @@ Le code doit être prêt à être exécuté."""
             memory_block = ""
             if memory and memory.strip():
                 memory_block = (
-                    "Ce que tu sais de l'utilisateur (sa mémoire) : n'en reprends que ce "
-                    "que la demande réclame (son prénom si elle parle de « mon prénom », "
-                    "par exemple), et rien d'autre, ni en commentaire ni en en-tête :\n"
+                    "What you know about the user (their memory): use only what "
+                    "the request calls for (their first name if it mentions « mon prénom », "
+                    "for example), and nothing else, neither in a comment nor in a header:\n"
                     f"{memory.strip()}\n\n"
                 )
 
             # Prompt utilisateur détaillé
-            user_prompt = f"""Génère un fichier {language} complet pour : {query}
+            user_prompt = f"""Generate a complete {language} file for: {query}
 
-Exigences :
-- Code fonctionnel et testé
-- Commentaires explicatifs
-- Bonnes pratiques du langage {language}
-- Structure claire et organisée
+Requirements:
+- Working, tested code
+- Explanatory comments
+- Best practices of the {language} language
+- Clear and organized structure
 
-{memory_block}Génère le code maintenant :"""
+{memory_block}Generate the code now:"""
 
             # Appel à Ollama (synchrone car LocalLLM.generate est synchrone)
             loop = asyncio.get_event_loop()
@@ -345,15 +345,15 @@ Exigences :
         # Si aucun nom explicite, demander à Ollama de suggérer un nom pertinent
         if self.llm and hasattr(self.llm, 'generate'):
             try:
-                suggestion_prompt = f"""Basé sur cette description : "{query}"
+                suggestion_prompt = f"""Based on this description: "{query}"
 
-Suggère UN SEUL nom de fichier court et descriptif en {language}.
-Réponds UNIQUEMENT avec le nom du fichier (sans chemin, juste le nom avec extension).
-Exemple: calculator.py ou sorting_algorithm.py
+Suggest ONE SINGLE short and descriptive file name in {language}.
+Reply ONLY with the file name (no path, just the name with its extension).
+Example: calculator.py or sorting_algorithm.py
 
-Nom de fichier :"""
+File name:"""
 
-                suggested_name = self.llm.generate(suggestion_prompt, system_prompt="Tu es un assistant qui suggère des noms de fichiers pertinents. Réponds uniquement avec le nom du fichier.")
+                suggested_name = self.llm.generate(suggestion_prompt, system_prompt="You are an assistant that suggests relevant file names. Reply only with the file name.")
 
                 if suggested_name:
                     # Nettoyer la suggestion (enlever espaces, guillemets, etc.)

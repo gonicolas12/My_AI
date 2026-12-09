@@ -49,13 +49,14 @@ def _ids(docs):
 
 
 def test_each_document_has_a_label_with_its_origin_and_date():
-    assert document_label(INDEX[0]) == "« rapport.pdf » — ajouté à la main le 17/11/2026 à 11:19"
+    assert document_label(INDEX[0]) == "« rapport.pdf » — added by hand on 2026-11-17 11:19"
     assert document_label(INDEX[1]) == (
-        "« projet/docs/rapport.pdf » — fichier du dossier « projet », déposé le 16/11/2026 "
-        "à 09:05")
-    assert document_label(INDEX[2]) == "« rapport.pdf » — joint au chat le 12/11/2026 à 09:02"
+        "« projet/docs/rapport.pdf » — file from the folder « projet », dropped on 2026-11-16 "
+        "09:05")
+    assert document_label(INDEX[2]) == "« rapport.pdf » — attached to the chat on 2026-11-12 09:02"
     # Métadonnées d'un morceau (outil search_memory), date illisible
-    assert document_label({"document_name": "x.md", "created": "?"}) == "« x.md » — joint au chat"
+    assert document_label({"document_name": "x.md", "created": "?"}) == (
+        "« x.md » — attached to the chat")
 
 
 def test_the_documents_a_message_names():
@@ -160,12 +161,12 @@ def test_a_folder_with_a_close_name_is_pointed_out():
         assert not named_folders(message, index), message
         assert [folder["key"] for folder in folders_near(message, index)] == ["f2"], message
     assert _block("il y a quoi dans mon dossier onedrive ?", _Store(index)) == (
-        "À SAVOIR : la mémoire (fenêtre Mémoire, onglet Documents) contient aussi un dossier "
-        "au nom proche de celui de la question : « OneDrive_3_06-10-2026 » (déposé le "
-        "17/11/2026 à 12:00), 1 fichier(s) : Data.xlsx. La question ne dit pas si elle parle de "
-        "lui ou d'un dossier du disque : ne les confonds pas. S'il s'agit de lui, lis-le avec "
-        "l'outil search_memory, document=\"OneDrive_3_06-10-2026\" (sans citer l'outil dans ta "
-        "réponse).")
+        "NOTE: the memory (Memory window, Documents tab) also contains a folder whose name "
+        "is close to the one in the question: « OneDrive_3_06-10-2026 » (dropped on "
+        "2026-11-17 12:00), 1 file(s): Data.xlsx. The question does not say whether it means "
+        "that folder or a folder on the disk: do not confuse them. If it means that folder, "
+        "read it with the search_memory tool, document=\"OneDrive_3_06-10-2026\" (without "
+        "mentioning the tool in your answer).")
     # Son nom entier (il est alors nommé), ou un dossier sans rapport : pas de signal
     assert not folders_near("le dossier OneDrive_3_06-10-2026", index)
     assert not folders_near("range ça dans le dossier photos", index)
@@ -242,12 +243,12 @@ def test_search_results_are_grouped_by_document_with_a_warning():
             "created": "2026-11-17T11:19:00"}},
     ]
     block = results_block(results)
-    assert block.startswith("⚠️ Plusieurs documents DIFFÉRENTS portent le même nom "
+    assert block.startswith("⚠️ Several DIFFERENT documents have the same name "
                             "(« rapport.pdf »)")
-    assert ("[1] « rapport.pdf » — ajouté à la main le 17/11/2026 à 11:19\n"
+    assert ("[1] « rapport.pdf » — added by hand on 2026-11-17 11:19\n"
             "budget de 12 000 euros\n[…]\ndépenses détaillées") in block
-    assert block.endswith("[2] « projet/docs/rapport.pdf » — fichier du dossier « projet », "
-                          "déposé le 16/11/2026 à 09:05\nlivraison le 28 novembre")
+    assert block.endswith("[2] « projet/docs/rapport.pdf » — file from the folder « projet », "
+                          "dropped on 2026-11-16 09:05\nlivraison le 28 novembre")
     assert "⚠️" not in results_block(results[:1])
 
 
@@ -274,28 +275,28 @@ def _block(query, store=None, exclude=None, search=None):
 
 def test_the_named_documents_go_into_the_prompt_under_their_label():
     block = _block("Résume rapport.pdf")
-    assert block.startswith("DOCUMENTS DE LA MÉMOIRE NOMMÉS DANS LA QUESTION")
-    assert ("⚠️ 3 documents DIFFÉRENTS s'appellent « rapport.pdf » (n° 1, n° 2 et n° 3 "
-            "ci-dessous) : ne les confonds pas, ne mélange pas leurs contenus.") in block
+    assert block.startswith("MEMORY DOCUMENTS NAMED IN THE QUESTION")
+    assert ("⚠️ 3 DIFFERENT documents are named « rapport.pdf » (No. 1, No. 2 and No. 3 "
+            "below): do not confuse them, do not mix their contents.") in block
     for doc_id in ("a", "b", "c"):
         assert TEXTS[doc_id] in block
-    assert block.index("=== Document n° 1 : « rapport.pdf » — ajouté à la main") < block.index(
-        "=== Document n° 2 : « projet/docs/rapport.pdf »") < block.index(
-        "=== Document n° 3 : « rapport.pdf » — joint au chat")
+    assert block.index("=== Document No. 1: « rapport.pdf » — added by hand") < block.index(
+        "=== Document No. 2: « projet/docs/rapport.pdf »") < block.index(
+        "=== Document No. 3: « rapport.pdf » — attached to the chat")
     # Après leur contenu, le rappel : les 3, sauf si la question dit lequel
     assert block.endswith(
-        f"{TEXTS['c']}\n\nRAPPEL : si la question ne précise pas lequel des 3 « rapport.pdf » "
-        "(son dossier, « ajouté à la main », « joint au chat » ou sa date), réponds pour les "
-        "3, l'un après l'autre, chacun sous un titre qui dit lequel c'est. Si elle le précise, "
-        "réponds seulement d'après celui-là.")
+        f"{TEXTS['c']}\n\nREMINDER: if the question does not specify which of the 3 "
+        "« rapport.pdf » (its folder, « added by hand », « attached to the chat » or its date), "
+        "answer for all 3, one after the other, each under a heading that says which one it "
+        "is. If it does specify, answer only from that one.")
     # Le dossier nommé : un seul document, sans numéro, avertissement ni rappel
     narrowed = _block("que dit le rapport.pdf du dossier projet ?")
     assert TEXTS["b"] in narrowed and TEXTS["a"] not in narrowed
     assert "=== « projet/docs/rapport.pdf »" in narrowed
-    assert not any(word in narrowed for word in ("⚠️", "n° 1", "RAPPEL"))
+    assert not any(word in narrowed for word in ("⚠️", "No. 1", "REMINDER"))
     # Deux documents de noms différents : numérotés, sans avertissement
     both = _block("compare rapport_trimestriel.pdf et notes.txt")
-    assert "=== Document n° 2 : « notes.txt »" in both and "RAPPEL" not in both
+    assert "=== Document No. 2: « notes.txt »" in both and "REMINDER" not in both
     # Rien de nommé, ou le fichier joint à la conversation : rien
     assert _block("Bonjour, ça va ?") == ""
     assert _block("Résume rapport.pdf", exclude={"rapport.pdf"}) == ""
@@ -307,7 +308,7 @@ def test_at_most_a_few_documents_of_the_same_name():
     store = _Store(index)
     block = _block("rapport.pdf", store)
     assert store.read == [f"r{n}" for n in range(MAX_NAMED)]  # les plus récents
-    assert "(+2 autre(s) document(s) plus ancien(s) de ce nom, non montré(s).)" in block
+    assert "(+2 other older document(s) with this name, not shown.)" in block
 
 
 def test_a_named_folder_lists_its_files_and_closest_passages():
@@ -320,12 +321,12 @@ def test_a_named_folder_lists_its_files_and_closest_passages():
             "created": "2026-11-16T09:05:00"}}]
 
     block = _block("Que contient le dossier projet ?", search=search)
-    assert block.startswith("DOSSIER DE LA MÉMOIRE NOMMÉ DANS LA QUESTION : « projet » "
-                            "(déposé le 16/11/2026 à 09:05), 2 fichier(s) : docs/rapport.pdf, "
-                            "src/app.py\nIl est dans la mémoire (fenêtre Mémoire, onglet "
-                            "Documents), pas sur le disque : réponds d'après ses fichiers et les "
-                            "extraits ci-dessous ; pour en lire plus : outil search_memory, "
-                            'document="projet" (sans citer l\'outil dans ta réponse).')
+    assert block.startswith("MEMORY FOLDER NAMED IN THE QUESTION: « projet » "
+                            "(dropped on 2026-11-16 09:05), 2 file(s): docs/rapport.pdf, "
+                            "src/app.py\nIt is in the memory (Memory window, Documents "
+                            "tab), not on the disk: answer from its files and the "
+                            "excerpts below; to read more of it: search_memory tool, "
+                            'document="projet" (without mentioning the tool in your answer).')
     assert calls == [("Que contient le dossier projet ?", 4, {"folder_id": "f1"})]
     assert "[1] « projet/src/app.py »" in block
 
@@ -355,7 +356,8 @@ def test_the_engine_puts_the_named_documents_in_the_answer_context(monkeypatch):
     monkeypatch.setattr(ai_engine, "passage_similarities", lambda _query, _passages: None)
     engine = _engine(_Store())
     context = engine._memory_documents_context("Que dit le rapport trimestriel ?")
-    assert "=== « rapport_trimestriel.pdf » — joint au chat le 08/10/2026 à 14:30 ===" in context
+    assert ("=== « rapport_trimestriel.pdf » — attached to the chat on 2026-10-08 14:30 ==="
+            in context)
     assert TEXTS["d"] in context
     # Le fichier joint à la conversation affichée passe avant celui de la mémoire
     engine.local_ai.conversation_memory.stored_documents = {"rapport.pdf": {"content": "x"}}
@@ -377,9 +379,9 @@ def test_a_memory_file_read_from_a_path_that_is_not_on_disk():
     engine = _engine(_Store(index))
     text = engine._memory_file_text("OneDrive_3_06-10-2026/Data.xlsx")
     assert text.startswith(
-        "Ce fichier n'est pas sur le disque, mais dans la mémoire (fenêtre Mémoire, onglet "
-        "Documents) :\n\n=== « OneDrive_3_06-10-2026/Data.xlsx » — fichier du dossier "
-        "« OneDrive_3_06-10-2026 », déposé le 17/11/2026 à 12:00 ===\nTexte de x.")
+        "This file is not on the disk, but in the memory (Memory window, Documents "
+        "tab):\n\n=== « OneDrive_3_06-10-2026/Data.xlsx » — file from the folder "
+        "« OneDrive_3_06-10-2026 », dropped on 2026-11-17 12:00 ===\nTexte de x.")
     assert engine._memory_file_text("absent.txt") == ""
 
 
@@ -403,11 +405,11 @@ def test_search_memory_can_be_restricted_to_a_document():
         "created": "2026-11-16T09:05:00"}}])
     result = engine._search_memory("date de livraison", document="projet/docs/rapport.pdf")
     assert engine.searches[-1] == ("date de livraison", 5, {"where": {"document_id": "b"}})
-    assert "[1] « projet/docs/rapport.pdf » — fichier du dossier « projet »" in result
+    assert "[1] « projet/docs/rapport.pdf » — file from the folder « projet »" in result
     # Un nom porté par deux documents : les deux ; un nom inconnu : toute la mémoire
     engine._search_memory("budget", document="rapport.pdf")
     assert engine.searches[-1][2] == {"where": {"document_id": {"$in": ["a", "c"]}}}
     result = engine._search_memory("budget", document="facture.pdf")
     assert engine.searches[-1][2] == {}
-    assert result.startswith("Aucun document nommé « facture.pdf » dans la mémoire : "
-                             "recherche dans toute la mémoire.")
+    assert result.startswith("No document named « facture.pdf » in the memory: "
+                             "searching the whole memory.")

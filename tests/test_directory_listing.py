@@ -146,19 +146,19 @@ def test_newest_first_with_dates(downloads):
         "rapport_annuel.docx", "facture_edf.pdf", "notes_reunion.txt", "devis_plombier.pdf",
         "contrat_bail.pdf", "Archives" + os.sep,
     ]
-    assert "- facture_edf.pdf (342 Ko) — aujourd'hui à 09:12" in listing
-    assert "- notes_reunion.txt (10 octets) — hier à 23:50" in listing
-    assert "- contrat_bail.pdf (3,0 Ko) — le 05/01/2026 à 10:00" in listing
-    assert f"- Archives{os.sep} (dossier) — le 01/06/2025 à 08:00" in listing
-    assert "Date du jour : 01/12/2026. Créés ou modifiés aujourd'hui : 2. Hier : 1." in listing
-    assert f"Chemin complet d'un élément : {downloads}{os.sep}<nom>" in listing
+    assert "- facture_edf.pdf (342 KB) — today at 09:12" in listing
+    assert "- notes_reunion.txt (10 bytes) — yesterday at 23:50" in listing
+    assert "- contrat_bail.pdf (3.0 KB) — 2026-01-05 10:00" in listing
+    assert f"- Archives{os.sep} (folder) — 2025-06-01 08:00" in listing
+    assert "Today's date: 2026-12-01. Created or modified today: 2. Yesterday: 1." in listing
+    assert f"Full path of an item: {downloads}{os.sep}<name>" in listing
 
 
 def test_creation_shown_when_it_differs_from_modification(downloads):
     listing = describe_directory(str(downloads), now=NOW)
 
-    assert ("- rapport_annuel.docx (10 octets) — créé aujourd'hui à 09:15, "
-            "modifié le 12/03/2026 à 14:30") in listing
+    assert ("- rapport_annuel.docx (10 bytes) — created today at 09:15, "
+            "modified 2026-03-12 14:30") in listing
 
 
 def test_no_creation_date_on_this_system(downloads, monkeypatch):
@@ -167,8 +167,8 @@ def test_no_creation_date_on_this_system(downloads, monkeypatch):
 
     listing = describe_directory(str(downloads), now=NOW)
 
-    assert "- rapport_annuel.docx (10 octets) — le 12/03/2026 à 14:30" in listing
-    assert "créé " not in listing
+    assert "- rapport_annuel.docx (10 bytes) — 2026-03-12 14:30" in listing
+    assert "created " not in listing
 
 
 def test_direct_content_only(downloads):
@@ -183,23 +183,23 @@ def test_pattern_walks_subfolders(downloads):
     assert _names(listing) == [
         "facture_edf.pdf", "devis_plombier.pdf", os.path.join("Archives", "devis.pdf"),
         "contrat_bail.pdf"]
-    assert "(filtre : *.PDF)" in listing
+    assert "(filter: *.PDF)" in listing
 
 
 def test_today_keeps_what_arrived_or_changed_today(downloads):
     listing = describe_directory(str(downloads), period="today", now=NOW)
 
     assert _names(listing) == ["rapport_annuel.docx", "facture_edf.pdf"]
-    assert "créé ou modifié aujourd'hui (01/12/2026) : 2 fichiers, sur 6 éléments" in listing
-    assert "Hors période : 4 plus anciens." in listing
+    assert "created or modified today (2026-12-01): 2 files, out of 6 items" in listing
+    assert "Outside the period: 4 older." in listing
 
 
 def test_yesterday_alone_leaves_today_out(downloads):
     listing = describe_directory(str(downloads), period="yesterday", now=NOW)
 
     assert _names(listing) == ["notes_reunion.txt"]
-    assert "créé ou modifié hier, le 30/11/2026 : 1 fichier, sur 6 éléments" in listing
-    assert "Hors période : 2 plus récents, 3 plus anciens." in listing
+    assert "created or modified yesterday, on 2026-11-30: 1 file, out of 6 items" in listing
+    assert "Outside the period: 2 more recent, 3 older." in listing
 
 
 def test_closed_periods(downloads):
@@ -212,34 +212,34 @@ def test_closed_periods(downloads):
     # Modifié en mars, arrivé aujourd'hui : il compte pour mars comme pour aujourd'hui
     march = describe_directory(str(downloads), period="2026-03", now=NOW)
     assert _names(march) == ["rapport_annuel.docx"]
-    assert "créé ou modifié du 01/03/2026 au 31/03/2026" in march
+    assert "created or modified from 2026-03-01 to 2026-03-31" in march
 
 
 def test_open_periods(downloads):
     assert _names(describe_directory(str(downloads), period="week", now=NOW)) == [
         "rapport_annuel.docx", "facture_edf.pdf", "notes_reunion.txt"]
     since = describe_directory(str(downloads), period="since 2026-11-20", now=NOW)
-    assert _names(since)[-1] == "devis_plombier.pdf" and "depuis le 20/11/2026" in since
+    assert _names(since)[-1] == "devis_plombier.pdf" and "since 2026-11-20" in since
     assert "contrat_bail.pdf" in describe_directory(str(downloads), period="year", now=NOW)
     # Le début de la semaine est dit : le modèle l'inventait (« dal 25/11 »)
     friday = NOW + timedelta(days=3)
-    assert "cette semaine (depuis le lundi 30/11/2026)" in describe_directory(
+    assert "this week (since Monday 2026-11-30)" in describe_directory(
         str(downloads), period="week", now=friday)
 
 
 def test_nothing_in_the_period_is_an_answer_not_a_failure(downloads):
-    """« Aucun … » en tête marquerait l'étape en échec dans l'orchestrateur."""
+    """« No … » en tête marquerait l'étape en échec dans l'orchestrateur."""
     listing = describe_directory(str(downloads), period="today", now=NOW + timedelta(days=3))
 
-    assert "aucun élément créé ou modifié aujourd'hui (04/12/2026), sur 6 au total" in listing
-    assert "Le plus récent du dossier : rapport_annuel.docx" in listing
+    assert "no item created or modified today (2026-12-04), out of 6 in total" in listing
+    assert "Most recent in the folder: rapport_annuel.docx" in listing
     assert not _tool_failed("list_directory", listing)
 
 
 def test_unknown_period_lists_everything_and_says_so(downloads):
     listing = describe_directory(str(downloads), period="récemment", now=NOW)
 
-    assert listing.startswith("(Période « récemment » non comprise : tout est listé.)")
+    assert listing.startswith("(Period « récemment » not understood: everything is listed.)")
     assert len(_names(listing)) == 6
 
 
@@ -253,7 +253,7 @@ def test_long_folder_keeps_the_newest(tmp_path):
     assert len(names) == MAX_ENTRIES
     assert names[0] == f"fichier_{MAX_ENTRIES + 19:03d}.txt"
     assert "fichier_019.txt" not in listing
-    assert "(20 éléments plus anciens non affichés" in listing
+    assert "(20 older items not shown" in listing
 
 
 def test_hidden_files_are_skipped(downloads):
@@ -269,8 +269,8 @@ def test_missing_and_empty_folders(tmp_path):
     missing = describe_directory(str(tmp_path / "absent"), now=NOW)
     empty = describe_directory(str(tmp_path), now=NOW)
 
-    assert missing.startswith("Erreur : dossier introuvable")
-    assert empty.startswith("Aucun fichier trouvé")
+    assert missing.startswith("Error: folder not found")
+    assert empty.startswith("No file found")
     assert _tool_failed("list_directory", missing) and _tool_failed("list_directory", empty)
 
 
@@ -283,7 +283,7 @@ def test_home_shortcut(monkeypatch, downloads):
 
 def test_one_file(downloads):
     assert describe_file(str(downloads / "contrat_bail.pdf"), now=NOW) == (
-        "3,0 Ko — le 05/01/2026 à 10:00")
+        "3.0 KB — 2026-01-05 10:00")
     assert describe_file(str(downloads / "absent.pdf"), now=NOW) == ""
 
 
@@ -312,12 +312,12 @@ def _tools(monkeypatch):
 def test_chat_tool_lists_with_dates_and_period(downloads, tools):
     description, parameters, list_directory = tools["list_directory"]
 
-    assert "date de création" in description
+    assert "creation and modification date" in description
     assert set(parameters["properties"]) == {"path", "pattern", "period"}
     # Les exemples portent l'année en cours : le modèle la recopie
     assert f"'{date.today().year}-11-20'" in parameters["properties"]["period"]["description"]
     assert "required" not in parameters
-    assert "- contrat_bail.pdf (3,0 Ko) — le 05/01/2026 à 10:00" in list_directory(str(downloads))
+    assert "- contrat_bail.pdf (3.0 KB) — 2026-01-05 10:00" in list_directory(str(downloads))
     recent = list_directory(path=str(downloads), period="since 2026-11-30")
     assert "notes_reunion.txt" in recent and "contrat_bail.pdf" not in recent
 
@@ -327,7 +327,7 @@ def test_chat_tool_accepts_since_from_the_model(downloads, tools):
     list_directory = tools["list_directory"][2]
 
     dated = list_directory(path=str(downloads), since="2026-11-20")
-    assert "depuis le 20/11/2026" in dated and "devis_plombier.pdf" in dated
+    assert "since 2026-11-20" in dated and "devis_plombier.pdf" in dated
     assert "contrat_bail.pdf" not in list_directory(path=str(downloads), since="last_week")
 
 
@@ -336,8 +336,8 @@ def test_file_search_gives_dates(downloads, tools):
 
     found = search_local_files("contrat", str(downloads))
 
-    assert "dates de création et de modification" in description
-    assert found.startswith("Fichiers trouvés (1 max) :\n")
+    assert "creation and modification dates" in description
+    assert found.startswith("Files found (1 max):\n")
     path, details = found.splitlines()[1:]
     assert path == str(downloads / "contrat_bail.pdf")
-    assert details.strip().startswith("(3,0 Ko — ") and details.strip().endswith(")")
+    assert details.strip().startswith("(3.0 KB — ") and details.strip().endswith(")")

@@ -265,7 +265,7 @@ def test_the_engine_keeps_offering_a_server_the_conversation_uses():
     assert engine.mcp_manager.calls[4][1:] == ([], [])  # 3 messages plus tard : plus en cours
 
     _tools, note = engine._offered_tools("Qu'est-ce que j'ai dans mon agenda ?")  # pylint: disable=protected-access
-    assert "« agenda »" in note and "pas connecté" in note
+    assert "« agenda »" in note and "not connected" in note
 
 
 def test_a_new_conversation_forgets_the_servers_in_use():
@@ -322,7 +322,7 @@ def test_a_prompt_too_long_is_tried_again_without_the_heavy_server():
     assert answer == "Voici tes pages."
     first, second = engine._chat_orchestrator.calls  # pylint: disable=protected-access
     assert [t["function"]["name"] for t in second["tools"]] == ["web_search"]
-    assert "« notion »" in second["turn_context"] and "trop volumineux" in second["turn_context"]
+    assert "« notion »" in second["turn_context"] and "too large" in second["turn_context"]
     assert first["turn_context"] == "CONTEXTE"
 
 
@@ -330,7 +330,7 @@ def test_without_any_answer_the_fallback_says_nothing_was_consulted():
     """Le repli sans outils ne prétend plus avoir consulté Notion (il inventait
     trois pages le 03/12/2026)."""
     note = ai_engine._NO_TOOLS_NOTE  # pylint: disable=protected-access
-    assert "service connecté (Notion…)" in note and "sans inventer" in note
+    assert "connected service (Notion…)" in note and "without inventing" in note
 
 
 # ── Menu MCP : « Proposé à l'IA » ───────────────────────────────────────────

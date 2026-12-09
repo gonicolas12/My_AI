@@ -182,8 +182,8 @@ def test_first_person_fact_is_shown_in_the_third_person(kb):
         ("I'm a developer", "The user is a developer"),
         ("my car is red", "The user's car is red"),
         # Forme non reconnue : cité comme ses mots plutôt que mal converti
-        ("il m'a dit bonjour", "L'utilisateur t'a dit : « il m'a dit bonjour »"),
-        ("I like tea", "L'utilisateur t'a dit : « I like tea »"),
+        ("il m'a dit bonjour", "The user told you: « il m'a dit bonjour »"),
+        ("I like tea", "The user told you: « I like tea »"),
         # Déjà à la troisième personne : inchangé
         ("Le chat de l'utilisateur s'appelle Félix",
          "Le chat de l'utilisateur s'appelle Félix"),
@@ -191,15 +191,15 @@ def test_first_person_fact_is_shown_in_the_third_person(kb):
         # reprenait à la première personne (« Моего сына зовут Артём ») ; « ma » le
         # faisait convertir par les règles du français (« sa sorella… »)
         ("Моего сына зовут Артём, ему семь лет",
-         "L'utilisateur t'a dit : « Моего сына зовут Артём, ему семь лет »"),
-        ("我儿子叫小龙，今年七岁", "L'utilisateur t'a dit : « 我儿子叫小龙，今年七岁 »"),
-        ("اسم ابني يوسف", "L'utilisateur t'a dit : « اسم ابني يوسف »"),
-        ("제 아들 이름은 민준이에요", "L'utilisateur t'a dit : « 제 아들 이름은 민준이에요 »"),
+         "The user told you: « Моего сына зовут Артём, ему семь лет »"),
+        ("我儿子叫小龙，今年七岁", "The user told you: « 我儿子叫小龙，今年七岁 »"),
+        ("اسم ابني يوسف", "The user told you: « اسم ابني يوسف »"),
+        ("제 아들 이름은 민준이에요", "The user told you: « 제 아들 이름은 민준이에요 »"),
         ("Mijn zoon heet Daan en is zeven jaar",
-         "L'utilisateur t'a dit : « Mijn zoon heet Daan en is zeven jaar »"),
-        ("Ma sorella si chiama Giulia", "L'utilisateur t'a dit : « Ma sorella si chiama Giulia »"),
+         "The user told you: « Mijn zoon heet Daan en is zeven jaar »"),
+        ("Ma sorella si chiama Giulia", "The user told you: « Ma sorella si chiama Giulia »"),
         ("El mes pasado me mudé a Valencia",
-         "L'utilisateur t'a dit : « El mes pasado me mudé a Valencia »"),
+         "The user told you: « El mes pasado me mudé a Valencia »"),
         # Le français et l'anglais gardent leur conversion
         ("j'adore la paella", "L'utilisateur adore la paella"),
     ],
@@ -228,6 +228,44 @@ def test_facts_about_the_assistant_are_recognized(value, for_assistant):
 
 
 @pytest.mark.parametrize(
+    ("value", "language", "for_assistant"),
+    [
+        # Dans les dix autres langues : « tu » avant « je », comme en français
+        ("Du heißt Jarvis", None, True),
+        ("Ich heiße Camille", None, False),
+        ("Ti chiami Jarvis", None, True),
+        ("Mi chiamo Camille", None, False),
+        ("O teu nome é Jarvis", None, True),
+        ("Тебя зовут Джарвис", None, True),
+        ("你叫Jarvis", None, True),
+        ("我叫卡米尔", None, False),
+        ("あなたの名前はJarvisです", None, True),
+        ("네 이름은 Jarvis야", None, True),
+        ("اسمك جارفيس", None, True),
+        # Fait trop court pour que sa langue soit reconnue : celle du tour le range
+        ("Te llamas Jarvis", "es", True),
+        ("Te llamas Jarvis", None, False),
+        ("Me llamo Camille", "es", False),
+        # La langue du tour ne change rien à un fait en français
+        ("Mon chat te ressemble", "es", False),
+        ("Je m'appelle Camille", "es", False),
+        ("Tu t'appelles Jarvis", "es", True),
+    ],
+)
+def test_facts_about_the_assistant_in_the_other_languages(value, language, for_assistant):
+    """« Te llamas Jarvis » était rangé avec les faits sur l'utilisateur :
+    « ¿Cómo te llamas? » recevait « My_AI »."""
+    assert is_assistant_fact(value, language) is for_assistant
+
+
+def test_is_about_assistant_forwards_the_language_of_the_turn():
+    fact = {"category": "general", "key": "Te llamas Jarvis", "value": "Te llamas Jarvis"}
+
+    assert KnowledgeBaseManager.is_about_assistant(fact, "es") is True
+    assert KnowledgeBaseManager.is_about_assistant(fact) is False
+
+
+@pytest.mark.parametrize(
     ("value", "shown"),
     [
         # Consigne pour l'IA : à la deuxième personne, comme le reste du prompt
@@ -235,7 +273,7 @@ def test_facts_about_the_assistant_are_recognized(value, for_assistant):
         ("ton nom est Jarvis", "Ton nom est Jarvis"),
         # Elle parle aussi de l'utilisateur (« me ») : citée comme sa demande
         ("tu dois toujours me répondre en anglais",
-         "L'utilisateur t'a demandé : « tu dois toujours me répondre en anglais »"),
+         "The user asked you: « tu dois toujours me répondre en anglais »"),
         # Fait sur l'utilisateur : à la troisième personne
         ("je m'appelle Nicolas", "L'utilisateur s'appelle Nicolas"),
     ],

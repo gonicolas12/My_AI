@@ -840,12 +840,13 @@ def demo_memory_search(kb, store):
         passages = [doc for doc in store.documents
                     if words & set(re.findall(r"\w{4,}", doc["content"].casefold()))][:n_results]
         if passages:
-            parts.append("Documents indexés (extraits, chacun sous le nom de son document, son "
-                         "dossier éventuel et sa date d'ajout) :\n" + "\n\n".join(
-                             f"[{index}] « {doc['metadata']['document_name']} » — ajouté le "
-                             f"08/10/2026 à 14:30\n{doc['content']}"
+            parts.append("Indexed documents (excerpts, each under the name of its document, its "
+                         "folder if any and the date it was added):\n" + "\n\n".join(
+                             f"[{index}] « {doc['metadata']['document_name']} » — added by hand "
+                             f"on 2026-10-08 14:30\n{doc['content']}"
                              for index, doc in enumerate(passages, 1)))
-        return "\n\n".join(parts) or "Aucun résultat dans la mémoire."
+        return "\n\n".join(parts) or (
+            "No result in the memory (remembered facts and indexed documents).")
     return search
 
 
@@ -1051,13 +1052,13 @@ class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
             result = run("run_skill_script", {"name": SCRIPT_SKILL[0],
                                               "script": "scripts/verifier.py",
                                               "args": ["64-17-5"]})
-            if result.startswith("[Appel refusé"):
+            if result.startswith(("[Call refused", "[Appel refusé")):
                 return stream("D'accord, je n'ai pas lancé le script.")
             return stream("Le script du skill **verif-cas** dit que le numéro CAS **64-17-5** "
                           "est valide.")
         if "supprime" in text and names:
             result = run("delete_skill", {"name": names[0]})
-            if result.startswith("[Appel refusé"):
+            if result.startswith(("[Call refused", "[Appel refusé")):
                 return stream(f"D'accord, je garde le skill « {names[0]} ».")
             return stream(f"Le skill « {names[0]} » est supprimé.")
         if "modifie" in text and names:

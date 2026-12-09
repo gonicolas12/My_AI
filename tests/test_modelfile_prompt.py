@@ -33,7 +33,7 @@ from models.local_llm import LocalLLM
 from models.mixins.conversation_responses import ConversationResponseMixin
 from models.mixins.document_analysis import DocumentAnalysisMixin
 
-_IDENTITY = "Tu es My_AI"
+_IDENTITY = "You are My_AI"
 
 
 # ── core.modelfile ──────────────────────────────────────────────────────────
@@ -43,7 +43,7 @@ def test_modelfile_system_is_the_system_block():
     system = modelfile_system()
 
     assert system.startswith(_IDENTITY)
-    assert "## Outils" in system
+    assert "## Tools" in system
     assert "## Format" in system
 
 
@@ -54,10 +54,11 @@ def test_instructions_come_after_the_identity_and_the_date():
 def test_the_model_is_told_the_date_of_the_day():
     # Régression : un document daté du 19/10/2026 lui paraissait « futur » le 18/11/2026
     note = today_note(date(2026, 11, 18))
-    assert note.startswith("## Date du jour\n")
-    assert "Nous sommes le mercredi 18 novembre 2026 (18/11/2026)." in note
-    assert "antérieure à aujourd'hui est passée" in note
-    assert "le mardi 1er décembre 2026 (01/12/2026)" in today_note(date(2026, 12, 1))
+    assert note.startswith("## Today's date\n")
+    assert "Today is Wednesday, November 18, 2026 (2026-11-18)." in note
+    assert "earlier than today is in the past" in note
+    assert today_note(date(2026, 12, 1)).startswith(
+        "## Today's date\nToday is Tuesday, December 1, 2026 (2026-12-01).")
     # Au jour près, sans heure : le prompt ne change qu'une fois par jour
     assert today_note() == today_note(date.today())
     # Agents et page Code : leur prompt, puis la date
@@ -79,11 +80,11 @@ def test_without_tools_only_the_tools_section_is_dropped():
     prompt = with_modelfile("CONSIGNE", tools=False)
 
     assert prompt.startswith(_IDENTITY)
-    assert "## Outils" not in prompt
+    assert "## Tools" not in prompt
     assert "`web_search`" not in prompt
     for heading in (
-        "## Capacités", "## Contexte documentaire", "## Raisonnement",
-        "## Format", "## Règles", "## Auteur du projet", "### Liens à utiliser",
+        "## Capabilities", "## Document context", "## Reasoning",
+        "## Format", "## Rules", "## Project author", "### Links to use",
     ):
         assert heading in prompt
     assert prompt.endswith("\n\nCONSIGNE")
@@ -131,7 +132,7 @@ def test_summarized_history_keeps_the_modelfile_first(monkeypatch):
         return _Response()
 
     monkeypatch.setattr(local_llm, "_resilient_post", fake_post)
-    summary = {"role": "system", "content": "[Résumé de la conversation précédente] …"}
+    summary = {"role": "system", "content": "[Summary of the earlier conversation] …"}
     llm = LocalLLM.__new__(LocalLLM)  # sans __init__ : aucun appel à Ollama
     llm.is_ollama_available = True
     llm.model = "my_ai"
@@ -180,7 +181,7 @@ def test_document_answer_keeps_the_identity():
 
     assert system.startswith(with_modelfile(tools=False))
     assert "chiffre d'affaires en hausse" in system
-    assert "## Outils" not in system
+    assert "## Tools" not in system
 
 
 def test_rag_context_alone_keeps_the_identity():
@@ -189,7 +190,7 @@ def test_rag_context_alone_keeps_the_identity():
     system = CustomAIModel._ollama_system_prompt(_custom_model(), "question", context, "TEST")
 
     assert system.startswith(with_modelfile(tools=False))
-    assert "CONTEXTE ADDITIONNEL:\nExtrait pertinent" in system
+    assert "ADDITIONAL CONTEXT:\nExtrait pertinent" in system
 
 
 def test_without_context_local_llm_sends_the_modelfile():
@@ -237,7 +238,7 @@ def test_project_answer_keeps_the_identity():
     assert answer == "Le projet contient main.py."
     assert captured["system"].startswith(with_modelfile(tools=False))
     assert "C:/projet" in captured["system"]
-    assert "## Outils" not in captured["system"]
+    assert "## Tools" not in captured["system"]
 
 
 # ── Réponses sans outils : relance de l'orchestrateur, repli CustomAIModel ──
@@ -297,7 +298,7 @@ def test_engine_fallback_without_tools_does_not_pretend_to_search(monkeypatch):
     note = ai_engine._NO_TOOLS_NOTE.strip()  # pylint: disable=protected-access
     assert capturing.context.endswith(note + "\n\nRéponds toujours en français.")
     assert capturing.system.startswith(with_modelfile(tools=False))
-    assert "Aucun outil n'a pu servir" not in capturing.system
+    assert "No tool could be used" not in capturing.system
 
 
 def test_custom_model_default_answer_keeps_the_identity():
@@ -312,7 +313,7 @@ def test_custom_model_default_answer_keeps_the_identity():
     context = {"rag_context": "Extrait pertinent."}
     ConversationResponseMixin._generate_default_response(model, "question", context)
     assert llm.system.startswith(with_modelfile(tools=False))
-    assert "CONTEXTE DOCUMENTAIRE:\nExtrait pertinent." in llm.system
+    assert "DOCUMENT CONTEXT:\nExtrait pertinent." in llm.system
 
 
 @pytest.mark.parametrize("question", ["qui suis-je ?", "Souviens-toi : comment s'appelle mon chat ?"])
@@ -329,11 +330,11 @@ def test_fallback_question_with_a_hyphen_keeps_the_identity_and_the_facts(questi
     )
 
     answer = CustomAIModel.generate_response_stream(
-        model, question, answer_context="\n\nMÉMOIRE PERSISTANTE : …"
+        model, question, answer_context="\n\nPERSISTENT MEMORY: …"
     )
 
     assert answer == "Je suis My_AI."
-    assert llm.system == with_modelfile(tools=False) + "\n\nMÉMOIRE PERSISTANTE : …"
+    assert llm.system == with_modelfile(tools=False) + "\n\nPERSISTENT MEMORY: …"
 
 
 def test_fallback_calculation_still_goes_to_the_calculator():
@@ -356,7 +357,7 @@ def test_document_passages_answer_keeps_the_identity():
 
     assert llm.system.startswith(with_modelfile(tools=False))
     assert llm.system.endswith(
-        "Réponds de manière concise et précise aux questions sur des documents."
+        "Answer questions about documents concisely and precisely."
     )
 
 
@@ -410,5 +411,5 @@ def test_vision_pipeline_writes_with_the_given_system_prompt():
     assert answer == "Je vois un chat roux."
     assert written["system"] == "CONSIGNE"
     assert "Un chat roux sur un canapé." in written["prompt"]
-    assert written["history_prompt"] == "[Image jointe] Que vois-tu ?"
+    assert written["history_prompt"] == "[Attached image] Que vois-tu ?"
     assert "images" not in written

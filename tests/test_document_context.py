@@ -57,7 +57,7 @@ def test_document_beyond_8000_chars_is_sent_whole(engine):
     assert len(sections) == 1
     assert "SECTION 15: TITRE 15" in sections[0]
     assert "SECTION 16: TITRE 16" in sections[0]
-    assert "tronqué" not in sections[0]
+    assert "truncated" not in sections[0]
 
 
 def test_document_beyond_budget_keeps_passages_about_the_question(engine):
@@ -67,7 +67,7 @@ def test_document_beyond_budget_keeps_passages_about_the_question(engine):
     section = engine._document_sections(
         "de quoi parle la section 47 ?", {"fds.pdf": {"content": BIG_FDS}}
     )[0]
-    assert "Document long : extraits choisis selon la question" in section
+    assert "Long document: excerpts chosen according to the question" in section
     assert "SECTION 47: TITRE 47" in section
     assert len(section) < budget + 1_000
 
@@ -100,11 +100,11 @@ def test_long_document_passages_also_follow_meaning(engine, monkeypatch):
 
 def test_read_local_file_clip_is_announced():
     clipped = AIEngine._clip_document("#" * 100, 40)
-    assert clipped.startswith("#" * 40 + "\n[… Document tronqué : 60 caractères sur 100")
+    assert clipped.startswith("#" * 40 + "\n[… Document truncated: 60 characters out of 100")
 
 
 def test_budget_follows_context_window(engine):
     engine.local_ai.local_llm.gen_num_ctx = 65536  # option 64k de ⚙️ Réglages
     section = engine._document_sections("q", {"doc.txt": {"content": "#" * 30_000}})[0]
     assert section.count("#") == 30_000
-    assert "tronqué" not in section
+    assert "truncated" not in section

@@ -249,37 +249,37 @@ class ScriptRun:
         return self.exit_code == 0 and not self.timed_out and not self.stopped
 
     def for_model(self) -> str:
-        """Compte rendu du lancement pour le modèle (en français, comme ses consignes)."""
+        """Compte rendu du lancement pour le modèle (en anglais, comme ses consignes)."""
         command = " ".join([self.script, *self.args])
         if self.timed_out:
-            state = f"arrêté au bout de {self.timeout:.0f} s : il ne s'était pas terminé"
+            state = f"stopped after {self.timeout:.0f} s: it had not finished"
         elif self.stopped:
-            state = "arrêté : l'utilisateur a arrêté la réponse"
+            state = "stopped: the user stopped the reply"
         else:
-            state = f"code de sortie {self.exit_code}, {self.seconds:.1f} s"
-        lines = [f"Script « {command} » du skill « {self.skill} » lancé dans {self.folder} "
+            state = f"exit code {self.exit_code}, {self.seconds:.1f} s"
+        lines = [f"Script « {command} » of the skill « {self.skill} » run in {self.folder} "
                  f"({state})."]
         if self.attachments:
-            lines.append("Fichiers joints copiés dans ce dossier : "
+            lines.append("Attached files copied into this folder: "
                          + ", ".join(self.attachments) + ".")
         out, err = _clip_pair(self.stdout.strip(), self.stderr.strip())
-        lines.append(f"Sortie :\n{out}" if out else "Sortie : (rien)")
+        lines.append(f"Output:\n{out}" if out else "Output: (nothing)")
         if err:
-            lines.append(f"Erreurs :\n{err}")
+            lines.append(f"Errors:\n{err}")
         missing = _MISSING_MODULE.search(self.stderr)
         if missing:
-            lines.append(f"Il manque le module Python « {missing.group(1)} » : ce script ne "
-                         "peut pas tourner ici. Dis-le à l'utilisateur (il s'installe avec pip "
-                         "install), et n'invente aucun résultat.")
+            lines.append(f"The Python module « {missing.group(1)} » is missing: this script "
+                         "cannot run here. Tell the user (it is installed with pip "
+                         "install), and do not invent any result.")
         elif not self.ok:
-            lines.append("Le script n'a pas abouti : dis-le à l'utilisateur, avec l'erreur, "
-                         "et n'invente aucun résultat.")
+            lines.append("The script did not succeed: tell the user, with the error, "
+                         "and do not invent any result.")
         if self.produced:
             shown = [os.path.relpath(path, self.folder) for path in
                      self.produced[:PRODUCED_LISTED_MAX]]
             more = len(self.produced) - len(shown)
-            lines.append("Fichiers créés ou modifiés dans ce dossier : " + ", ".join(shown)
-                         + (f" et {more} autres" if more > 0 else "") + ".")
+            lines.append("Files created or modified in this folder: " + ", ".join(shown)
+                         + (f" and {more} more" if more > 0 else "") + ".")
         return "\n".join(lines)
 
 
@@ -289,7 +289,7 @@ def _clip(text: str, limit: int) -> str:
         return text
     head = limit // 3
     tail = limit - head
-    return (f"{text[:head]}\n[… {len(text) - limit} caractères coupés …]\n"
+    return (f"{text[:head]}\n[… {len(text) - limit} characters cut …]\n"
             f"{text[-tail:]}")
 
 

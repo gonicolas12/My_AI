@@ -252,8 +252,8 @@ def test_a_dag_runs_its_steps_and_passes_the_context(agents):
     assert [s["id"] for s in run["sections"]][0] == 0 and len(run["sections"]) == 4
     tasks = dict(agents.orchestrator.calls)
     assert tasks["planner"] == "Une API REST"
-    assert tasks["code"].startswith("Contexte précédent:\n[PlannerAgent]:\n## Plan")
-    assert tasks["debug"].startswith("Contexte précédent:\n[CodeAgent]:")
+    assert tasks["code"].startswith("Previous context:\n[PlannerAgent]:\n## Plan")
+    assert tasks["debug"].startswith("Previous context:\n[CodeAgent]:")
 
 
 def test_a_failed_agent_marks_its_node_and_the_run(agents):
@@ -370,9 +370,9 @@ def test_every_image_is_described_in_order(agents, tmp_path):
     assert described == ["a.png", "b.jpg"]
     assert received["image_path"] is None and received["file_paths"] == [str(doc)]
     task = received["task"]
-    assert task.index("--- Image jointe : a.png ---") < task.index("--- Image jointe : b.jpg ---")
+    assert task.index("--- Attached image: a.png ---") < task.index("--- Attached image: b.jpg ---")
     # Le document est lu par le service, comme pour le mobile
-    assert "--- Fichier joint : notes.txt ---\ncontenu du document" in agents.orchestrator.calls[0][1]
+    assert "--- Attached file: notes.txt ---\ncontenu du document" in agents.orchestrator.calls[0][1]
 
 
 def test_files_a_result_cites_or_names_become_links(agents, tmp_path):

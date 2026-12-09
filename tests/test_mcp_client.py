@@ -296,7 +296,8 @@ def test_server_error_counts_as_a_failure(monkeypatch):
     text = manager.execute_tool_sync("filesystem__read_file", {"path": "a"})
     manager.disconnect_all_sync()
 
-    assert text == "[Erreur serveur MCP 'filesystem'] Error executing tool read_file: Access denied"
+    assert text == ("[Error from MCP server 'filesystem'] "
+                    "Error executing tool read_file: Access denied")
     # La ligne d'outil de la fenêtre et la boucle d'outils y voient un échec
     # pylint: disable=protected-access
     assert chat_service._tool_summary("filesystem__read_file", text)["ok"] is False
@@ -314,8 +315,8 @@ def test_image_is_saved_and_only_its_path_reaches_the_model(monkeypatch):
 
     first, second = text.split("\n")
     assert first == "Couverture :"
-    assert second.startswith("[Image enregistrée : ") and second.endswith(".png]")
-    saved = Path(second[len("[Image enregistrée : "):-1])
+    assert second.startswith("[Image saved: ") and second.endswith(".png]")
+    saved = Path(second[len("[Image saved: "):-1])
     assert saved.read_bytes() == PNG
     assert saved.parent == mcp_client.OUTPUT_DIR.resolve()
 
@@ -328,8 +329,8 @@ def test_long_result_is_cut_for_the_model(monkeypatch):
     manager.disconnect_all_sync()
 
     assert len(text) < mcp_client.MAX_RESULT_CHARS + 200
-    assert text.endswith(f"[… résultat tronqué : {len(long_text)} caractères, "
-                         f"{mcp_client.MAX_RESULT_CHARS} gardés]")
+    assert text.endswith(f"[… result truncated: {len(long_text)} characters, "
+                         f"{mcp_client.MAX_RESULT_CHARS} kept]")
 
 
 def test_structured_content_without_text(monkeypatch):
@@ -365,7 +366,7 @@ def test_call_gives_up_after_the_server_timeout(monkeypatch):
     elapsed = time.monotonic() - began
     manager.disconnect_all_sync()
 
-    assert text == "[Erreur serveur MCP 'filesystem'] pas de réponse en 1 s"
+    assert text == "[Error from MCP server 'filesystem'] pas de réponse en 1 s"
     assert 0.9 < elapsed < 5
 
 
@@ -424,7 +425,7 @@ def test_server_that_never_held_is_not_restarted(monkeypatch):
 
     assert (status["error_kind"], status["error"]) == ("stopped", "connexion au serveur fermée")
     assert tools == [] and status["tools"] == []
-    assert text == "[Erreur serveur MCP 'filesystem'] serveur non connecté (error)"
+    assert text == "[Error from MCP server 'filesystem'] server not connected (error)"
     assert len(sessions) == 1
 
 
@@ -631,12 +632,12 @@ def test_real_server_end_to_end(monkeypatch, tmp_path):
         assert _state(manager, "essai") == "connected", manager.server_status("essai")
         assert manager.execute_tool_sync("essai__lire", {"cle": "a"}) == "valeur de a : 42"
         failed = manager.execute_tool_sync("essai__echouer", {"raison": "base fermée"})
-        assert failed.startswith("[Erreur serveur MCP 'essai'] ") and "base fermée" in failed
+        assert failed.startswith("[Error from MCP server 'essai'] ") and "base fermée" in failed
         picture = manager.execute_tool_sync("essai__image", {})
-        assert picture.startswith("[Image enregistrée : ")
-        assert Path(picture[len("[Image enregistrée : "):-1]).read_bytes() == PNG
+        assert picture.startswith("[Image saved: ")
+        assert Path(picture[len("[Image saved: "):-1]).read_bytes() == PNG
         slow = manager.execute_tool_sync("essai__attendre", {"secondes": 30})
-        assert slow == "[Erreur serveur MCP 'essai'] pas de réponse en 2 s"
+        assert slow == "[Error from MCP server 'essai'] pas de réponse en 2 s"
         assert manager.execute_tool_sync("essai__lire", {"cle": "b"}) == "valeur de b : 42"
 
         if sys.platform == "win32":  # le processus du serveur meurt

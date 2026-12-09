@@ -763,10 +763,10 @@ class CustomAIModel(
             if doc_content:
                 # Utiliser le contenu complet sans limitation
                 parts.append(
-                    f"Voici le contenu du document que l'utilisateur a chargé :\n\n"
+                    f"Here is the content of the document the user loaded:\n\n"
                     f"{doc_content}\n\n"
-                    f"Réponds à la question de l'utilisateur en te basant UNIQUEMENT sur ce document. "
-                    f"Si l'utilisateur demande un résumé, fais un résumé structuré et détaillé du document."
+                    f"Answer the user's question based ONLY on this document. "
+                    f"If the user asks for a summary, write a structured and detailed summary of the document."
                 )
                 print(f"📄 [{tag}] Contexte document injecté: {len(doc_content)} chars")
 
@@ -774,7 +774,7 @@ class CustomAIModel(
         if context and isinstance(context, dict):
             rag_content = context.get("rag_context", "")
             if rag_content and len(rag_content.strip()) > 50:
-                parts.append(f"CONTEXTE ADDITIONNEL:\n{rag_content[:2000]}")
+                parts.append(f"ADDITIONAL CONTEXT:\n{rag_content[:2000]}")
 
         if not parts:
             return None

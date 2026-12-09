@@ -30,6 +30,14 @@ DEFAULT_HEADER = "📚 **Sources**"
 # Consigne qui précède ce bloc dans un résultat de recherche web
 # (models/internet_search.py) : le modèle le recopie à la fin de sa réponse.
 SOURCES_NOTE = (
+    "To answer: rely only on these sources, without adding any figure, "
+    "rating or rank that they do not give, put the [n] marker "
+    "after each piece of information that comes from them, and end your answer with this block, "
+    "copied as is, with no other list of sources:"
+)
+# La même consigne avant le passage à l'anglais : un résultat de recherche
+# d'une ancienne conversation la porte encore
+_SOURCES_NOTE_FR = (
     "Pour répondre : appuie-toi uniquement sur ces sources, sans ajouter de "
     "chiffre, de note ou de rang qu'elles ne donnent pas, place le marqueur [n] "
     "après chaque information qui en vient, et termine ta réponse par ce bloc, "
@@ -128,7 +136,9 @@ def sources_block(text: str) -> str:
     Une ancienne réponse et son propre bloc (résultat de la mémoire, par
     exemple) n'en ont pas : elle n'est pas à compléter.
     """
-    return (text or "").partition(SOURCES_NOTE)[2].strip()
+    text = text or ""
+    note = SOURCES_NOTE if SOURCES_NOTE in text else _SOURCES_NOTE_FR
+    return text.partition(note)[2].strip()
 
 
 def sources_tail(answer: str, block: str) -> str:

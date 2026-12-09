@@ -122,7 +122,7 @@ def file_kind(relative: str) -> str:
 
 class SkillError(Exception):
     """Action refusée : message pour l'utilisateur (langue de l'interface) et
-    pour le modèle (en français, comme toutes ses consignes)."""
+    pour le modèle (en anglais, comme toutes ses consignes)."""
 
     def __init__(self, key: str, **params: Any):
         self.key = key
@@ -130,8 +130,8 @@ class SkillError(Exception):
         super().__init__(tr(key, **params))
 
     def for_model(self) -> str:
-        """Le message, en français : pour le résultat d'un outil du modèle."""
-        return tr(self.key, _lang="fr", **self.params)
+        """Le message, en anglais : pour le résultat d'un outil du modèle."""
+        return tr(self.key, _lang="en", **self.params)
 
 
 class SkillNotFound(SkillError):

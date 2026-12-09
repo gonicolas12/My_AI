@@ -13,7 +13,12 @@ L'appel LLM est simulé (pas d'Ollama) en remplaçant ``_call_llm_streaming``.
 
 import asyncio
 
-from core.agentic_executor import AgenticExecutor, parse_tool_blocks, parse_tool_calls
+from core.agentic_executor import (
+    AgenticExecutor,
+    build_system_prompt,
+    parse_tool_blocks,
+    parse_tool_calls,
+)
 
 # Le bloc de my_ai tel qu'il l'a écrit : il manque la « } » de « input »
 REAL_BLOCK = (
@@ -162,9 +167,30 @@ def test_an_unreadable_call_is_rewritten_instead_of_ending_the_reply():
     assert [call["name"] for call in announced] == ["write_file"]
     note = seen[1][-1]
     assert note["role"] == "user"
-    assert note["content"].startswith('<tool_error name="write_file">\nTon bloc <tool_use> '
-                                      "n'est pas du JSON valide")
+    assert note["content"].startswith('<tool_error name="write_file">\nYour <tool_use> block '
+                                      "is not valid JSON")
     assert result == "Voici le fichier :\n\nC'est fait."
+
+
+def test_a_call_without_a_tool_name_is_asked_again_with_the_expected_shape():
+    # Ce que le vrai modèle écrit parfois pour un outil sans argument
+    nameless = '<tool_use>\n{"input": {}}\n</tool_use>'
+    named = '<tool_use>\n{"name": "get_active_editor", "input": {}}\n</tool_use>'
+    result, calls, _announced, seen = _run([nameless, named, "C'est un script."])
+
+    assert calls == [("get_active_editor", {})]
+    note = seen[1][-1]["content"]
+    assert "does not name a tool: nothing was executed" in note
+    assert '{"name": "<tool_name>", "input": {<JSON arguments>}}' in note
+    assert "not valid JSON" not in note
+    assert result.endswith("C'est un script.")
+
+
+def test_a_tool_without_arguments_shows_its_whole_call_in_the_prompt():
+    prompt = build_system_prompt("C:/projet")
+
+    assert ('### get_active_editor\n' in prompt and
+            'Input: (none) — call it with {"name": "get_active_editor", "input": {}}' in prompt)
 
 
 def test_a_model_that_never_manages_stops_after_the_retries():
@@ -182,7 +208,7 @@ def test_a_cut_call_asks_for_the_file_in_several_writes():
     result, calls, _announced, seen = _run([cut, VALID_WRITE, "Fini."])
 
     assert calls == [("write_file", {"path": "a.py", "content": 'print("bonjour")'})]
-    assert "est coupé (pas de </tool_use>)" in seen[1][-1]["content"]
+    assert "is cut off (no </tool_use>)" in seen[1][-1]["content"]
     assert result.endswith("Fini.")
 
 

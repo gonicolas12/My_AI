@@ -4,7 +4,7 @@ comme dans la conversation Code (core/code_memory.py) : le modèle du chat lit c
 qu'un message change dans la mémoire, retenir, remplacer ou oublier.
 
   - Demande (« retiens que… », « oublie que… », « retiens plutôt que… ») : faite
-    avant la réponse, qui la confirme (bloc MÉMORISATION du prompt, AIEngine).
+    avant la réponse, qui la confirme (bloc MEMORY UPDATE du prompt, AIEngine).
   - Sans demande : ce qu'il dit de durable sur lui ou sur la façon dont il veut
     qu'on lui réponde (« j'habite à Lyon », « réponds-moi plus court ») est retenu,
     lu pendant la réponse, sans la retarder. Un fait qu'il contredit est remplacé ;
@@ -117,30 +117,31 @@ _PART_RE = re.compile(r"[.!?;:,()\[\]«»\"“”\n]+|\s(?:et|mais|car|donc|qui|
                       re.IGNORECASE)
 
 _CHAT_ASKED_SYSTEM = (
-    "Tu tiens la mémoire de My_AI, un assistant personnel. Le dernier message de "
-    "l'utilisateur te demande de retenir, de remplacer ou d'oublier quelque chose : "
-    "dis quoi.\n"
+    "You keep the memory of My_AI, a personal assistant. The user's last message "
+    "asks you to remember, replace or forget something: "
+    "say what.\n"
     "\n"
-    "Réponds seulement par un objet JSON : {\"remember\": [\"…\"], \"forget\": [numéros]}.\n"
+    "Answer only with a JSON object: {\"remember\": [\"…\"], \"forget\": [numbers]}.\n"
     "\n"
-    "remember : les informations à retenir, une phrase chacune.\n"
-    "- S'il renvoie à une information de la liste « Déjà retenu », recopie-la exactement "
-    "comme elle y est écrite.\n"
-    "- S'il renvoie à autre chose qui précède (« retiens ça », « garde ça en tête »), "
-    "écris-le comme lui le dirait. Dans les messages de l'assistant, « tu » désigne "
-    "l'utilisateur : écris « je ».\n"
-    "- Sinon, garde ses mots et sa personne : « je… » quand il parle de lui, « tu… » pour "
-    "une consigne qu'il te donne (« tu dois me répondre en anglais »).\n"
-    "- Jamais ce qu'il te demande de faire maintenant (« cherche la météo », « écris un "
-    "poème »), même écrit comme déjà fait. Ne réponds jamais à sa place.\n"
+    "remember: the pieces of information to remember, one sentence each.\n"
+    "- If they refer to a piece of information from the « Already remembered » list, copy "
+    "it exactly as it is written there.\n"
+    "- If they refer to something else that comes before (« retiens ça », « garde ça en "
+    "tête »), write it as they would say it. In the assistant's messages, « tu » means "
+    "the user: write « je ».\n"
+    "- Otherwise, keep their words and their grammatical person: « je… » when they talk "
+    "about themselves, « tu… » for an instruction they give you (« tu dois me répondre en "
+    "anglais »).\n"
+    "- Never what they ask you to do now (« cherche la météo », « écris un "
+    "poème »), even written as already done. Never answer in their place.\n"
     "\n"
-    "forget : les numéros des informations de « Déjà retenu » qu'il demande d'oublier, ou "
-    "que sa nouvelle information remplace (la nouvelle va alors dans remember). Aucun "
-    "autre numéro.\n"
+    "forget: the numbers of the pieces of information in « Already remembered » that they "
+    "ask to forget, or that their new information replaces (the new one then goes in "
+    "remember). No other number.\n"
     "\n"
-    "Listes vides s'il n'y a rien à retenir ni à oublier.\n"
+    "Empty lists if there is nothing to remember or to forget.\n"
     "\n"
-    "Exemples, avec « 1. (chat) j'habite à Lyon » dans « Déjà retenu » :\n"
+    "Examples, with « 1. (chat) j'habite à Lyon » in « Already remembered »:\n"
     "- « non, retiens plutôt que j'habite à Nantes » → {\"remember\": [\"j'habite à "
     "Nantes\"], \"forget\": [1]}\n"
     "- « oublie où j'habite » → {\"remember\": [], \"forget\": [1]}\n"
@@ -149,30 +150,33 @@ _CHAT_ASKED_SYSTEM = (
 )
 
 _CHAT_SPONTANEOUS_SYSTEM = (
-    "Tu tiens la mémoire de My_AI, un assistant personnel. Lis le dernier message de "
-    "l'utilisateur : dit-il quelque chose de durable sur lui (son nom, ses proches, son "
-    "métier, où il vit, ses goûts, ses habitudes) ou sur la façon dont il veut que tu lui "
-    "répondes (langue, ton, longueur, ton nom) ? « je m'appelle Camille », « mon chat "
-    "s'appelle Félix », « je suis végétarien », « réponds-moi toujours en anglais ».\n"
+    "You keep the memory of My_AI, a personal assistant. Read the user's last "
+    "message: do they say something lasting about themselves (their name, the people "
+    "close to them, their job, where they live, their tastes, their habits) or about the "
+    "way they want you to answer them (language, tone, length, your name)? « je m'appelle "
+    "Camille », « mon chat s'appelle Félix », « je suis végétarien », « réponds-moi "
+    "toujours en anglais ».\n"
     "\n"
-    "Réponds seulement par un objet JSON : {\"remember\": [\"…\"], \"forget\": [numéros]}.\n"
+    "Answer only with a JSON object: {\"remember\": [\"…\"], \"forget\": [numbers]}.\n"
     "\n"
-    "remember : ces informations durables, une phrase chacune, écrite comme lui la dirait : "
-    "« je… », « mon… » quand il parle de lui ; « tu dois… » pour une consigne qu'il te "
-    "donne. Rien d'autre : ni ce qu'il te demande "
-    "de faire (« cherche… », « écris… »), ni une question, ni ce qui ne vaut que pour "
-    "l'instant (« je suis fatigué ce soir »), ni ce que dit un texte qu'il colle ou une "
-    "page qu'il cite, ni une information générale sur le monde. Dans le doute, rien.\n"
+    "remember: these lasting pieces of information, one sentence each, written as they "
+    "would say it: « je… », « mon… » when they talk about themselves; « tu dois… » for an "
+    "instruction they give you. Nothing else: neither what they ask you "
+    "to do (« cherche… », « écris… »), nor a question, nor what only holds for the "
+    "moment (« je suis fatigué ce soir »), nor what a text they paste or a page they "
+    "quote says, nor a general piece of information about the world. When in doubt, "
+    "nothing.\n"
     "\n"
-    "forget : les numéros des informations de « Déjà retenu » que son message contredit "
-    "et remplace ; la nouvelle va alors dans remember. Aucun autre numéro.\n"
+    "forget: the numbers of the pieces of information in « Already remembered » that "
+    "their message contradicts and replaces; the new one then goes in remember. No other "
+    "number.\n"
     "\n"
-    "La plupart des messages ne contiennent rien à retenir : {\"remember\": [], "
+    "Most messages contain nothing to remember: {\"remember\": [], "
     "\"forget\": []}."
 )
 # Ses exemples, lus comme des échanges (faits connus, message, réponse) avant le vrai
-# message (MemoryReader.SPONTANEOUS_EXAMPLES). Écrits dans la consigne, sous « avec
-# « 1. (chat) j'habite à Lyon » dans « Déjà retenu » », ils se confondaient avec la
+# message (MemoryReader.SPONTANEOUS_EXAMPLES). Écrits dans la consigne, sous « with
+# « 1. (chat) j'habite à Lyon » in « Already remembered » », ils se confondaient avec la
 # vraie liste : dès qu'un fait était connu, le modèle ne retenait presque plus rien
 # (« je travaille de nuit », pourtant son premier exemple, avec « j'habite à
 # Toulouse » retenu). Sonde de 72 cas tenus à l'écart des exemples, deux fois
@@ -207,13 +211,13 @@ _CHAT_SPONTANEOUS_EXAMPLES = (
 # repris des parties du message qui le disent (_in_his_words). Le modèle n'écrit que
 # des numéros : les mots sont ceux du message
 _CHAT_PARTS_SYSTEM = (
-    "Tu tiens la mémoire de My_AI, un assistant personnel. On a tiré des informations du "
-    "message de l'utilisateur, écrit dans une autre langue, et on les a écrites en "
-    "français. Pour chacune, dis quelles parties de son message la disent.\n"
+    "You keep the memory of My_AI, a personal assistant. Pieces of information were "
+    "drawn from the user's message, written in another language, and were written in "
+    "French. For each one, say which parts of their message say it.\n"
     "\n"
-    "Réponds seulement par un objet JSON, une clé par information : {\"1\": [numéros], "
-    "\"2\": [numéros]}. Une liste vide pour une information qu'aucune de ces parties ne "
-    "dit."
+    "Answer only with a JSON object, one key per piece of information: {\"1\": [numbers], "
+    "\"2\": [numbers]}. An empty list for a piece of information that none of these parts "
+    "says."
 )
 
 
@@ -221,9 +225,9 @@ def _parts_prompt(message: str, said: Sequence[str], facts: Sequence[str]) -> st
     """Ce que le modèle lit pour dire quelles parties du message disent chaque fait."""
     if len(message) > 4000:
         message = message[:4000] + "…"
-    lines = ["Son message :", message, "", "Ses parties :"]
+    lines = ["Their message:", message, "", "Its parts:"]
     lines.extend(f"{number}. {text}" for number, text in enumerate(said, 1))
-    lines += ["", "Informations tirées de son message :"]
+    lines += ["", "Pieces of information drawn from their message:"]
     lines.extend(f"{number}. {fact}" for number, fact in enumerate(facts, 1))
     return "\n".join(lines)
 
@@ -232,15 +236,18 @@ def _chat_prompt(message: str, context: Sequence[Tuple[str, str]],
                  known: Sequence[Tuple[str, str]], _project: str = "") -> str:
     """Ce que le modèle lit : les faits retenus, numérotés, les échanges précédents
     (pour une demande), puis le message."""
-    lines = ["Déjà retenu :" if known else "Déjà retenu : rien"]
+    lines = ["Already remembered:" if known else "Already remembered: nothing"]
     lines.extend(f"{number}. ({where}) {value}"
                  for number, (where, value) in enumerate(known, 1))
     if context:
-        lines += ["", "Échanges précédents :"]
-        lines.extend(f"{who} : {text}" for who, text in context)
+        lines += ["", "Previous exchanges:"]
+        # « Utilisateur » : le nom que les échanges donnaient à l'utilisateur avant le
+        # passage des consignes en anglais (AIEngine._recent_chat)
+        lines.extend(f"{'User' if who == 'Utilisateur' else who}: {text}"
+                     for who, text in context)
     if len(message) > 4000:
         message = message[:4000] + "…"
-    lines += ["", "Dernier message de l'utilisateur :", message]
+    lines += ["", "User's last message:", message]
     return "\n".join(lines)
 
 
@@ -291,9 +298,9 @@ def _known_lines(known: Sequence[Dict[str, Any]]) -> List[Tuple[str, str]]:
         if scope == SCOPE_CHAT:
             where = "chat"
         elif scope == SCOPE_PROJECT:
-            where = f"code, projet {project_name(folder)}"
+            where = f"code, project {project_name(folder)}"
         else:
-            where = "code, tous ses projets"
+            where = "code, all their projects"
         lines.append((where, str(fact.get("value") or "")))
     return lines
 

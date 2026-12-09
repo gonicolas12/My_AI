@@ -9,7 +9,7 @@ Régressions observées en usage réel :
     remplaçait le prompt de la boucle et perdait les faits de la fenêtre
     Mémoire : « Cherche dans ta mémoire comment s'appelle mon chat » finissait
     sur « je n'ai rien trouvé » alors que le fait était connu ;
-  - les réponses sans outils gardaient la section « ## Outils » du Modelfile.
+  - les réponses sans outils gardaient la section « ## Tools » du Modelfile.
 
 Le vrai AIEngine.process_query_stream et le vrai ChatOrchestrator tournent
 avec un faux Ollama (_resilient_post remplacé) et une base de faits temporaire.
@@ -41,7 +41,7 @@ from models.local_llm import LocalLLM
 
 _IDENTITY = with_modelfile(tools=False)[:300]
 _SEARCH_NOTE = ai_engine._SEARCH_MEMORY_NOTE  # pylint: disable=protected-access
-_NO_RESULT = "Aucun résultat dans la mémoire (faits mémorisés et documents indexés)."
+_NO_RESULT = "No result in the memory (remembered facts and indexed documents)."
 
 
 def _tool(name):
@@ -213,13 +213,14 @@ def test_remember_request_is_saved_and_confirmed(kb, ollama):
     assert not ollama.requests
     system = engine.local_ai.local_llm.streamed_systems[0]
     assert system.startswith(_IDENTITY)
-    assert "## Outils" not in system
-    assert "MÉMORISATION" in system
+    assert "## Tools" not in system
+    assert "MEMORY UPDATE" in system
     # « Réponds au reste de son message s'il y en a un » : le modèle cherchait
     # un reste, et ajoutait d'autres faits, voire du code
-    assert "Son message ne demande rien d'autre : ta réponse se limite à cette confirmation." in system
+    assert ("Their message asks for nothing else: your answer is limited to this "
+            "confirmation.") in system
     # Sans outils, pas de renvoi à search_memory : le modèle chercherait à l'appeler
-    assert "MÉMOIRE PERSISTANTE" in system and _SEARCH_NOTE not in system
+    assert "PERSISTENT MEMORY" in system and _SEARCH_NOTE not in system
 
 
 def test_remember_request_with_a_question_keeps_the_tools(kb, ollama):
@@ -233,8 +234,8 @@ def test_remember_request_with_a_question_keeps_the_tools(kb, ollama):
 
     assert [fact["value"] for fact in kb.get_all_facts()] == ["mon chat s'appelle Félix"]
     request = ollama.requests[0]
-    assert "MÉMORISATION" in _context(request)
-    assert ", puis réponds au reste de son message." in _context(request)
+    assert "MEMORY UPDATE" in _context(request)
+    assert ", then answer the rest of their message." in _context(request)
     # Les outils restent pour la question
     assert _tool_names(request) == ["search_memory", "web_search"]
 
@@ -249,8 +250,8 @@ def test_conversational_remember_request_is_saved(kb, ollama):
     assert not ollama.requests
     system = engine.local_ai.local_llm.streamed_systems[0]
     assert system.startswith(_IDENTITY)
-    assert "## Outils" not in system
-    assert "ta mémoire persistante : L'utilisateur préfère le thé." in system
+    assert "## Tools" not in system
+    assert "to your persistent memory: L'utilisateur préfère le thé." in system
 
 
 def test_other_messages_save_nothing(kb, ollama):
@@ -279,9 +280,9 @@ def test_remember_request_is_confirmed_in_the_second_person(kb):
     # Plus aucune phrase à la première personne à recopier
     assert "je suis nicolas gouy" not in system
     assert "- [general] L'utilisateur est nicolas gouy" in system
-    assert "ta mémoire persistante : L'utilisateur est nicolas gouy." in system
+    assert "to your persistent memory: L'utilisateur est nicolas gouy." in system
     # La phrase exacte à dire, plutôt qu'un exemple à trous (« tu es X »)
-    assert "(par exemple : « C'est noté : tu es nicolas gouy. »)" in system
+    assert "(for example: « C'est noté : tu es nicolas gouy. »)" in system
     assert " X " not in system
 
 
@@ -296,7 +297,7 @@ def test_rules_carry_no_example_names(kb):
     system = engine.local_ai.local_llm.streamed_systems[0]
     assert "L'utilisateur s'appelle Sophie" in system
     assert "Jarvis" not in system
-    assert "Nicolas" not in system.split("## Auteur du projet")[0]  # hors section auteur
+    assert "Nicolas" not in system.split("## Project author")[0]  # hors section auteur
 
 
 def test_instruction_for_the_assistant_is_confirmed_in_the_first_person(kb):
@@ -307,12 +308,12 @@ def test_instruction_for_the_assistant_is_confirmed_in_the_first_person(kb):
     engine.process_query_stream("Retiens que tu t'appelles Jarvis", on_token=lambda _t: None)
 
     system = engine.local_ai.local_llm.streamed_systems[0]
-    assert "Sur l'utilisateur :" not in system  # aucun fait sur lui
-    assert "Consignes de l'utilisateur pour toi (prioritaires" in system
+    assert "About the user:" not in system  # aucun fait sur lui
+    assert "User's instructions for you (they take precedence" in system
     assert "- [general] Tu t'appelles Jarvis" in system
-    assert "tu viens d'enregistrer cette consigne pour toi" in system
+    assert "you have just saved this instruction for you" in system
     # La phrase exacte, pas un exemple à trous que le modèle recopiait (« je ferai X »)
-    assert "(par exemple : « C'est noté : je m'appelle Jarvis. »)" in system
+    assert "(for example: « C'est noté : je m'appelle Jarvis. »)" in system
     assert " X " not in system
 
 
@@ -333,7 +334,7 @@ def test_english_instruction_is_confirmed_in_english(kb):
     assert [fact["value"] for fact in kb.get_all_facts()] == ["your name is Jarvis"]
     system = engine.local_ai.local_llm.streamed_systems[0]
     assert "- [general] Your name is Jarvis" in system
-    assert "(par exemple : « Noted: my name is Jarvis. »)" in system
+    assert "(for example: « Noted: my name is Jarvis. »)" in system
     # Langue rappelée dans le message : dans le prompt système, au milieu des
     # consignes en français, elle ne suffisait pas
     assert engine.local_ai.local_llm.streamed_prompts[0] == (
@@ -361,10 +362,10 @@ def test_language_instruction_from_memory_wins(kb):
     # … rappelée en fin de bloc mémoire, avec les exemples des règles en anglais,
     # puis en dernière ligne du contexte du tour…
     assert system.rstrip().endswith(
-        "Réponds-lui en anglais, quelle que soit la langue de son message, sans commenter "
-        "ce choix.\n\nAlways respond in English."
+        "Reply to them in English, whatever the language of their message, without "
+        "commenting on this choice.\n\nAlways respond in English."
     )
-    assert "(« Tu t'appelles… » → « My name is… »)" in system
+    assert "(« Your name is… » → « My name is… »)" in system
     # Pas de phrase d'exemple en français : recopiée, elle répondait en français
     assert "C'est noté" not in system
     # … et dans le message lui-même : le vrai modèle répondait encore en
@@ -395,26 +396,58 @@ def test_english_question_gets_the_rule_examples_in_english(kb, ollama):
     engine.process_query_stream("What's your name?", on_token=lambda _t: None)
 
     system = ollama.systems()[0]
-    assert "(« Tu t'appelles… » → « My name is… »)" in system
+    assert "(« Your name is… » → « My name is… »)" in system
     # Chaque question rattachée à sa personne : un « My name is… » isolé
     # faisait répondre « Your name is Friday » à « What is my name? »
-    assert "- « Who am I? », « What's my name? » portent sur l'utilisateur" in system
-    assert "« Who are you? », « What's your name? » portent sur toi" in system
+    assert "- « Who am I? », « What's my name? » are about the user" in system
+    assert "« Who are you? », « What's your name? » are about you" in system
     assert "Je m'appelle…" not in system
     # Après le bloc : le renvoi à search_memory (des outils sont offerts), puis la
     # consigne de langue en dernière ligne
     assert system.rstrip().endswith(
-        "LANGUE DE RÉPONSE : l'utilisateur t'écrit en anglais. Réponds-lui en anglais, "
-        f"sans commenter ce choix.\n\n{_SEARCH_NOTE}\n\nAlways respond in English."
+        "REPLY LANGUAGE: the user is writing to you in English. Reply to them in English, "
+        f"without commenting on this choice.\n\n{_SEARCH_NOTE}\n\nAlways respond in English."
     )
     # En français, les exemples restent en français, sans note de langue
     french = _detecting(_engine(kb), "fr")._knowledge_base_context("Comment tu t'appelles ?")
     assert "(« Tu t'appelles… » → « Je m'appelle… »)" in french
     assert "My name is" not in french
-    assert "LANGUE DE RÉPONSE" not in french
+    assert "REPLY LANGUAGE" not in french
 
 
-def test_other_imposed_language_keeps_the_french_rule_examples(kb):
+def test_instructions_come_before_the_facts_about_the_user(kb):
+    # « Comment je m'appelle ? » recevait « Je m'appelle Jarvis » : les faits sur
+    # l'utilisateur passent après les consignes, et un exemple dit quel nom donner
+    kb.add_fact("general", key="je m'appelle Camille", value="je m'appelle Camille")
+    kb.add_fact("general", key="tu t'appelles Jarvis", value="tu t'appelles Jarvis")
+
+    block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
+
+    assert block.index("User's instructions for you") < block.index("About the user:")
+    assert block.index("- [general] Tu t'appelles Jarvis") < block.index(
+        "- [general] L'utilisateur s'appelle Camille")
+    assert ("- Example 3: 'comment je m'appelle ?' → 'Tu t'appelles...' followed by the "
+            "user's name, never yours") in block
+    # À « Qu'est-ce que je t'ai demandé de retenir ? », les consignes se citent aussi
+    # et « que sais-tu de moi ? » n'appelle que les faits
+    assert ("- « Qu'est-ce que je t'ai demandé de retenir ? »: give the whole content of this "
+            "memory, the facts about them AND the instructions they gave you, and nothing "
+            "else") in block
+    assert ("your instructions in the first (« Je… »). « que sais-tu de moi ? »: their facts "
+            "only, in the second person. Never copy these lines") in block
+
+
+def test_without_an_instruction_there_is_no_third_example(kb):
+    kb.add_fact("general", key="je m'appelle Camille", value="je m'appelle Camille")
+
+    block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
+
+    assert "- Example 2:" in block and "Example 3" not in block
+
+
+def test_other_imposed_language_gets_the_english_rule_examples(kb):
+    # Les exemples français ne servent qu'à une réponse en français : dans toute autre
+    # langue, ce sont ceux de l'anglais, comme le reste du bloc
     kb.add_fact("general", key="tu t'appelles Friday", value="tu t'appelles Friday")
     kb.add_fact(
         "general", key="tu dois me répondre en espagnol", value="tu dois me répondre en espagnol"
@@ -422,9 +455,9 @@ def test_other_imposed_language_keeps_the_french_rule_examples(kb):
 
     block = _engine(kb)._knowledge_base_context("Comment tu t'appelles ?")
 
-    assert "(« Tu t'appelles… » → « Je m'appelle… »)" in block
-    assert block.endswith("Réponds-lui en espagnol, quelle que soit la langue de son message, "
-                          "sans commenter ce choix.")
+    assert "(« Your name is… » → « My name is… »)" in block
+    assert block.endswith("Reply to them in Spanish, whatever the language of their message, "
+                          "without commenting on this choice.")
 
 
 @pytest.mark.parametrize("code, message, reminded", [
@@ -484,12 +517,12 @@ def test_who_am_i_without_user_facts_gets_no_instruction_as_answer(kb, question)
 
     block = engine._knowledge_base_context(question)
 
-    assert "Sur l'utilisateur :\n" not in block  # aucune section sur lui
+    assert "About the user:\n" not in block  # aucune section sur lui
     assert (
-        "portent sur l'utilisateur : tu ne sais encore rien de lui (aucun fait sur lui "
-        "ci-dessus) : dis-le-lui simplement, sans lui attribuer tes consignes."
+        "are about the user: you do not know anything about them yet (no fact about them "
+        "above): simply tell them so, without attributing your instructions to them."
     ) in block
-    assert "réponds avec ses faits" not in block
+    assert "answer with their facts" not in block
 
 
 def test_instructions_are_mentioned_only_when_asked(kb):
@@ -500,7 +533,7 @@ def test_instructions_are_mentioned_only_when_asked(kb):
     block = _engine(kb)._knowledge_base_context("Quelle est la capitale de l'Italie ?")
 
     assert (
-        "N'en parle que si son message porte dessus, et alors à la première personne "
+        "Only mention them if their message is about them, and then in the first person "
         "(« Tu t'appelles… » → « Je m'appelle… »)."
     ) in block
 
@@ -513,8 +546,9 @@ def test_user_facts_and_assistant_instructions_are_kept_apart(kb):
     engine.process_query_stream("Comment tu t'appelles ?", on_token=lambda _t: None)
 
     system = engine.local_ai.local_llm.streamed_systems[0]
-    assert "Sur l'utilisateur :\n- [general] L'utilisateur s'appelle Nicolas" in system
-    assert "défaut : nom, langue, ton, format) :\n- [general] Tu t'appelles Jarvis" in system
+    assert "About the user:\n- [general] L'utilisateur s'appelle Nicolas" in system
+    assert ("settings: name, language, tone, format):\n"
+            "- [general] Tu t'appelles Jarvis") in system
 
 
 def test_facts_keep_their_order_whatever_the_question(kb):
@@ -534,7 +568,7 @@ def test_facts_keep_their_order_whatever_the_question(kb):
     assert blocks[0] == blocks[1] == blocks[2]
     # Du plus récent au plus ancien, comme pour une question sans mot commun
     assert (
-        "Sur l'utilisateur :\n"
+        "About the user:\n"
         "- [general] L'utilisateur : sa sœur habite à Nantes\n"
         "- [general] L'utilisateur : son chat s'appelle Félix\n"
         "- [general] L'utilisateur s'appelle Sophie\n\n"
@@ -556,9 +590,9 @@ def test_who_am_i_question_gets_the_user_facts_in_the_third_person(kb, ollama):
 
 
 @pytest.mark.parametrize(("fact", "question", "code", "name"), [
-    ("Моего сына зовут Артём, ему семь лет", "Как зовут моего сына?", "ru", "russe"),
-    ("Ik woon in Utrecht", "Waar woon ik?", "nl", "néerlandais"),
-    ("Moro em Lisboa", "Onde moro?", "pt", "portugais"),
+    ("Моего сына зовут Артём, ему семь лет", "Как зовут моего сына?", "ru", "Russian"),
+    ("Ik woon in Utrecht", "Waar woon ik?", "nl", "Dutch"),
+    ("Moro em Lisboa", "Onde moro?", "pt", "Portuguese"),
 ])
 def test_a_question_in_another_language_gets_his_words_and_his_language(kb, ollama, fact,
                                                                          question, code, name):
@@ -573,15 +607,15 @@ def test_a_question_in_another_language_gets_his_words_and_his_language(kb, olla
     _engine(kb).process_query_stream(question, on_token=lambda _t: None)
 
     system = ollama.systems()[0]
-    assert f"- [general] L'utilisateur t'a dit : « {fact} »" in system
+    assert f"- [general] The user told you: « {fact} »" in system
     mine, yours = AIEngine._PERSON_EXAMPLES[code]  # pylint: disable=protected-access
     # La dernière ligne du contexte du tour est la consigne de cette langue, pas celle
     # du détecteur (sans lui ici : le français par défaut)
     suffix = AIEngine._LANG_SUFFIXES[code]  # pylint: disable=protected-access
     assert system.rstrip().endswith(
-        f"LANGUE DE RÉPONSE : l'utilisateur t'écrit en {name}. Réponds-lui en {name}, sans "
-        f"commenter ce choix. Ses mots à la première personne parlent de lui ({mine}) : dans "
-        f"ta réponse, dis-les à la deuxième ({yours}).\n\n{_SEARCH_NOTE}\n\n{suffix}")
+        f"REPLY LANGUAGE: the user is writing to you in {name}. Reply to them in {name}, "
+        f"without commenting on this choice. Their first-person words are about them ({mine}): "
+        f"in your reply, say them in the second person ({yours}).\n\n{_SEARCH_NOTE}\n\n{suffix}")
     assert _question(ollama.requests[0]) == f"{question}\n\n({suffix})"
 
 
@@ -591,7 +625,7 @@ def test_a_question_in_another_language_without_facts_is_not_reminded(kb, ollama
 
     _engine(kb).process_query_stream("Onde fica Lisboa?", on_token=lambda _t: None)
 
-    assert "LANGUE DE RÉPONSE" not in ollama.systems()[0]
+    assert "REPLY LANGUAGE" not in ollama.systems()[0]
     assert _question(ollama.requests[0]) == "Onde fica Lisboa?"
 
 
@@ -616,7 +650,7 @@ def test_remember_request_with_a_document_attached(kb, ollama):
     assert not ollama.requests  # contenu dans le prompt : aucun outil
     system = engine.local_ai.local_llm.streamed_systems[0]
     assert system.startswith(_IDENTITY)
-    assert "MÉMORISATION" in system
+    assert "MEMORY UPDATE" in system
     assert "L'utilisateur : son chat s'appelle Félix" in system
     assert "=== rapport.pdf ===" in system
 
@@ -649,7 +683,7 @@ def test_image_question_receives_the_facts_and_the_memorization(kb):
     assert "je suis Nicolas Gouy" in [fact["value"] for fact in kb.get_all_facts()]
     ((_question, kwargs),) = calls
     assert kwargs["image_base64"] == "aW1hZ2U="
-    assert "MÉMORISATION" in kwargs["answer_context"]
+    assert "MEMORY UPDATE" in kwargs["answer_context"]
     assert "L'utilisateur : son chat s'appelle Félix" in kwargs["answer_context"]
 
 
@@ -666,7 +700,7 @@ def test_image_with_a_bare_memorization_takes_the_text_path(kb):
 
     assert [fact["value"] for fact in kb.get_all_facts()] == ["je suis Nicolas Gouy"]
     assert not calls
-    assert "MÉMORISATION" in engine.local_ai.local_llm.streamed_systems[0]
+    assert "MEMORY UPDATE" in engine.local_ai.local_llm.streamed_systems[0]
 
 
 @pytest.mark.parametrize("question", [
@@ -733,7 +767,7 @@ def test_synthesis_after_a_tool_keeps_the_facts(kb, ollama):
     assert synthesis[0]["content"].startswith(_IDENTITY)
     assert "- [general] L'utilisateur : son chat s'appelle Félix" in _context(ollama.requests[-1])
     assert [message["role"] for message in synthesis[:3]] == ["system", "system", "user"]
-    assert "Tu interviens en bout de processus" in synthesis[-1]["content"]
+    assert "You come in at the end of the process" in synthesis[-1]["content"]
 
 
 @pytest.mark.parametrize("message, replies", [
@@ -767,7 +801,7 @@ def test_every_request_of_a_memory_answer_starts_from_the_modelfile(kb, ollama, 
     assert systems
     for system in systems:
         assert system.startswith(_IDENTITY)
-        assert "MÉMOIRE PERSISTANTE" in system
+        assert "PERSISTENT MEMORY" in system
 
 
 def test_cli_answer_starts_from_the_modelfile_with_the_facts(kb):
@@ -803,9 +837,9 @@ def test_memory_question_without_history_can_use_the_facts(kb):
 
     system = engine.local_ai.local_llm.streamed_systems[0]
     assert system.startswith(_IDENTITY)
-    assert "## Outils" not in system
+    assert "## Tools" not in system
     assert "L'utilisateur : son chat s'appelle Félix" in system
-    assert "ce que tu sais déjà de l'utilisateur" in system
+    assert "what you already know about the user" in system
 
 
 # ── Outils mémoire ──────────────────────────────────────────────────────────
@@ -824,10 +858,10 @@ def test_search_memory_returns_the_matching_facts(kb):
     result = engine._search_memory("comment s'appelle mon chat", n_results="3")
 
     assert result.startswith(
-        "Faits mémorisés :\n- [general] L'utilisateur : son chat s'appelle Félix"
+        "Remembered facts:\n- [general] L'utilisateur : son chat s'appelle Félix"
     )
     # Chaque extrait sous son document : nom, origine, date d'ajout
-    assert ("[1] « rapport.pdf » — ajouté à la main le 17/11/2026 à 11:19\n"
+    assert ("[1] « rapport.pdf » — added by hand on 2026-11-17 11:19\n"
             "Rapport annuel 2025") in result
 
 
@@ -837,7 +871,7 @@ def test_search_memory_without_anything(kb):
         search_similar=lambda _query, n_results: []
     )
 
-    # « Aucun résultat » est ce que l'orchestrateur reconnaît comme mémoire vide
+    # « No result » est ce que l'orchestrateur reconnaît comme mémoire vide
     assert engine._search_memory("nom du chat") == _NO_RESULT
 
 
@@ -854,7 +888,7 @@ def test_search_memory_without_matching_words_lists_the_recent_facts(kb):
     result = engine._search_memory("fait retenu par l'utilisateur")
 
     assert result == (
-        "Aucun fait ne correspond exactement ; les plus récents :\n"
+        "No fact matches exactly; the most recent ones:\n"
         "- [general] Tu t'appelles Jarvis"
     )
 
@@ -938,14 +972,14 @@ def test_forget_or_replace_a_fact_from_the_chat(kb, ollama, monkeypatch):
     # Le message ne demande rien d'autre : une confirmation, sans outils (le vrai
     # modèle « vérifiait » la mémoire avec search_memory, puis une synthèse : 37 à 61 s)
     systems = engine.local_ai.local_llm.streamed_systems
-    assert "tu viens de retirer de ta mémoire persistante : « j'habite à Lyon »" in systems[0]
-    assert "d'enregistrer dans ta mémoire persistante : L'utilisateur habite à Nantes" in (
-        systems[0])
-    assert "Son message ne demande rien d'autre" in systems[0]
+    assert ("you have just removed from your persistent memory: « j'habite à Lyon »"
+            in systems[0])
+    assert "saved to your persistent memory: L'utilisateur habite à Nantes" in systems[0]
+    assert "Their message asks for nothing else" in systems[0]
 
     ask("Oublie que j'habite à Nantes")
     assert kb.get_all_facts() == []
-    assert "Son message ne demande rien d'autre" in systems[1]
+    assert "Their message asks for nothing else" in systems[1]
     assert not ollama.requests
     assert calls == [("forget_fact", {"fact": "j'habite à Lyon"}),
                      ("remember_fact", {"fact": "j'habite à Nantes"}),
@@ -1009,7 +1043,7 @@ def test_a_request_about_a_skill_goes_to_the_model_not_to_memory(kb, ollama, mon
 
 def test_forgetting_what_is_not_in_memory_with_another_request(kb, ollama, monkeypatch):
     """Rien à oublier, et autre chose à faire : le modèle répond, et le bloc
-    MÉMORISATION lui donne la phrase attendue au lieu de « j'ai oublié… »."""
+    MEMORY UPDATE lui donne la phrase attendue au lieu de « j'ai oublié… »."""
     message = "Oublie que j'ai un chien et donne-moi une idée de recette."
     _reading(monkeypatch, {message: ([], [])})
     ollama.replies.append("Je n'avais rien retenu là-dessus. Voici une recette.")
@@ -1018,10 +1052,10 @@ def test_forgetting_what_is_not_in_memory_with_another_request(kb, ollama, monke
     engine.process_query_stream(message, on_token=lambda _token: None)
 
     systems = ollama.systems() or engine.local_ai.local_llm.streamed_systems
-    assert "rien de tel n'est dans ta mémoire persistante" in systems[0]
-    assert "ni que tu l'as oublié, retiré ou effacé" in systems[0]
+    assert "nothing of the kind is in your persistent memory" in systems[0]
+    assert "nor that you forgot, removed or erased it" in systems[0]
     assert "il n'y a rien à oublier" in systems[0]
-    assert "puis réponds au reste de son message" in systems[0]
+    assert "then answer the rest of their message" in systems[0]
 
 
 # ── Dans les dix autres langues (core/memory_languages.py) ──────────────────
@@ -1105,7 +1139,7 @@ def test_remember_in_another_language_keeps_his_words(kb, ollama, monkeypatch, m
 
 
 def test_remember_in_another_language_with_another_request(kb, ollama, monkeypatch):
-    """Autre chose à faire : le modèle répond. Le bloc MÉMORISATION nomme sa langue, sans
+    """Autre chose à faire : le modèle répond. Le bloc MEMORY UPDATE nomme sa langue, sans
     citer la fenêtre Mémoire ni donner d'exemple en français, et la langue est rappelée à la
     fin de son message : avec la consigne en français seule, le vrai modèle répondait
     souvent en français (portugais : 3 réponses sur 6)."""
@@ -1119,12 +1153,12 @@ def test_remember_in_another_language_with_another_request(kb, ollama, monkeypat
     assert [item["value"] for item in kb.get_all_facts()] == ["я живу в Москве"]
     assert calls == [("remember_fact", {"fact": "я живу в Москве"})]
     system = ollama.systems()[0]
-    assert "tu viens d'enregistrer ce fait dans ta mémoire persistante" in system
-    assert "Confirme-le brièvement, en russe, en lui parlant" in system
-    assert "C'est conservé pour les prochaines conversations" not in system
-    assert "(par exemple : « C'est noté" not in system
-    assert "puis réponds au reste de son message" in system
-    assert "LANGUE DE RÉPONSE : l'utilisateur t'écrit en russe." in system
+    assert "you have just saved this fact to your persistent memory" in system
+    assert "Confirm it briefly, in Russian, speaking to them" in system
+    assert "It is kept for the next conversations" not in system
+    assert "(for example: « C'est noté" not in system
+    assert "then answer the rest of their message" in system
+    assert "REPLY LANGUAGE: the user is writing to you in Russian." in system
     assert _question(ollama.requests[0]).endswith(
         "(Всегда отвечай на русском языке.)")
 
@@ -1260,8 +1294,8 @@ def test_remember_that_without_anything_kept_has_no_tools(kb, ollama, monkeypatc
 
     assert kb.get_all_facts() == []
     system = engine.local_ai.local_llm.streamed_systems[0]
-    assert "rien n'a pu être enregistré" in system
-    assert "Son message ne demande rien d'autre" in system
+    assert "nothing could be saved" in system
+    assert "Their message asks for nothing else" in system
     assert not ollama.requests
 
 
@@ -1276,9 +1310,10 @@ def test_forgetting_in_another_language_with_another_request(kb, ollama, monkeyp
     engine.process_query_stream(message, on_token=lambda _token: None)
 
     systems = ollama.systems() or engine.local_ai.local_llm.streamed_systems
-    assert "dis-lui en une phrase, en espagnol, que tu n'avais rien retenu de tel" in systems[0]
-    assert f"(par exemple : « {tr('chat.nothingToForget', _lang='es')} »)" in systems[0]
-    assert "puis réponds au reste de son message" in systems[0]
+    assert ("tell them in one sentence, in Spanish, that you had not remembered anything of "
+            "the kind") in systems[0]
+    assert f"(for example: « {tr('chat.nothingToForget', _lang='es')} »)" in systems[0]
+    assert "then answer the rest of their message" in systems[0]
 
 
 def test_remember_that_reads_the_previous_exchanges(kb, ollama, monkeypatch):
@@ -1292,7 +1327,7 @@ def test_remember_that_reads_the_previous_exchanges(kb, ollama, monkeypatch):
     engine.process_query_stream("Retiens ça", on_token=lambda _token: None)
 
     assert [fact["value"] for fact in kb.get_all_facts()] == ["mon frère s'appelle Paul"]
-    assert reader.calls[0]["context"] == [("Utilisateur", "Mon frère s'appelle Paul"),
+    assert reader.calls[0]["context"] == [("User", "Mon frère s'appelle Paul"),
                                           ("Assistant", "Enchanté, Paul !")]
 
 
@@ -1321,10 +1356,10 @@ def test_remember_that_after_a_wrong_claim_keeps_what_the_user_said(kb, ollama, 
     reader = _MisledReader({})
     monkeypatch.setattr(ChatMemoryReader, "for_llm", classmethod(lambda cls, llm: reader))
     engine, calls = _engine(kb), []
-    said = [("Utilisateur", "Le code de mon casier est le 4815."),
+    said = [("User", "Le code de mon casier est le 4815."),
             ("Assistant", "J'ai enregistré ton code de casier dans ma mémoire persistante !")]
     engine.local_ai.local_llm.conversation_history = [
-        {"role": "user" if who == "Utilisateur" else "assistant", "content": text}
+        {"role": "user" if who == "User" else "assistant", "content": text}
         for who, text in said]
 
     engine.process_query_stream("Retiens ça.", on_token=lambda _token: None,
@@ -1358,11 +1393,11 @@ def test_remember_that_keeps_the_user_words_not_the_answer(kb, ollama, monkeypat
     reader = _EchoingReader({})
     monkeypatch.setattr(ChatMemoryReader, "for_llm", classmethod(lambda cls, llm: reader))
     engine = _engine(kb)
-    said = [("Utilisateur", "Le code de mon casier à la salle de sport est le 4815."),
+    said = [("User", "Le code de mon casier à la salle de sport est le 4815."),
             ("Assistant", "Ton code de casier est bien le 4815. Si tu veux que je m'en "
                           "souvienne, dis-moi simplement « retiens ça ».")]
     engine.local_ai.local_llm.conversation_history = [
-        {"role": "user" if who == "Utilisateur" else "assistant", "content": text}
+        {"role": "user" if who == "User" else "assistant", "content": text}
         for who, text in said]
 
     engine.process_query_stream("Retiens ça.", on_token=lambda _token: None)
@@ -1453,7 +1488,7 @@ def test_a_direct_answer_is_not_said_to_be_saved(kb, ollama, monkeypatch):
     assert digicode == "Réponse." and "".join(shown) == "Réponse."
     assert llm.streamed_prompts == [
         "Le digicode de mon immeuble est 7B42." + chat_orchestrator._NOT_MEMORIZED_USER_NOTE]
-    assert "## Outils" not in llm.streamed_systems[0]
+    assert "## Tools" not in llm.streamed_systems[0]
     assert velo == "C'est noté ! Ton vélo **Brompton vert** est une belle machine."
     assert question == "C'est noté, ton digicode est 7B42, et c'est un code solide."
     assert [fact["value"] for fact in kb.get_all_facts()] == ["mon vélo est un Brompton vert"]
@@ -1781,8 +1816,9 @@ def test_the_chat_reader_names_the_parts_of_the_message():
     messages = posted[0]["messages"]
     assert [message["role"] for message in messages] == ["system", "user"]
     assert messages[1]["content"].splitlines() == [
-        "Son message :", "Меня зовут Олег. Я живу в Казани.", "", "Ses parties :",
-        "1. Меня зовут Олег", "2. Я живу в Казани", "", "Informations tirées de son message :",
+        "Their message:", "Меня зовут Олег. Я живу в Казани.", "", "Its parts:",
+        "1. Меня зовут Олег", "2. Я живу в Казани", "",
+        "Pieces of information drawn from their message:",
         "1. je m'appelle Oleg", "2. j'habite à Kazan"]
     assert posted[0]["format"]["required"] == ["1", "2"]
 
@@ -1822,7 +1858,7 @@ class _Answer:
 
 def test_the_chat_reader_reads_its_examples_as_exchanges():
     """Sans demande, les exemples précèdent le message comme des échanges. Écrits dans
-    la consigne (« avec 1. (chat) j'habite à Lyon dans Déjà retenu »), ils se
+    la consigne (« with 1. (chat) j'habite à Lyon in Already remembered »), ils se
     confondaient avec la vraie liste : dès qu'un fait était connu, le vrai modèle ne
     retenait presque plus rien (informations durables : 24 sur 96, 84 ainsi)."""
     posted = []
@@ -1841,12 +1877,13 @@ def test_the_chat_reader_reads_its_examples_as_exchanges():
     assert examples >= 3
     assert [message["role"] for message in messages] == (
         ["system"] + ["user", "assistant"] * examples + ["user"])
-    assert "Exemples" not in messages[0]["content"]
+    assert "Examples" not in messages[0]["content"]
     assert messages[-1]["content"].splitlines() == [
-        "Déjà retenu :", "1. (chat) j'habite à Toulouse", "",
-        "Dernier message de l'utilisateur :", "Je suis végétarien depuis dix ans."]
+        "Already remembered:", "1. (chat) j'habite à Toulouse", "",
+        "User's last message:", "Je suis végétarien depuis dix ans."]
     # Chaque exemple : un message comme le vrai, puis la réponse attendue, en JSON
-    assert all(message["content"].startswith("Déjà retenu") for message in messages[1:-1:2])
+    assert all(message["content"].startswith("Already remembered")
+               for message in messages[1:-1:2])
     assert all(set(json.loads(message["content"])) == {"remember", "forget"}
                for message in messages[2:-1:2])
     # Une demande garde sa consigne, sans ces exemples
@@ -1928,7 +1965,7 @@ def test_the_system_prompt_stays_the_same_from_one_turn_to_the_next(kb, ollama):
     first, second, third = [request["messages"] for request in ollama.requests]
     # Un seul prompt système, sans rien du tour
     assert first[0] == second[0] == third[0]
-    for text in ("MÉMOIRE PERSISTANTE", "Sophie", "Réponds toujours en français.",
+    for text in ("PERSISTENT MEMORY", "Sophie", "Réponds toujours en français.",
                  "Always respond in English."):
         assert text not in first[0]["content"]
     # Le contexte du tour précède la question, qui reste la dernière chose lue : après
@@ -1943,14 +1980,14 @@ def test_the_system_prompt_stays_the_same_from_one_turn_to_the_next(kb, ollama):
     # de langue
     contexts = [messages[-2]["content"] for messages in (first, second, third)]
     assert contexts[0] == contexts[1] != contexts[2]
-    assert all("MÉMOIRE PERSISTANTE" in context for context in contexts)
+    assert all("PERSISTENT MEMORY" in context for context in contexts)
     assert "habite à Lyon" in contexts[2] and "habite à Lyon" not in contexts[1]
     assert contexts[0].endswith("Réponds toujours en français.")
     assert contexts[2].endswith("Always respond in English.")
     # … et n'entre jamais dans l'historique
     history = engine.local_ai.local_llm.conversation_history
     assert [message["role"] for message in history] == ["user", "assistant"] * 3
-    assert all("MÉMOIRE PERSISTANTE" not in message["content"] for message in history)
+    assert all("PERSISTENT MEMORY" not in message["content"] for message in history)
 
 
 def test_the_prompt_is_read_up_to_the_history_before_the_tool_loop(kb, ollama):
@@ -1978,7 +2015,7 @@ def test_the_prompt_is_read_up_to_the_history_before_the_tool_loop(kb, ollama):
     # Des outils sont offerts : le bloc mémoire, devant la question, renvoie à
     # search_memory pour ce qu'il ne liste pas (les documents de la fenêtre Mémoire)
     context = _context(request)
-    assert context.index("MÉMOIRE PERSISTANTE") < context.index(_SEARCH_NOTE)
+    assert context.index("PERSISTENT MEMORY") < context.index(_SEARCH_NOTE)
 
 
 def test_documents_of_the_turn_are_marked_as_data(kb, ollama):

@@ -34,7 +34,7 @@ _LISTING = (
     "C:\\Users\\me\\Downloads\\CDE FREYSSINET.pdf\n"
     "C:\\Users\\me\\Downloads\\OllamaSetup.exe"
 )
-_NUDGE = "Vérifie ton <scratchpad>. S'il te reste de VRAIES actions techniques…"
+_NUDGE = "Check your <scratchpad>. If you still have REAL technical actions to do…"
 
 # Début de la synthèse fautive, tel qu'affiché à l'utilisateur
 _OFF_TRACK = (
@@ -216,7 +216,7 @@ def test_synthesis_continues_the_loop_prompt(ollama):
     assert request["tools"] == tools
     instructions = request["messages"][-1]
     assert instructions["role"] == "user"
-    assert "Tu interviens en bout de processus" in instructions["content"]
+    assert "You come in at the end of the process" in instructions["content"]
     assert instructions["content"].endswith(_QUESTION)
 
 
@@ -239,7 +239,7 @@ def test_long_request_is_only_recalled_in_the_synthesis(ollama):
 
     instructions = ollama.requests[0]["messages"][-1]["content"]
     assert instructions.endswith(
-        "Résume-moi la mission et ce qu'il faut faire. (demande complète plus haut)"
+        "Résume-moi la mission et ce qu'il faut faire. (full request higher up)"
     )
     assert "Voici le xml de la mission" in instructions
     assert len(instructions) < len(request)
@@ -291,11 +291,11 @@ def test_synthesis_keeps_the_modelfile_identity(ollama):
 
     # Dans la foulée de la boucle : son message système, qui porte le Modelfile
     assert ollama.requests[0]["messages"][0] == _LOOP_MESSAGES[0]
-    # Synthèse à part : le Modelfile, sans « ## Outils »
+    # Synthèse à part : le Modelfile, sans « ## Tools »
     system = ollama.requests[1]["messages"][0]["content"]
     assert system.startswith(with_modelfile(tools=False))
-    assert "Tu interviens en bout de processus" in system
-    assert "## Outils" not in system
+    assert "You come in at the end of the process" in system
+    assert "## Tools" not in system
 
 
 def test_fallback_synthesis_keeps_the_answer_context(ollama):
@@ -593,7 +593,7 @@ def test_several_web_searches_keep_the_model_list(ollama):
 # ── Une information donnée en passant, après une recherche dans la mémoire ───
 
 _LOCKER = "Le code de mon casier à la salle de sport est le 4815."
-_FACTS = "Faits mémorisés :\n- [general] L'utilisateur vit à Lyon"
+_FACTS = "Remembered facts:\n- [general] L'utilisateur vit à Lyon"
 _NOTED = "C'est noté ! J'ai bien enregistré que ton code de casier est le **4815**. ✅"
 _HONEST = ("Ton code de casier est le 4815. Si tu veux que je m'en souvienne, dis-moi "
            "simplement « retiens ça ».")
@@ -677,7 +677,7 @@ def test_the_claim_stays_when_the_memory_kept_something(ollama):
     ("Cherche dans ta mémoire le code de mon casier", ("search_memory",), False),
     # D'autres outils que la recherche dans la mémoire
     (_LOCKER, ("search_memory", "web_search"), False),
-    # « Retiens que… » : le bloc MÉMORISATION dit déjà ce qui a été fait
+    # « Retiens que… » : le bloc MEMORY UPDATE dit déjà ce qui a été fait
     (_LOCKER, ("search_memory",), None),
 ])
 def test_other_syntheses_keep_their_answer(ollama, user_input, used, kept):
@@ -918,12 +918,14 @@ def test_an_ordinary_first_turn_answer_is_still_streamed(ollama):
 @pytest.mark.parametrize("text, copied", [
     pytest.param(_loop_block(), True, id="bloc du premier tour"),
     pytest.param(_COPIED_BLOCK, True, id="bloc recopié"),
+    ("[ORCHESTRATOR] Task state: <scratchpad> GOAL: explain", True),
+    ("[Orchestrator] You have used 2 tool(s).", True),
+    ("<scratchpad>\nGOAL: explain", True),
+    ("\n  <SCRATCHPAD>\nGOAL", True),
+    ("```xml\n<scratchpad>\nGOAL", True),
+    ("> **[ORCHESTRATOR]** Task state:", True),
+    # L'ancien bloc, en français, d'une conversation d'avant
     ("[ORCHESTRATEUR] État de la tâche : <scratchpad> OBJECTIF : expliquer", True),
-    ("[Orchestrateur] Tu as utilisé 2 outil(s).", True),
-    ("<scratchpad>\nOBJECTIF : expliquer", True),
-    ("\n  <SCRATCHPAD>\nOBJECTIF", True),
-    ("```xml\n<scratchpad>\nOBJECTIF", True),
-    ("> **[ORCHESTRATEUR]** État de la tâche :", True),
     ("", False),
     pytest.param(_VECTOR_ANSWER, False, id="réponse ordinaire"),
     ("Un orchestrateur coordonne plusieurs services.", False),

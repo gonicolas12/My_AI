@@ -34,7 +34,7 @@ _HISTORY = [
     {"role": "user", "content": "Bonjour"},
     {"role": "assistant", "content": "Bonjour Sophie !"},
 ]
-_CONTEXT = "MÉMOIRE PERSISTANTE : …\n\nRéponds toujours en français."
+_CONTEXT = "PERSISTENT MEMORY: …\n\nRéponds toujours en français."
 _TURN_CONTEXT = {"role": "system", "content": _CONTEXT}
 _ANSWER = {"role": "assistant", "content": "Ton chat s'appelle Félix."}
 

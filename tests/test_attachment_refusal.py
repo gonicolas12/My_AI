@@ -247,7 +247,7 @@ def test_conversation_recap_shows_only_what_the_user_saw(monkeypatch):
 
     monkeypatch.setattr(llm, "generate_stream", scripted)
     engine.process_query_stream("de quoi on a parlé ?", on_token=lambda _token: None)
-    recap = contexts[0].split("Voici l'historique complet de cette conversation :")[1]
-    assert "- Utilisateur : que vois tu dans ce pdf ?" in recap
+    recap = contexts[0].split("Here is the full history of this conversation:")[1]
+    assert "- User: que vois tu dans ce pdf ?" in recap
     assert "questionnaire corrigé" in recap
     assert "besoin d'accéder" not in recap and ai_engine._ATTACHMENT_REMINDER not in recap

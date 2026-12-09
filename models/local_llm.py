@@ -896,7 +896,7 @@ class LocalLLM:
                 try:
                     tool_result = tool_executor(tool_name, arguments)
                 except Exception as exc:
-                    tool_result = f"[Erreur lors de l'exécution de {tool_name}]: {exc}"
+                    tool_result = f"[Error while running {tool_name}]: {exc}"
 
                 tool_calls_log.append({
                     "tool": tool_name,
@@ -1338,12 +1338,12 @@ class LocalLLM:
         """Construit le prompt de résumé pour les messages anciens."""
         conversation_text = ""
         for m in messages_to_summarize:
-            role_label = "Utilisateur" if m["role"] == "user" else "Assistant"
+            role_label = "User" if m["role"] == "user" else "Assistant"
             conversation_text += f"{role_label}: {m['content']}\n"
         return (
-            "Fais un résumé factuel et concis de cette conversation en 3-5 phrases. "
-            "Conserve les faits importants, décisions prises et contexte clé. "
-            "Réponds uniquement avec le résumé, sans introduction.\n\n"
+            "Write a factual and concise summary of this conversation in 3-5 sentences, in the language of the conversation. "
+            "Keep the important facts, the decisions made and the key context. "
+            "Answer with the summary only, without any introduction.\n\n"
             f"{conversation_text}"
         )
 
@@ -1407,7 +1407,7 @@ class LocalLLM:
 
             summary_message = {
                 "role": "system",
-                "content": f"[Résumé de la conversation précédente] {self._conversation_summary}",
+                "content": f"[Summary of the earlier conversation] {self._conversation_summary}",
             }
             self.conversation_history = [summary_message] + recent_messages
             print(f"✅ [LocalLLM] Historique compressé → 1 résumé + {len(recent_messages)} messages récents")
@@ -1608,7 +1608,7 @@ class LocalLLM:
                 assistant_response = result.get("response", "")
                 if assistant_response:
                     assistant_response = self._sanitize_vision_response(assistant_response)
-                    self.add_to_history("user", f"[Image jointe] {prompt}")
+                    self.add_to_history("user", f"[Attached image] {prompt}")
                     self.add_to_history("assistant", assistant_response)
                     print("✅ [LocalLLM] Réponse vision générée")
                 return assistant_response
@@ -1658,7 +1658,7 @@ class LocalLLM:
         if not vision_model:
             return None
 
-        image_turn = f"[Image jointe] {prompt}"
+        image_turn = f"[Attached image] {prompt}"
         if vision_model == self.model:
             print(f"🖼️ [LocalLLM] {self.model} voit l'image : réponse directe")
             result = self.generate_stream(
@@ -1680,12 +1680,12 @@ class LocalLLM:
 
             # ── Étape 2 : Rédaction par le modèle texte (streamée) ──
             redaction_prompt = (
-                f"L'utilisateur t'a envoyé une image. Voici la description détaillée "
-                f"de ce que contient cette image :\n\n"
+                f"The user sent you an image. Here is the detailed description "
+                f"of what this image contains:\n\n"
                 f"---\n{description}\n---\n\n"
-                f"Question de l'utilisateur : {prompt}\n\n"
-                f"Réponds à la question en te basant sur la description ci-dessus. "
-                f"Utilise ton format habituel (gras, puces, emojis, structure claire)."
+                f"User's question: {prompt}\n\n"
+                f"Answer the question based on the description above. "
+                f"Use your usual format (bold, bullets, emojis, clear structure)."
             )
             result = self.generate_stream(
                 prompt=redaction_prompt,
@@ -1701,7 +1701,7 @@ class LocalLLM:
         return result
 
     def describe_image(self, image_base64: str,
-                       prompt: str = "Décris ce que tu vois sur cette image.",
+                       prompt: str = "Describe what you see in this image.",
                        instructions: str | None = None, max_tokens: int = 800) -> str | None:
         """API publique : décrit une image via le modèle vision disponible
         (le modèle de chat s'il voit les images, cf. _get_vision_model).
@@ -1736,15 +1736,15 @@ class LocalLLM:
         """
         prompts_to_try = [
             (
-                f"Décris précisément et en détail ce que tu vois dans cette image. "
-                f"Inclus tous les éléments visuels : texte, couleurs, disposition, "
-                f"graphiques, icônes, etc. Sois factuel. Réponds en français.\n\n"
-                f"Contexte de la question de l'utilisateur : {prompt}"
+                f"Describe precisely and in detail what you see in this image. "
+                f"Include every visual element: text, colors, layout, "
+                f"charts, icons, etc. Be factual. Reply in English, quoting any text in the image as it is written.\n\n"
+                f"Context of the user's question: {prompt}"
             ),
             (
-                f"Décris ce que tu vois dans cette image. "
-                f"Réponds en français.\n\n"
-                f"Question : {prompt}"
+                f"Describe what you see in this image. "
+                f"Reply in English.\n\n"
+                f"Question: {prompt}"
             ),
         ]
 

@@ -111,5 +111,5 @@ def test_relay_reports_unreadable_document(tmp_path, monkeypatch):
     path = tmp_path / "casse.pdf"
     path.write_bytes(b"%PDF-1.7\n1 0 obj\n<</Type/Catalog")
     text = agent_relay.AgentRelayService._read_attached_file(str(path))
-    assert text.startswith("[Erreur de lecture :")
+    assert text.startswith("[Error reading the file:")
     assert "Type/Catalog" not in text

@@ -48,7 +48,7 @@ def _blocks(messages):
     return [
         i for i, message in enumerate(messages)
         if message["role"] == "user"
-        and message["content"].startswith("[ORCHESTRATEUR] État de la tâche")
+        and message["content"].startswith("[ORCHESTRATOR] Task state")
     ]
 
 
@@ -105,9 +105,10 @@ def test_full_state_then_progress_after_each_tool_result():
     blocks = _blocks(last)
     assert len(blocks) == 2
     full, progress = (last[i]["content"] for i in blocks)
-    assert "OBJECTIF" in full and "INSTRUCTION CRUCIALE" in full
-    assert "OBJECTIF : " + QUESTION in progress
-    assert "INSTRUCTION CRUCIALE" not in progress and "CONSIGNE STRICTE" not in progress
+    assert "GOAL" in full and "CRUCIAL INSTRUCTION" in full
+    assert "[STRICT TOOL INSTRUCTION]" in full
+    assert "GOAL: " + QUESTION in progress
+    assert "CRUCIAL INSTRUCTION" not in progress and "STRICT TOOL INSTRUCTION" not in progress
     assert all(last[i - 1]["role"] == "tool" for i in blocks)
     assert all(message["role"] == "user" for message in last[blocks[-1] + 1:])
 
@@ -140,11 +141,11 @@ def test_objective_is_the_start_and_end_of_the_request():
     goal = f"Voici le xml de la mission :\n{xml * 110}Puis résume-moi la mission."
     scratchpad = Scratchpad(goal=goal)
     for block in (scratchpad.to_context_block(), scratchpad.to_progress_block()):
-        objective = next(line for line in block.splitlines() if line.startswith("OBJECTIF"))
-        assert objective.startswith("OBJECTIF : Voici le xml de la mission : <item>")
-        assert objective.endswith("Puis résume-moi la mission. (demande complète plus haut)")
+        objective = next(line for line in block.splitlines() if line.startswith("GOAL"))
+        assert objective.startswith("GOAL: Voici le xml de la mission : <item>")
+        assert objective.endswith("Puis résume-moi la mission. (full request higher up)")
         assert len(objective) < SCRATCHPAD_GOAL_CHARS + 50
-    assert "OBJECTIF : " + QUESTION in Scratchpad(goal=QUESTION).to_context_block()
+    assert "GOAL: " + QUESTION in Scratchpad(goal=QUESTION).to_context_block()
 
 
 def test_synthesis_never_sees_the_blocks():
@@ -174,9 +175,9 @@ def test_retried_search_does_not_tick_the_next_step():
     scratchpad.record_result("web_search", failed=True)
     scratchpad.record_result("web_search", failed=True)
     block = scratchpad.to_progress_block()
-    assert "1. [✗] Rechercher les règles sur internet (sans résultat)" in block
+    assert "1. [✗] Rechercher les règles sur internet (no result)" in block
     assert "2. [ ] Créer le document Word" in block
-    assert "ÉTAPE ACTUELLE : 2" in block
+    assert "CURRENT STEP: 2" in block
 
 
 def test_successful_retry_ticks_the_failed_step():
@@ -194,7 +195,7 @@ def test_another_tool_after_a_failure_does_the_next_step():
     scratchpad.record_result("web_search", failed=True)
     scratchpad.record_result("generate_document", failed=False)
     block = scratchpad.to_progress_block()
-    assert "1. [✗] Rechercher les règles sur internet (sans résultat)" in block
+    assert "1. [✗] Rechercher les règles sur internet (no result)" in block
     assert "2. [✓] Créer le document Word" in block
 
 
@@ -243,7 +244,7 @@ def test_loop_marks_the_empty_search_and_keeps_the_document_step():
     assert len(sent) == 3
     last = sent[-1]
     block = last[_blocks(last)[-1]]["content"]
-    assert "1. [✗] Rechercher les règles sur internet (sans résultat)" in block
+    assert "1. [✗] Rechercher les règles sur internet (no result)" in block
     assert "2. [ ] Créer le document Word" in block
 
 
@@ -252,12 +253,12 @@ def test_empty_or_failed_tool_results():
 
     failures = [
         ("web_search", _no_result_message(SearchResponse(query="stockage"))),
-        ("web_search", "Recherche impossible (Timeout). Aucun résultat pour « stockage »."),
-        ("search_local_files", "Aucun fichier contenant 'rapport' trouvé dans C:\\Users\\x."),
-        ("search_memory", "Aucun résultat dans la mémoire (faits mémorisés et documents indexés)."),
-        ("read_local_file", "Fichier introuvable : C:\\Missions\\LOGM-80\\notes.txt"),
-        ("generate_document", "Erreur génération document : délai dépassé"),
-        ("move_local_file", "[Erreur lors de l'exécution de 'move_local_file']: accès refusé"),
+        ("web_search", "Search failed (Timeout). No result for « stockage »."),
+        ("search_local_files", "No file containing 'rapport' found in C:\\Users\\x."),
+        ("search_memory", "No result in the memory (remembered facts and indexed documents)."),
+        ("read_local_file", "File not found: C:\\Missions\\LOGM-80\\notes.txt"),
+        ("generate_document", "Error generating document: délai dépassé"),
+        ("move_local_file", "[Error while running 'move_local_file']: accès refusé"),
     ]
     assert [result for tool, result in failures if not _tool_failed(tool, result)] == []
 
@@ -271,9 +272,10 @@ def test_useful_tool_results():
     })
     useful = [
         ("web_search", "[1] Que Choisir — fiabilité\nLien : https://www.quechoisir.org"),
-        ("search_local_files", "Fichiers trouvés (1 max) :\nC:\\Users\\x\\rapport.docx"),
+        ("search_local_files", "Files found (1 max):\nC:\\Users\\x\\rapport.docx"),
         ("generate_document", document),
-        # Fichier lu qui commence par « Erreur » : la lecture, elle, a réussi
+        # Fichier lu qui commence par « Erreur » ou « Error » : la lecture, elle, a réussi
         ("read_local_file", "Erreur 404 relevée dans le journal du serveur le 3 mars."),
+        ("read_local_file", "Error 404 logged by the server on March 3."),
     ]
     assert [result for tool, result in useful if _tool_failed(tool, result)] == []

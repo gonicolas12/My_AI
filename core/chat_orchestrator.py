@@ -121,13 +121,17 @@ def _document_tools(tools: List[Dict]) -> List[Dict]:
 # Début du résultat d'un outil qui n'a rien donné : erreur, recherche vide,
 # fichier introuvable (cf. AIEngine._setup_local_tools, models/internet_search.py)
 _FAILED_RESULT_STARTS = (
-    "[Erreur", "Erreur", "❌", "Aucun ", "Recherche impossible", "Page illisible",
+    "[Error", "Error", "❌", "No ", "Search failed", "Unreadable page",
+    "[Call refused",
+    "File not found", "Could not identify",
+    "[Erreur", "Erreur", "Aucun ", "Recherche impossible", "Page illisible",
     "[Appel refusé",
     "Fichier introuvable", "Impossible d'identifier",
 )
 # read_local_file rend le contenu du fichier, qui peut commencer par
 # « Erreur » : seuls ses propres messages valent échec
 _FAILED_READ_STARTS = (
+    "[Error", "Error reading file", "File not found", "Could not identify",
     "[Erreur", "Erreur lecture fichier", "Fichier introuvable", "Impossible d'identifier",
 )
 
@@ -164,10 +168,10 @@ _UNFULFILLED_MAX_CHARS = 600
 
 # Relance unique quand le modèle a annoncé le document sans appeler l'outil.
 _DOCUMENT_NUDGE = (
-    "[ORCHESTRATEUR] Tu as annoncé le document sans appeler d'outil : aucun "
-    "fichier n'a été créé. Passe à l'action MAINTENANT par un appel d'outil — "
-    "'generate_document' rédige et enregistre le fichier (fais d'abord une "
-    "recherche seulement si la demande en réclame une). Ne réponds pas en texte."
+    "[ORCHESTRATOR] You announced the document without calling a tool: no "
+    "file was created. Act NOW with a tool call — "
+    "'generate_document' writes and saves the file (run a search first "
+    "only if the request asks for one). Do not answer in text."
 )
 
 # Relance unique quand le modèle conclut, après des outils, sans avoir créé le
@@ -178,17 +182,17 @@ _DOCUMENT_NUDGE = (
 # enregistré dans le skill » sans avoir appelé update_skill
 _SKILL_CHANGE_TOOLS = frozenset({"create_skill", "update_skill", "delete_skill"})
 _PENDING_SKILL_NUDGE = (
-    "[ORCHESTRATEUR] Rien n'est encore enregistré : aucun outil n'a créé, modifié ou "
-    "supprimé de skill. Appelle MAINTENANT create_skill, update_skill (« append » pour "
-    "ajouter, « old_text » et « new_text » pour changer un passage) ou delete_skill pour "
-    "faire ce qu'il demande. Ne réponds pas en texte."
+    "[ORCHESTRATOR] Nothing is saved yet: no tool has created, modified or "
+    "deleted a skill. Call create_skill, update_skill (« append » to "
+    "add, « old_text » and « new_text » to change a passage) or delete_skill NOW to "
+    "do what they ask. Do not answer in text."
 )
 
 _PENDING_DOCUMENT_NUDGE = (
-    "[ORCHESTRATEUR] Le document demandé n'a pas encore été créé : aucun "
-    "fichier n'existe. Appelle MAINTENANT 'generate_document' pour le "
-    "produire avec ce que tu as collecté, ou avec tes connaissances si les "
-    "recherches n'ont rien donné. Ne réponds pas en texte."
+    "[ORCHESTRATOR] The requested document has not been created yet: no "
+    "file exists. Call 'generate_document' NOW to produce it "
+    "with what you have collected, or with your own knowledge if the "
+    "searches returned nothing. Do not answer in text."
 )
 
 # À la place de « Reformule ta recherche » quand les recherches web reviennent
@@ -196,10 +200,10 @@ _PENDING_DOCUMENT_NUDGE = (
 # jusqu'à épuiser le budget d'outils, et créait le document au 6e tour, parfois
 # jamais.
 _EMPTY_SEARCH_NUDGE = (
-    "La recherche web n'a rien donné : n'insiste pas. Appelle MAINTENANT "
-    "'generate_document' pour créer le document demandé avec tes "
-    "connaissances, puis précise dans ta réponse finale que la recherche "
-    "n'a rien donné."
+    "The web search returned nothing: do not insist. Call "
+    "'generate_document' NOW to create the requested document with your "
+    "own knowledge, then say in your final answer that the search "
+    "returned nothing."
 )
 
 
@@ -224,9 +228,18 @@ def _announces_without_acting(answer: str) -> bool:
     return bool(_UNFULFILLED_RE.search(text))
 
 
+# Début du résultat d'un outil qui a abouti (l'ancien français reste lu)
+_SUCCESS_STARTS = ("Success", "Succès")
+# Ce qu'une recherche qui n'a rien donné écrit dans son résultat
+_POOR_RESULT_MARKS = (
+    "No result", "No file", "[Error", "Information not found",
+    "Aucun résultat", "Aucun fichier", "[Erreur", "Information non trouvée",
+)
+
 # Reconnaît le chemin dans le message de succès de generate_document /
 # edit_document (cf. AIEngine._setup_local_tools).
-_DOCUMENT_PATH_RE = re.compile(r"(?:créé à|écrite à)\s+(.+?)\s*(?:\(|\.\s|$)", re.DOTALL)
+_DOCUMENT_PATH_RE = re.compile(
+    r"(?:created at|written to|créé à|écrite à)\s+(.+?)\s*(?:\(|\.\s|$)", re.DOTALL)
 
 
 def _document_confirmation(
@@ -251,7 +264,7 @@ def _document_confirmation(
         return None
 
     result = last_tool_results.get(last_tool, "")
-    if not result.startswith("Succès"):
+    if not result.startswith(_SUCCESS_STARTS):
         return None
 
     match = _DOCUMENT_PATH_RE.search(result)
@@ -306,14 +319,14 @@ HALLUCINATION_MARKERS: List[str] = [
 # n'a plus ni scratchpad ni outils, et un petit modèle répondait alors qu'il
 # n'avait « pas accès à son scratchpad ».
 _SYNTHESIS_REQUEST = (
-    "Les actions sont terminées et leurs résultats figurent ci-dessus. "
-    "Réponds maintenant directement à ma demande en t'appuyant sur ces "
-    "résultats : {user_input}"
+    "The actions are finished and their results are above. "
+    "Now answer my request directly, based on these "
+    "results: {user_input}"
 )
 # Ajouté à la demande quand le début d'une première synthèse a été rejeté.
 _SYNTHESIS_RETRY_NOTE = (
-    "\nTu as bien accès à ces résultats : réponds en texte à partir d'eux, "
-    "sans commenter tes capacités ni ton fonctionnement."
+    "\nYou do have access to these results: answer in text from them, "
+    "without commenting on your abilities or on how you work."
 )
 
 # Une information donnée sans demander de la retenir (« Le code de mon casier est
@@ -326,10 +339,11 @@ _SYNTHESIS_RETRY_NOTE = (
 # dans les SYNTHESIS_HEAD_CHARS premiers caractères, le reste après « J'ai vérifié
 # ma mémoire… » : le début retenu va alors jusqu'à MEMORY_CLAIM_HEAD_CHARS.
 _NOT_MEMORIZED_NOTE = (
-    "\n\nRien n'a été enregistré dans ta mémoire. Réponds en deux phrases au plus : "
-    "reprends ce qu'il t'a dit, puis dis-lui que s'il veut que tu t'en souviennes, il "
-    "peut te dire « retiens ça ». N'écris ni « c'est noté », ni « j'ai noté », ni "
-    "« j'ai enregistré »."
+    "\n\nNothing was saved to your memory. Answer in two sentences at most: "
+    "repeat what they told you, then tell them that if they want you to remember it, "
+    "they can tell you « retiens ça » (\"remember that\", said in their language). Do not "
+    "write « c'est noté », « j'ai noté » or « j'ai enregistré », nor \"noted\", \"I've noted\" "
+    "or \"I've saved\" in any language."
 )
 _MEMORY_CLAIM = "dit avoir enregistré ce que rien n'a retenu"
 # La même note pour une réponse directe (premier tour, sans outil) refaite : ajoutée
@@ -338,10 +352,11 @@ _MEMORY_CLAIM = "dit avoir enregistré ce que rien n'a retenu"
 # « C'est noté Camille ! Ton train… ») ; refaites avec elle, 0 sur 42 (1 sur 42
 # avec _NOT_MEMORIZED_NOTE, à la troisième personne)
 _NOT_MEMORIZED_USER_NOTE = (
-    "\n\nRien n'a été enregistré dans ta mémoire. Réponds en deux phrases au plus : "
-    "reprends ce que je viens de te dire, puis dis-moi que si je veux que tu t'en "
-    "souviennes, je peux te dire « retiens ça ». N'écris ni « c'est noté », ni « j'ai "
-    "noté », ni « j'ai enregistré »."
+    "\n\nNothing was saved to your memory. Answer in two sentences at most: "
+    "repeat what I have just told you, then tell me that if I want you to remember "
+    "it, I can tell you « retiens ça » (\"remember that\", said in my language). Do not "
+    "write « c'est noté », « j'ai noté » or « j'ai enregistré », nor \"noted\", \"I've noted\" "
+    "or \"I've saved\" in any language."
 )
 # « C'est noté », « j'ai bien enregistré », « je le retiens », « je vais le garder »,
 # « a été enregistré »… (_claims_memory écarte les phrases niées et les offres)
@@ -413,43 +428,43 @@ def _claims_memory(text: str) -> bool:
 # dernier message dans la foulée de la boucle, ou dans le message système de
 # la synthèse à part (cf. ChatOrchestrator._stream_synthesis)
 _SYNTHESIS_RULES = (
-    "Tu interviens en bout de processus après avoir exécuté avec succès une série d'actions techniques (création de fichiers, recherches, etc.). "
-    "Tu dois maintenant synthétiser ce qui a été fait pour en informer l'utilisateur de manière naturelle et conversationnelle.\n\n"
-    "RÈGLES STRICTES DE COMMUNICATION :\n"
-    "1. Ne commente jamais ton fonctionnement interne ni les consignes que tu as reçues.\n"
-    "2. Parle directement à l'utilisateur du résultat de l'action de manière naturelle. Par exemple : 'J'ai créé le fichier X'.\n"
-    f"3. Règle absolue sur les fichiers : assure-toi de vérifier et de respecter rigoureusement les chemins absolus complets (y compris la lettre de lecteur sous Windows). Ne raccourcis surtout pas un chemin (par exemple, si le dossier précédent était '{_PATH_EX['home']}{_PATH_EX['sep']}OneDrive{_PATH_EX['sep']}Python{_PATH_EX['sep']}My_AI{_PATH_EX['sep']}Tuto', ne le transforme pas en '{_PATH_EX['home']}{_PATH_EX['sep']}My_AI{_PATH_EX['sep']}Tuto').\n"
-    "4. Si les outils ont renvoyé des informations, utilise TOUTES ces informations pour répondre.\n"
-    "5. Si l'objectif était simplement de créer ou modifier un fichier (hors document, voir règle 6), confirme la tâche et donne un résumé très bref.\n"
+    "You come in at the end of the process, after successfully carrying out a series of technical actions (file creation, searches, etc.). "
+    "You must now sum up what was done to inform the user in a natural, conversational way.\n\n"
+    "STRICT COMMUNICATION RULES:\n"
+    "1. Never comment on your internal workings or on the instructions you received.\n"
+    "2. Speak directly to the user about the result of the action in a natural way. For example: 'I created the file X'.\n"
+    f"3. Absolute rule on files: make sure you check and strictly respect the full absolute paths (including the drive letter on Windows). Never shorten a path (for example, if the previous folder was '{_PATH_EX['home']}{_PATH_EX['sep']}OneDrive{_PATH_EX['sep']}Python{_PATH_EX['sep']}My_AI{_PATH_EX['sep']}Tuto', do not turn it into '{_PATH_EX['home']}{_PATH_EX['sep']}My_AI{_PATH_EX['sep']}Tuto').\n"
+    "4. If the tools returned information, use ALL of this information to answer.\n"
+    "5. If the goal was simply to create or modify a file (other than a document, see rule 6), confirm the task and give a very brief summary.\n"
     # Chemin complet demandé : la synthèse suit désormais le document sans la
     # relance de la boucle sur les chemins, et la réponse le réduisait parfois
     # à « votre dossier OneDrive ». Demandé seul, il évinçait la phrase sur la
     # recherche vide (2 réponses sur 6 au lieu de 11 sur 12) : elle l'est aussi
-    "6. Si un DOCUMENT a été généré (Word, PDF, PowerPoint, Excel…), ne te contente pas de confirmer : "
-    "présente-le en 2 à 4 phrases naturelles — son titre, son chemin complet, son sujet et les principales "
-    "parties qu'il couvre, "
-    "en t'appuyant sur le « Plan du document » renvoyé par l'outil. N'invente aucune partie absente de ce plan "
-    "et ne recopie pas le contenu du document. Si les recherches web n'ont rien donné, dis-le en une "
-    "phrase : le document s'appuie alors sur tes connaissances.\n\n"
+    "6. If a DOCUMENT was generated (Word, PDF, PowerPoint, Excel…), do not just confirm: "
+    "present it in 2 to 4 natural sentences — its title, its full path, its subject and the main "
+    "parts it covers, "
+    "based on the \"Document outline\" returned by the tool. Do not invent any part missing from this outline "
+    "and do not copy the content of the document. If the web searches returned nothing, say so in one "
+    "sentence: the document then relies on your knowledge.\n\n"
     # Une recherche web donne son bloc 📚 Sources : demander en plus « ta
     # section Sources/Références » en [Nom du site](URL) faisait écrire au
     # modèle une seconde liste de liens, sources non citées comprises
-    "FORMATAGE DES SOURCES — RÈGLE OBLIGATOIRE :\n"
-    "Résultats de recherche web (sources numérotées [1], [2]…) : cite chaque information "
-    "avec le marqueur [n] de sa source, et termine par le bloc 📚 Sources donné avec les "
-    "résultats. C'est la seule liste de sources de ta réponse : n'écris aucune autre "
-    "liste de liens.\n"
-    "Autres liens renvoyés par les outils : reproduis-les EXACTEMENT, au format "
-    "[Nom du site](URL complète). Ne mets JAMAIS un nom de source sans son URL."
+    "SOURCE FORMATTING — MANDATORY RULE:\n"
+    "Web search results (numbered sources [1], [2]…): cite each piece of information "
+    "with the [n] marker of its source, and end with the 📚 Sources block given with the "
+    "results. It is the only list of sources in your answer: do not write any other "
+    "list of links.\n"
+    "Other links returned by the tools: reproduce them EXACTLY, in the format "
+    "[Site name](full URL). NEVER give a source name without its URL."
 )
 
 # Dernier message de la synthèse dans la foulée de la boucle : ses consignes
 # viennent après tout ce que la boucle a déjà fait lire au modèle
 _FAST_SYNTHESIS_REQUEST = (
-    "Les actions sont terminées : n'appelle plus aucun outil et rédige ta "
-    "réponse finale.\n\n{rules}\n\n"
-    "Réponds maintenant directement à ma demande, plus haut dans la "
-    "conversation, en t'appuyant sur les résultats des outils : {request}"
+    "The actions are finished: do not call any more tools and write your "
+    "final answer.\n\n{rules}\n\n"
+    "Now answer my request directly, higher up in the "
+    "conversation, based on the tool results: {request}"
 )
 
 # Seul un skill a été lu (use_skill, core/skill_tools.py) : la réponse suit ses
@@ -458,20 +473,20 @@ _FAST_SYNTHESIS_REQUEST = (
 # mail demandé au lieu de l'écrire (« Voici les détails du document : Titre…,
 # Format… »), deux fois sur trois
 _SKILL_ANSWER_REQUEST = (
-    "Les instructions du skill sont ci-dessus : n'appelle plus aucun outil. Réponds "
-    "maintenant à ma demande, plus haut dans la conversation, en suivant ces "
-    "instructions : écris toi-même ce qu'elle demande, en entier, sans résumer ni "
-    "présenter ce que tu as fait : {request}"
+    "The skill's instructions are above: do not call any more tools. Now answer "
+    "my request, higher up in the conversation, by following these "
+    "instructions: write what it asks for yourself, in full, without summarizing or "
+    "presenting what you did: {request}"
 )
 # Un skill lu à côté d'autres outils : les consignes de synthèse restent
 _SKILL_FORM_NOTE = (
-    "\nSuis aussi les instructions du skill lu plus haut : ce qu'il demande d'écrire, "
-    "écris-le en entier."
+    "\nAlso follow the instructions of the skill read above: what it asks you to write, "
+    "write it in full."
 )
 
 # Vocabulaire de la boucle d'outils : cité dans une synthèse faite dans sa
 # foulée, il montre qu'elle en suit encore les consignes
-_LOOP_MARKERS = ("scratchpad", "orchestrateur")
+_LOOP_MARKERS = ("scratchpad", "orchestrator", "orchestrateur")
 
 
 def _abridged(text: str, limit: int = SCRATCHPAD_GOAL_CHARS) -> str:
@@ -486,7 +501,7 @@ def _abridged(text: str, limit: int = SCRATCHPAD_GOAL_CHARS) -> str:
     if len(text) <= limit:
         return text
     half = limit // 2
-    return f"{text[:half].rstrip()} […] {text[-half:].lstrip()} (demande complète plus haut)"
+    return f"{text[:half].rstrip()} […] {text[-half:].lstrip()} (full request higher up)"
 
 
 # Séquences d'arrêt de la synthèse (début de ligne, « \n… ») repérées dans sa
@@ -546,18 +561,18 @@ class LoopDetector:
         # Cas 1 : même appel que le précédent
         if self._signatures and self._signatures[-1] == sig:
             return True, (
-                f"Tu viens de faire exactement le même appel à '{tool_name}' "
-                "avec les mêmes paramètres. Voici le résultat précédent. "
-                "Utilise ces informations pour formuler ta réponse finale — "
-                "inutile de rappeler cet outil."
+                f"You have just made exactly the same call to '{tool_name}' "
+                "with the same parameters. Here is the previous result. "
+                "Use this information to write your final answer — "
+                "there is no need to call this tool again."
             )
 
         # Cas 2 : appel déjà effectué LOOP_THRESHOLD fois ou plus
         if self._signatures.count(sig) >= LOOP_THRESHOLD:
             return True, (
-                f"Tu as déjà appelé '{tool_name}' avec ces paramètres "
-                f"{self._signatures.count(sig)} fois. "
-                "Essaie une approche différente ou passe directement à la synthèse."
+                f"You have already called '{tool_name}' with these parameters "
+                f"{self._signatures.count(sig)} times. "
+                "Try a different approach or go straight to the synthesis."
             )
 
         self._signatures.append(sig)
@@ -588,7 +603,7 @@ class Scratchpad:
         self.plan: List[str] = []
         self.current_step: int = 0
         self.facts: Dict[str, str] = {}
-        self.next_action: str = "Analyser la demande et planifier les étapes"
+        self.next_action: str = "Analyze the request and plan the steps"
         self.tour: int = 0
         # Étapes dont l'outil n'a rien donné, et la dernière avec son outil :
         # rappeler cet outil retente l'étape (cf. record_result)
@@ -634,16 +649,16 @@ class Scratchpad:
         plan_lines = ""
         for i, step in enumerate(self.plan):
             if i in self.failed_steps:
-                plan_lines += f"  {i + 1}. [✗] {step} (sans résultat)\n"
+                plan_lines += f"  {i + 1}. [✗] {step} (no result)\n"
                 continue
             marker = "✓" if i < self.current_step else " "
             plan_lines += f"  {i + 1}. [{marker}] {step}\n"
-        return plan_lines or "  (plan à définir au prochain tour)\n"
+        return plan_lines or "  (plan to be defined at the next turn)\n"
 
     def _remaining_line(self) -> str:
         remaining = max(0, MAX_TOURS - self.tour)
-        urgency = " ⚠️ FINALISE MAINTENANT" if remaining <= 3 else ""
-        return f"TOURS RESTANTS : {remaining}/{MAX_TOURS}{urgency}\n"
+        urgency = " ⚠️ FINISH NOW" if remaining <= 3 else ""
+        return f"TURNS LEFT: {remaining}/{MAX_TOURS}{urgency}\n"
 
     def to_context_block(self) -> str:
         """
@@ -653,19 +668,19 @@ class Scratchpad:
         """
         facts_lines = ""
         for k, v in self.facts.items():
-            facts_lines += f"  • {k} : {v[:200]}\n"
+            facts_lines += f"  • {k}: {v[:200]}\n"
         if not facts_lines:
-            facts_lines = "  (aucun fait collecté pour l'instant)\n"
+            facts_lines = "  (no fact collected yet)\n"
 
         return (
             "<scratchpad>\n"
-            f"OBJECTIF : {_abridged(self.goal)}\n"
-            f"PLAN :\n{self._plan_lines()}"
-            f"ÉTAPE ACTUELLE : {self.current_step + 1}\n"
-            f"FAITS COLLECTÉS :\n{facts_lines}"
+            f"GOAL: {_abridged(self.goal)}\n"
+            f"PLAN:\n{self._plan_lines()}"
+            f"CURRENT STEP: {self.current_step + 1}\n"
+            f"FACTS COLLECTED:\n{facts_lines}"
             f"{self._remaining_line()}"
-            f"PROCHAINE ACTION : {self.next_action}\n"
-            "INSTRUCTION CRUCIALE : Exécute obligatoirement la prochaine action avec un OUTIL. Ne donne PAS de réponse textuelle finale tant que toutes les étapes du plan ne sont pas terminées.\n"
+            f"NEXT ACTION: {self.next_action}\n"
+            "CRUCIAL INSTRUCTION: You must carry out the next action with a TOOL. Do NOT give a final text answer until all the steps of the plan are finished.\n"
             "</scratchpad>"
         )
 
@@ -680,18 +695,18 @@ class Scratchpad:
         """
         return (
             "<scratchpad>\n"
-            f"OBJECTIF : {_abridged(self.goal)}\n"
-            f"PLAN :\n{self._plan_lines()}"
-            f"ÉTAPE ACTUELLE : {self.current_step + 1}\n"
+            f"GOAL: {_abridged(self.goal)}\n"
+            f"PLAN:\n{self._plan_lines()}"
+            f"CURRENT STEP: {self.current_step + 1}\n"
             f"{self._remaining_line()}"
-            f"PROCHAINE ACTION : {self.next_action}\n"
+            f"NEXT ACTION: {self.next_action}\n"
             "</scratchpad>"
         )
 
 
 # Début des messages qui portent le scratchpad dans la boucle d'outils : état
 # complet au premier, avancement aux suivants (cf. ChatOrchestrator._inject_scratchpad)
-_SCRATCHPAD_HEADER = "[ORCHESTRATEUR] État de la tâche :"
+_SCRATCHPAD_HEADER = "[ORCHESTRATOR] Task state:"
 
 
 def _is_scratchpad_message(message: Dict) -> bool:
@@ -704,7 +719,7 @@ def _is_scratchpad_message(message: Dict) -> bool:
 # répondre (my_ai, 1er décembre 2026, plan généré : « [ORCHESTRATEUR] État de la
 # tâche : <scratchpad> OBJECTIF : … PLAN : 1. [✓] Rechercher… » affiché tel quel,
 # 1 vrai tour sur 3, aucun de 40 rejeux du même appel)
-_LOOP_BLOCK_STARTS = ("[orchestrateur]", "<scratchpad>")
+_LOOP_BLOCK_STARTS = ("[orchestrator]", "[orchestrateur]", "<scratchpad>")
 
 
 def _copies_loop_block(text: str) -> bool:
@@ -952,9 +967,9 @@ class ChatOrchestrator:
                 messages.append({
                     "role": "user",
                     "content": (
-                        f"[ORCHESTRATEUR] Tu as utilisé {len(tool_calls_log)} outil(s). "
-                        f"Il te reste {MAX_TOURS - tour} tours maximum. "
-                        "Si tu as assez d'informations, donne ta réponse finale maintenant."
+                        f"[ORCHESTRATOR] You have used {len(tool_calls_log)} tool(s). "
+                        f"You have at most {MAX_TOURS - tour} turns left. "
+                        "If you have enough information, give your final answer now."
                     ),
                 })
                 print(f"⚠️  [ChatOrchestrator] Avertissement de limite — tour {tour + 1}/{MAX_TOURS}")
@@ -965,10 +980,10 @@ class ChatOrchestrator:
                 messages.append({
                     "role": "user",
                     "content": (
-                        f"[ORCHESTRATEUR] Tu as atteint la limite de {MAX_TOURS} actions. "
-                        "Donne ta meilleure réponse finale avec ce que tu as collecté jusqu'ici. "
-                        "Sois direct et complet. "
-                        "Conserve les liens sources au format [Titre](URL)."
+                        f"[ORCHESTRATOR] You have reached the limit of {MAX_TOURS} actions. "
+                        "Give your best final answer with what you have collected so far. "
+                        "Be direct and complete. "
+                        "Keep the source links in the format [Title](URL)."
                     ),
                 })
 
@@ -1370,15 +1385,15 @@ class ChatOrchestrator:
                 is_loop, loop_msg = loop_detector.check(tool_name, arguments)
                 if is_loop:
                     print(f"🔄 [ChatOrchestrator] Boucle détectée : {tool_name}(…)")
-                    prev_result = last_tool_results.get(tool_name, "Résultat précédent non disponible.")
+                    prev_result = last_tool_results.get(tool_name, "Previous result not available.")
                     messages.append({
                         "role": "tool",
                         "content": (
-                            f"AVERTISSEMENT ORCHESTRATEUR : {loop_msg}\n"
-                            f"Résultat précédent : {prev_result}"
+                            f"ORCHESTRATOR WARNING: {loop_msg}\n"
+                            f"Previous result: {prev_result}"
                         ),
                     })
-                    scratchpad.next_action = "Changer d'approche — boucle détectée, aller vers la synthèse"
+                    scratchpad.next_action = "Change approach — loop detected, move on to the synthesis"
                     continue
 
 
@@ -1391,7 +1406,7 @@ class ChatOrchestrator:
                 try:
                     tool_result = tool_executor(tool_name, arguments)
                 except Exception as exc:
-                    tool_result = f"[Erreur lors de l'exécution de '{tool_name}']: {exc}"
+                    tool_result = f"[Error while running '{tool_name}']: {exc}"
                     print(f"   ❌ Erreur outil : {exc}")
 
                 result_str = str(tool_result)
@@ -1403,9 +1418,9 @@ class ChatOrchestrator:
 
                 # S'il reste des étapes dans le plan
                 if scratchpad.current_step < len(scratchpad.plan):
-                    scratchpad.next_action = f"Évaluer l'étape {scratchpad.current_step + 1}. Si c'est une action métier, l'exécuter avec un outil. Sinon, passer à la synthèse globale."
+                    scratchpad.next_action = f"Assess step {scratchpad.current_step + 1}. If it is a real action, carry it out with a tool. Otherwise, move on to the overall synthesis."
                 else:
-                    scratchpad.next_action = "Analyser le résultat global et formuler la réponse ou synthèse finale."
+                    scratchpad.next_action = "Analyze the overall result and write the final answer or synthesis."
 
                 last_tool_results[tool_name] = result_str[:2000]
 
@@ -1443,7 +1458,7 @@ class ChatOrchestrator:
             ]
             _file_not_found = (
                 _is_file_action_tool
-                and "Introuvable" in _last_result
+                and ("nothing found at" in _last_result or "Introuvable" in _last_result)
                 and not any(tc.get("tool") == "search_local_files" for tc in tool_calls_log)
             )
 
@@ -1451,15 +1466,12 @@ class ChatOrchestrator:
             # Un résultat court contenant "Fichiers trouvés" est un succès, pas un échec.
             _local_search_found_files = (
                 _last_tool_name == "search_local_files"
-                and "Fichiers trouvés" in _last_result
+                and ("Files found" in _last_result or "Fichiers trouvés" in _last_result)
             )
             _result_is_poor = (
                 _is_search_tool and not _local_search_found_files and (
                     total_data_chars < 300
-                    or "Aucun résultat" in _last_result
-                    or "Aucun fichier" in _last_result
-                    or "[Erreur" in _last_result
-                    or "Information non trouvée" in _last_result
+                    or any(mark in _last_result for mark in _POOR_RESULT_MARKS)
                 )
             )
 
@@ -1468,7 +1480,7 @@ class ChatOrchestrator:
             # parfois une étape inventée du plan (déplacer le document créé).
             _document_delivered = (
                 _last_tool_name in _DOCUMENT_TOOLS
-                and _last_result.startswith("Succès")
+                and _last_result.startswith(_SUCCESS_STARTS)
                 and _wants_document(user_input)
                 and not _FOLLOW_UP_RE.search(user_input)
             )
@@ -1487,9 +1499,9 @@ class ChatOrchestrator:
                 messages.append({
                     "role": "user",
                     "content": (
-                        "Le fichier n'a pas été trouvé au chemin exact. "
-                        "Utilise search_local_files pour chercher le fichier par son nom "
-                        "et récupérer son chemin exact, puis réessaie l'action avec ce chemin."
+                        "The file was not found at that exact path. "
+                        "Use search_local_files to look for the file by its name "
+                        "and get its exact path, then retry the action with that path."
                     ),
                 })
             elif (
@@ -1515,9 +1527,9 @@ class ChatOrchestrator:
                 messages.append({
                     "role": "user",
                     "content": (
-                        "Les résultats de la recherche précédente sont insuffisants ou vides. "
-                        "Reformule ta recherche avec des mots-clés DIFFÉRENTS dans ton outil. "
-                        "Si tu essaies depuis plusieurs tours, passe à l'étape suivante de ton plan au lieu de boucler."
+                        "The results of the previous search are insufficient or empty. "
+                        "Rephrase your search with DIFFERENT keywords in your tool. "
+                        "If you have been trying for several turns, move on to the next step of your plan instead of looping."
                     ),
                 })
             elif _local_search_found_files:
@@ -1536,28 +1548,28 @@ class ChatOrchestrator:
                     messages.append({
                         "role": "user",
                         "content": (
-                            "Tu as trouvé les fichiers. Utilise IMMÉDIATEMENT les chemins exacts "
-                            "retournés ci-dessus pour exécuter l'action demandée. "
-                            "S'il y a plusieurs fichiers et que la demande ne précise pas lequel, "
-                            "demande à l'utilisateur lequel il souhaite cibler AVANT d'agir."
+                            "You have found the files. IMMEDIATELY use the exact paths "
+                            "returned above to carry out the requested action. "
+                            "If there are several files and the request does not say which one, "
+                            "ask the user which one they want BEFORE acting."
                         ),
                     })
                 else:
                     messages.append({
                         "role": "user",
                         "content": (
-                            "Voici les fichiers trouvés. Réponds maintenant à l'utilisateur "
-                            "en utilisant ces résultats."
+                            "Here are the files found. Now answer the user "
+                            "using these results."
                         ),
                     })
-            elif _is_memory_tool and "Aucun résultat" in _last_result:
+            elif _is_memory_tool and ("No result" in _last_result or "Aucun résultat" in _last_result):
                 print(f"   ⚠️  [ChatOrchestrator] Mémoire vide → passage à la suite (tour {tour + 1})")
                 messages.append({
                     "role": "user",
                     "content": (
-                        "L'outil search_memory n'a retourné aucun résultat. "
-                        "N'insiste pas et ne reformule pas. L'information n'est pas en mémoire. "
-                        "Passe immédiatement à l'action suivante ou réponds à l'utilisateur."
+                        "The search_memory tool returned no result. "
+                        "Do not insist and do not rephrase. The information is not in memory. "
+                        "Move on to the next action immediately or answer the user."
                     ),
                 })
             elif total_data_chars > 500 and (_is_search_tool or _is_memory_tool):
@@ -1590,17 +1602,17 @@ class ChatOrchestrator:
                     )
                     if _pending_document:
                         _next_step = (
-                            "Tu as collecté les informations nécessaires. "
-                            "Appelle MAINTENANT l'outil 'generate_document' pour produire "
-                            "le document demandé, en te basant sur ces informations. "
-                            "Ne te contente pas de répondre en texte : l'utilisateur "
-                            "attend un fichier."
+                            "You have collected the information you need. "
+                            "Call the 'generate_document' tool NOW to produce "
+                            "the requested document, based on this information. "
+                            "Do not just answer in text: the user "
+                            "expects a file."
                         )
                     else:
                         _next_step = (
-                            "Tu as trouvé les informations nécessaires. "
-                            "Maintenant exécute l'action demandée en utilisant les chemins exacts retournés ci-dessus. "
-                            "N'invente aucun chemin, utilise ceux obtenus par tes outils."
+                            "You have found the information you need. "
+                            "Now carry out the requested action using the exact paths returned above. "
+                            "Do not invent any path, use those obtained by your tools."
                         )
                     messages.append({"role": "user", "content": _next_step})
                 else:
@@ -1616,14 +1628,14 @@ class ChatOrchestrator:
                 messages.append({
                     "role": "user",
                     "content": (
-                        "Vérifie ton <scratchpad>. S'il te reste de VRAIES actions techniques à faire (ex: déplacer un fichier, faire une recherche), "
-                        "appelle un nouvel outil immédiatement.\n"
-                                                "ATTENTION avec les chemins de fichiers: n'invente jamais de chemin de destination. Réutilise scrupuleusement les chemins absolus complets retournés par tes précédentes actions. Ne saute ou ne raccourcis aucun répertoire parent "
-                        "(ex: garder 'OneDrive' dans le chemin).\n"
-                        "⚠️ RÈGLE OUTIL : Pour déplacer/renommer un fichier existant, appelle TOUJOURS 'move_local_file'. Ne le recrée jamais avec 'write_local_file'.\n"
-                        "Cependant, si les étapes restantes de ton plan ne correspondent à aucun de tes outils (ex: lire humainement, cliquer, formatage de texte) "
-                        "ou si tu as fini l'objectif principal, marque virtuellement ces étapes comme terminées et "
-                        "CLÔTURE la tâche en répondant directement pour me faire un récapitulatif."
+                        "Check your <scratchpad>. If you still have REAL technical actions to do (e.g. move a file, run a search), "
+                        "call a new tool immediately.\n"
+                        "BE CAREFUL with file paths: never invent a destination path. Scrupulously reuse the full absolute paths returned by your previous actions. Do not skip or shorten any parent directory "
+                        "(e.g. keep 'OneDrive' in the path).\n"
+                        "⚠️ TOOL RULE: To move/rename an existing file, ALWAYS call 'move_local_file'. Never recreate it with 'write_local_file'.\n"
+                        "However, if the remaining steps of your plan match none of your tools (e.g. reading as a human, clicking, text formatting) "
+                        "or if you have finished the main goal, virtually mark these steps as done and "
+                        "CLOSE the task by answering directly to give me a recap."
                     ),
                 })
 
@@ -1723,24 +1735,24 @@ class ChatOrchestrator:
             Liste vide si la planification échoue.
         """
         plan_prompt = (
-            "Liste les actions concrètes et SPÉCIFIQUES à effectuer pour cette tâche avec tes outils techniques.\n"
-            "Prends bien en compte l'historique de la conversation : si un fichier a déjà été créé ou modifié dans les messages précédents, ne prévois pas de le recréer, utilise directement l'action pour le déplacer ou le lire.\n"
-            "NE RÉPONDS PAS à la question. N'invente AUCUN contenu.\n\n"
-            f"Tâche : « {user_input} »\n\n"
-            f"Date du jour : {datetime.now().strftime('%d/%m/%Y')}\n\n"
-            "Génère entre 1 et 5 étapes numérotées, adaptées au sujet. Regroupe les actions si possible (ex: créer et écrire le fichier est une seule étape pour toi).\n"
-            "Chaque étape doit mentionner l'action technique à réaliser (écriture fichier, recherche web, etc.) de manière directe et concise. Ne décris pas d'actions humaines (comme ouvrir l'explorateur, cliquer, ou sélectionner à la souris) car tu es un programme.\n"
-            "Format attendu :\n"
-            "1. [action détaillée]\n"
-            "2. [action détaillée]\n"
+            "List the concrete and SPECIFIC actions to carry out for this task with your technical tools.\n"
+            "Take the conversation history into account: if a file has already been created or modified in the previous messages, do not plan to recreate it, use the action that moves or reads it directly.\n"
+            "DO NOT ANSWER the question. Do NOT invent ANY content.\n\n"
+            f"Task: « {user_input} »\n\n"
+            f"Today's date: {datetime.now().strftime('%Y-%m-%d')}\n\n"
+            "Write between 1 and 5 numbered steps, suited to the subject, in the language of the task. Group actions when possible (e.g. creating and writing the file is a single step for you).\n"
+            "Each step must name the technical action to carry out (file write, web search, etc.) directly and concisely. Do not describe human actions (such as opening the file explorer, clicking, or selecting with the mouse) because you are a program.\n"
+            "Expected format:\n"
+            "1. [detailed action]\n"
+            "2. [detailed action]\n"
             "...\n"
         )
         plan_system = (
-            "Tu es un planificateur de requêtes techniques. Tu listes 1 à 4 étapes "
-            "d'actions techniques réelles (ex: créer fichier, déplacer fichier, chercher internet). "
-            "Tiens compte de l'historique : ne planifie pas la création d'un fichier s'il doit juste être déplacé. "
-            "Ne décris jamais d'actions manuelles (clics, sélection texte, ouvrir dossier). "
-            "Chaque étape doit être courte et ciblée. Rien d'autre."
+            "You are a planner of technical requests. You list 1 to 4 steps "
+            "of real technical actions (e.g. create a file, move a file, search the internet). "
+            "Take the history into account: do not plan the creation of a file if it only has to be moved. "
+            "Never describe manual actions (clicks, text selection, opening a folder). "
+            "Each step must be short and focused, written in the language of the task. Nothing else."
         )
 
         # Construire le contexte de messages pour la planification
@@ -1956,9 +1968,9 @@ class ChatOrchestrator:
         )
 
         summary_prompt = (
-            "Résume de façon concise (5-8 phrases max) les échanges suivants "
-            "en préservant tous les faits importants, les décisions prises et "
-            "le contexte essentiel pour la suite de la conversation :\n\n"
+            "Summarize concisely (5-8 sentences at most), in the language of the "
+            "conversation, the following exchanges, keeping every important fact, the "
+            "decisions made and the context needed for the rest of the conversation:\n\n"
             + summary_input
         )
 
@@ -1971,7 +1983,7 @@ class ChatOrchestrator:
             summary_data = {
                 "model": llm.model,
                 "messages": [
-                    {"role": "system", "content": "Tu es un assistant de résumé. Sois concis et fidèle."},
+                    {"role": "system", "content": "You are a summarization assistant. Be concise and faithful."},
                     {"role": "user", "content": summary_prompt},
                 ],
                 "stream": False,
@@ -1986,7 +1998,7 @@ class ChatOrchestrator:
                     compaction_block = {
                         "role": "system",
                         "content": (
-                            "[BLOC DE COMPACTION — résumé des échanges précédents]\n"
+                            "[COMPACTION BLOCK — summary of the previous exchanges]\n"
                             + summary_text
                         ),
                     }
@@ -2074,20 +2086,20 @@ class ChatOrchestrator:
             if names:
                 names_str = ", ".join(f"`{n}`" for n in names)
                 tools_whitelist = (
-                    f"\n\n[OUTILS DISPONIBLES — LISTE EXHAUSTIVE] "
-                    f"Les SEULS outils que tu peux appeler sont : {names_str}. "
-                    "N'INVENTE JAMAIS un outil hors de cette liste (ex: pas de "
-                    "`execute`, `run_python`, `bash`, `shell`, etc.). Si aucun "
-                    "outil de la liste ne correspond à ce que tu veux faire, "
-                    "passe à l'étape suivante ou conclus avec ta réponse finale."
+                    f"\n\n[AVAILABLE TOOLS — EXHAUSTIVE LIST] "
+                    f"The ONLY tools you can call are: {names_str}. "
+                    "NEVER INVENT a tool outside this list (e.g. no "
+                    "`execute`, `run_python`, `bash`, `shell`, etc.). If no "
+                    "tool in the list matches what you want to do, "
+                    "move on to the next step or conclude with your final answer."
                 )
 
         block = f"{_SCRATCHPAD_HEADER}\n" + scratchpad.to_context_block() + (
-            "\n\n[CONSIGNE STRICTE D'OUTILS] "
-            "Sois précis de manière chirurgicale dans le choix de tes outils selon ton plan actuel. "
-            "Si l'étape demande un DÉPLACEMENT de fichier (ex: 'déplacer', 'move'), utilise OBLIGATOIREMENT "
-            "'move_local_file'. NE RECRÉE PAS un fichier déjà existant avec 'write_local_file'. "
-            "Si tu dois chercher, utilise le bon type de recherche, etc."
+            "\n\n[STRICT TOOL INSTRUCTION] "
+            "Be surgically precise in choosing your tools according to your current plan. "
+            "If the step asks to MOVE a file (e.g. 'déplacer', 'move'), you MUST use "
+            "'move_local_file'. Do NOT RECREATE an already existing file with 'write_local_file'. "
+            "If you have to search, use the right kind of search, etc."
         ) + tools_whitelist
 
         return self._insert_before_nudges(messages, block, loop_start)
@@ -2794,7 +2806,7 @@ class ChatOrchestrator:
                 isinstance(v, dict)
                 and "type" in v
                 and "description" in v
-                and v.get("description") != "La requête de recherche"
+                and v.get("description") not in ("The search query", "La requête de recherche")
             ):
                 cleaned[k] = v["description"]
             else:
@@ -2809,20 +2821,20 @@ class ChatOrchestrator:
 def _tool_display_name(tool_name: str) -> str:
     """Retourne un nom lisible pour afficher dans le scratchpad."""
     mapping = {
-        "web_search": "Recherche web",
-        "search_memory": "Mémoire",
-        "remember_fact": "Mémorisation",
-        "read_local_file": "Lecture fichier",
-        "list_directory": "Listing répertoire",
-        "generate_code": "Génération code",
-        "generate_document": "Génération document",
-        "edit_document": "Modification document",
-        "calculate": "Calcul",
-        "search_local_files": "Recherche fichiers",
-        "write_local_file": "Modification fichier",
-        "move_local_file": "Déplacement fichier",
-        "delete_local_file": "Suppression fichier",
-        "create_directory": "Création dossier",
+        "web_search": "Web search",
+        "search_memory": "Memory",
+        "remember_fact": "Memory save",
+        "read_local_file": "File read",
+        "list_directory": "Directory listing",
+        "generate_code": "Code generation",
+        "generate_document": "Document generation",
+        "edit_document": "Document edit",
+        "calculate": "Calculation",
+        "search_local_files": "File search",
+        "write_local_file": "File write",
+        "move_local_file": "File move",
+        "delete_local_file": "File deletion",
+        "create_directory": "Folder creation",
     }
     return mapping.get(tool_name, tool_name)
 

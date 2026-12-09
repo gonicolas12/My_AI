@@ -146,17 +146,17 @@ def base_name(name: str) -> str:
 
 
 def _when(created: str) -> str:
-    """« 17/11/2026 à 11:19 » d'une date ISO ; "" si elle est illisible."""
+    """« 2026-11-17 11:19 » d'une date ISO ; "" si elle est illisible."""
     try:
-        return datetime.fromisoformat(str(created)).strftime("%d/%m/%Y à %H:%M")
+        return datetime.fromisoformat(str(created)).strftime("%Y-%m-%d %H:%M")
     except (TypeError, ValueError):
         return ""
 
 
 def document_label(doc: Dict[str, Any]) -> str:
-    """« « rapport.pdf » — ajouté à la main le 17/11/2026 à 11:19 », ou
-    « « projet/rapport.pdf » — fichier du dossier « projet », déposé le … »,
-    ou « … — joint au chat le … ».
+    """« « rapport.pdf » — added by hand on 2026-11-17 11:19 », ou
+    « « projet/rapport.pdf » — file from the folder « projet », dropped on … »,
+    ou « … — attached to the chat on … ».
 
     Args:
         doc: document de MemoryStore.document_index, ou métadonnées d'un morceau
@@ -166,12 +166,12 @@ def document_label(doc: Dict[str, Any]) -> str:
     folder = doc.get("folder")
     when = _when(doc.get("created", ""))
     if folder:
-        origin = f"fichier du dossier « {folder} », déposé"
+        origin = f"file from the folder « {folder} », dropped"
     elif doc.get("source") == "manual":
-        origin = "ajouté à la main"
+        origin = "added by hand"
     else:
-        origin = "joint au chat"
-    return f"« {name} » — {origin}" + (f" le {when}" if when else "")
+        origin = "attached to the chat"
+    return f"« {name} » — {origin}" + (f" on {when}" if when else "")
 
 
 def _names_file(doc: Dict[str, Any], query: str, words: str) -> bool:
@@ -280,9 +280,9 @@ def _shared_names(docs: List[Dict[str, Any]]) -> Dict[str, List[int]]:
 
 
 def _numbers(numbers: List[int]) -> str:
-    """« n° 1 et n° 2 », « n° 1, n° 2 et n° 3 »."""
-    parts = [f"n° {number}" for number in numbers]
-    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " et " + parts[-1]
+    """« No. 1 and No. 2 », « No. 1, No. 2 and No. 3 »."""
+    parts = [f"No. {number}" for number in numbers]
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
 
 
 def _same_names_warning(docs: List[Dict[str, Any]]) -> str:
@@ -291,9 +291,9 @@ def _same_names_warning(docs: List[Dict[str, Any]]) -> str:
     if not shared:
         return ""
     names = ", ".join(f"« {name} »" for name in shared)
-    return (f"⚠️ Plusieurs documents DIFFÉRENTS portent le même nom ({names}) : ne les "
-            "confonds pas. Si la question ne dit pas lequel (dossier, date), réponds pour "
-            "chacun en le désignant par son dossier ou sa date, ou demande lequel.")
+    return (f"⚠️ Several DIFFERENT documents have the same name ({names}): do not confuse "
+            "them. If the question does not say which one (folder, date), answer for "
+            "each one, identifying it by its folder or its date, or ask which one.")
 
 
 Passages = Callable[[str, str, int], str]
@@ -348,16 +348,16 @@ def _near_block(folders: List[Dict[str, Any]]) -> str:
         shown = ", ".join(files[:NEAR_FILES_SHOWN])
         more = f" … (+{len(files) - NEAR_FILES_SHOWN})" if len(files) > NEAR_FILES_SHOWN else ""
         when = _when(folder["created"])
-        described.append(f"« {folder['name']} »" + (f" (déposé le {when})" if when else "")
-                         + f", {len(files)} fichier(s) : {shown}{more}")
-    targets = " ou ".join(f"document=\"{folder['name']}\"" for folder in folders)
+        described.append(f"« {folder['name']} »" + (f" (dropped on {when})" if when else "")
+                         + f", {len(files)} file(s): {shown}{more}")
+    targets = " or ".join(f"document=\"{folder['name']}\"" for folder in folders)
     # Pas de « termine ta réponse par… » : my_ai ne le suivait qu'une fois sur trois ; la
     # fenêtre signale elle-même ce dossier sous la réponse (unmentioned_near_folders)
-    return ("À SAVOIR : la mémoire (fenêtre Mémoire, onglet Documents) contient aussi un "
-            "dossier au nom proche de celui de la question : " + " ; ".join(described)
-            + ". La question ne dit pas si elle parle de lui ou d'un dossier du disque : ne "
-            "les confonds pas. S'il s'agit de lui, lis-le avec l'outil search_memory, "
-            f"{targets} (sans citer l'outil dans ta réponse).")
+    return ("NOTE: the memory (Memory window, Documents tab) also contains a "
+            "folder whose name is close to the one in the question: " + "; ".join(described)
+            + ". The question does not say whether it means that folder or a folder on the "
+            "disk: do not confuse them. If it means that folder, read it with the "
+            f"search_memory tool, {targets} (without mentioning the tool in your answer).")
 
 
 def _cites(text: str, name: str) -> bool:
@@ -399,25 +399,25 @@ def _documents_block(included: List[Any], others: int, query: str, budget: int,
     numbered = len(included) > 1
     sections = []
     for number, (doc, text) in enumerate(included, 1):
-        title = (f"Document n° {number} : " if numbered else "") + document_label(doc)
+        title = (f"Document No. {number}: " if numbered else "") + document_label(doc)
         sections.append(f"=== {title} ===\n{passages(text, query, share)}")
-    lines = ["DOCUMENTS DE LA MÉMOIRE NOMMÉS DANS LA QUESTION (fenêtre Mémoire, onglet "
-             "Documents) : leur contenu utile est ci-dessous, chacun sous son nom, son "
-             "dossier éventuel et sa date d'ajout. Réponds d'après eux."]
+    lines = ["MEMORY DOCUMENTS NAMED IN THE QUESTION (Memory window, Documents "
+             "tab): their useful content is below, each under its name, its "
+             "folder if any and the date it was added. Answer from them."]
     shared = _shared_names([doc for doc, _text in included])
     for name, numbers in shared.items():
-        lines.append(f"⚠️ {len(numbers)} documents DIFFÉRENTS s'appellent « {name} » "
-                     f"({_numbers(numbers)} ci-dessous) : ne les confonds pas, ne mélange "
-                     "pas leurs contenus.")
+        lines.append(f"⚠️ {len(numbers)} DIFFERENT documents are named « {name} » "
+                     f"({_numbers(numbers)} below): do not confuse them, do not mix "
+                     "their contents.")
     if others > 0:
-        lines.append(f"(+{others} autre(s) document(s) plus ancien(s) de ce nom, non montré(s).)")
+        lines.append(f"(+{others} other older document(s) with this name, not shown.)")
     block = "\n".join(lines) + "\n\n" + "\n\n".join(sections)
     for name, numbers in shared.items():
-        block += (f"\n\nRAPPEL : si la question ne précise pas lequel des {len(numbers)} "
-                  f"« {name} » (son dossier, « ajouté à la main », « joint au chat » ou sa "
-                  f"date), réponds pour les {len(numbers)}, l'un après l'autre, chacun sous "
-                  "un titre qui dit lequel c'est. Si elle le précise, réponds seulement "
-                  "d'après celui-là.")
+        block += (f"\n\nREMINDER: if the question does not specify which of the {len(numbers)} "
+                  f"« {name} » (its folder, « added by hand », « attached to the chat » or its "
+                  f"date), answer for all {len(numbers)}, one after the other, each under "
+                  "a heading that says which one it is. If it does specify, answer only "
+                  "from that one.")
     return block
 
 
@@ -430,13 +430,13 @@ def _folder_block(folder: Dict[str, Any], query: str,
     shown = ", ".join(files[:FOLDER_FILES_SHOWN])
     more = f" … (+{len(files) - FOLDER_FILES_SHOWN})" if len(files) > FOLDER_FILES_SHOWN else ""
     when = _when(folder["created"])
-    block = (f"DOSSIER DE LA MÉMOIRE NOMMÉ DANS LA QUESTION : « {folder['name']} »"
-             + (f" (déposé le {when})" if when else "")
-             + f", {len(files)} fichier(s) : {shown}{more}\n"
-             + "Il est dans la mémoire (fenêtre Mémoire, onglet Documents), pas sur le disque : "
-             + "réponds d'après ses fichiers et les extraits ci-dessous ; pour en lire plus : "
-             + f"outil search_memory, document=\"{folder['name']}\" (sans citer l'outil dans "
-             + "ta réponse).")
+    block = (f"MEMORY FOLDER NAMED IN THE QUESTION: « {folder['name']} »"
+             + (f" (dropped on {when})" if when else "")
+             + f", {len(files)} file(s): {shown}{more}\n"
+             + "It is in the memory (Memory window, Documents tab), not on the disk: "
+             + "answer from its files and the excerpts below; to read more of it: "
+             + f"search_memory tool, document=\"{folder['name']}\" (without mentioning the tool "
+             + "in your answer).")
     results = []
     if search is not None:
         try:
@@ -445,7 +445,7 @@ def _folder_block(folder: Dict[str, Any], query: str,
         except Exception:  # pylint: disable=broad-except
             results = []
     if results:
-        block += "\nExtraits les plus proches de la question :\n" + results_block(results)
+        block += "\nExcerpts closest to the question:\n" + results_block(results)
     return block
 
 
