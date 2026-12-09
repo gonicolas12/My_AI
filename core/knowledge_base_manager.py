@@ -1794,7 +1794,7 @@ class KnowledgeBaseManager:
         except (TypeError, ValueError):
             confidence = 1.0
         if confidence < 1.0:
-            line += f" (confiance: {int(confidence * 100)}%)"
+            line += f" (confidence: {int(confidence * 100)}%)"
         return line
 
     @staticmethod
