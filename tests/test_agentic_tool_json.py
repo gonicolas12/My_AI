@@ -193,6 +193,22 @@ def test_a_tool_without_arguments_shows_its_whole_call_in_the_prompt():
             'Input: (none) — call it with {"name": "get_active_editor", "input": {}}' in prompt)
 
 
+def test_edit_file_shows_the_order_of_its_input_with_an_example():
+    # old_string recopié avant new_string : écrit après, il était reconstitué de
+    # mémoire, altéré, et l'outil échouait
+    prompt = build_system_prompt("C:/projet")
+
+    assert ("Write its input in this order: path, then old_string copied exactly from the "
+            "file, then new_string. Example: "
+            '{"name": "edit_file", "input": {"path": "src/config.py", '
+            '"old_string": "MAX_RETRIES = 3", "new_string": "MAX_RETRIES = 5"}}') in prompt
+    # et l'exemple se lit comme un vrai appel
+    calls, broken = parse_tool_blocks(
+        '<tool_use>{"name": "edit_file", "input": {"path": "src/config.py", '
+        '"old_string": "MAX_RETRIES = 3", "new_string": "MAX_RETRIES = 5"}}</tool_use>')
+    assert broken == [] and calls[0]["input"]["old_string"] == "MAX_RETRIES = 3"
+
+
 def test_a_model_that_never_manages_stops_after_the_retries():
     executor_limit = AgenticExecutor.BROKEN_RETRY_LIMIT
     result, calls, _announced, seen = _run([UNREADABLE] * (executor_limit + 5))

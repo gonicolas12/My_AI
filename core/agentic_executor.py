@@ -83,10 +83,18 @@ AGENT_TOOLS: List[Dict[str, Any]] = [
     },
     {
         "name": "edit_file",
+        # L'ordre des clés et l'exemple : écrit d'abord, new_string obligeait le modèle
+        # à reconstituer old_string de mémoire, et il l'altérait (« cITIES_FILE ») ;
+        # l'outil échouait. Ajouter une fonction : extrait juste 11 fois sur 14 sans
+        # eux, 16 sur 16 avec (la consigne seule : 12 sur 16)
         "description": (
             "Replaces an exact string with another in an existing "
             "file. old_string MUST be unique in the file (or "
-            "pass replace_all=true). The user MUST approve."
+            "pass replace_all=true). The user MUST approve. "
+            "Write its input in this order: path, then old_string copied "
+            "exactly from the file, then new_string. Example: "
+            '{"name": "edit_file", "input": {"path": "src/config.py", '
+            '"old_string": "MAX_RETRIES = 3", "new_string": "MAX_RETRIES = 5"}}'
         ),
         "input_schema": {
             "path": "string (relative to the workspace)",
