@@ -243,6 +243,11 @@
       kind: 'tool', call_id: data.call_id, name: data.name, input: data.input || {},
       status: data.status, output: data.output, options: data.options,
     };
+    // Ce que montre la carte avec son accord (turn.js) : ce que change une modification
+    // de skill (preview), les fichiers d'un script comparés à ceux qui ont été validés
+    // (review). Sans eux, la carte n'avait que ses boutons jusqu'au rechargement
+    if (data.preview) fields.preview = data.preview;
+    if (data.review) fields.review = data.review;
     if (!part) {
       part = fields;
       reply.parts.push(part);
