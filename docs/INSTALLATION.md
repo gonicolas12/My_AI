@@ -19,6 +19,13 @@ My Personal AI est une **IA 100% locale** avec un système de contexte de **10 M
 > Python 3.12 (idem numpy 1.26.4). Sous Python 3.13+, `pip install` échoue.
 > `launch.sh` vérifie ce point et s'arrête avec un message explicite.
 > Apple Silicon, Windows et Linux ne sont pas concernés.
+>
+> D'autres paquets ne publient plus de wheel macOS x86_64 dans leurs dernières
+> versions : sur Mac Intel, `requirements.txt` les garde sur la dernière qui en
+> a une, sans quoi pip tenterait de compiler leurs sources. PyMuPDF reste en
+> 1.x, cryptography en 48.0.1, et bcrypt, tiré par chromadb (la mémoire), en
+> 5.0.0 : sa 5.1.0 du 1er décembre 2026 ne s'y installe qu'avec Rust 1.85 ou
+> plus.
 
 > ⚠️ **Python 3.10 et 3.15 : non pris en charge.** Python 3.10 est en fin de
 > vie depuis le 1er octobre 2026 : Pillow 13, websockets 17, PyMuPDF 2 et

@@ -169,6 +169,14 @@ numpy>=1.24.0,<2; platform_system == "Darwin" and platform_machine == "x86_64"
 transformers>=4.40,<5; platform_system == "Darwin" and platform_machine == "x86_64"
 sentence-transformers>=5.6.0,<6; platform_system == "Darwin" and platform_machine == "x86_64"
 peft>=0.4.0,<0.14; platform_system == "Darwin" and platform_machine == "x86_64"
+# bcrypt, tiré par chromadb (bcrypt>=4.0.1) : la 5.1.0 du 01/12/2026 ne publie
+# plus de wheel macOS x86_64 (arm64 seulement, macOS 11 ou plus). Sur Mac
+# Intel, pip choisirait son sdist et devrait le compiler (Rust 1.85 ou plus) ;
+# sans Rust, chromadb ne s'installe pas (« pip install -r requirements.txt »
+# échoue, et la mémoire démarre sans ChromaDB). Même cas que cryptography et
+# PyMuPDF : le Mac Intel reste sous la 5.1 (5.0.0, dernière wheel universal2).
+# Ailleurs, chromadb choisit sa version.
+bcrypt>=4.0.1,<5.1; platform_system == "Darwin" and platform_machine == "x86_64"
 
 # --- Windows / Linux / Apple Silicon ---
 # 2.6.0 : transformers 5.x désactive torch en dessous, sans le mettre à jour
