@@ -60,7 +60,12 @@ beautifulsoup4>=4.12.0
 # suivantes exigent Python 3.11.5 : sous 3.11.0 à 3.11.4, la ligne est ignorée
 # et la 2.10 reste installée, mais aucun de ces avis n'y est atteignable : My_AI
 # n'applique plus aucun combinateur descendant au HTML reçu, ni :has().
-soupsieve>=4.1.3; python_full_version >= "3.11.5"
+# 4.1.4 corrige GHSA-6c29-59v4-26r3 (01/12/2026, modéré) : un cache global
+# garde les noms et valeurs d'attributs mis en minuscules après la libération
+# de leur document, et ne borne que le nombre de ses entrées (512), pas leur
+# taille. My_AI n'applique ses sélecteurs qu'aux pages de résultats de
+# DuckDuckGo et de Yahoo : rien d'atteignable en pratique, borne d'hygiène.
+soupsieve>=4.1.4; python_full_version >= "3.11.5"
 # lxml 6.2.0 corrige quatre avis du 27/11/2026 (GHSA-59qx-3jjv-x996 et
 # GHSA-27mw-m39x-fm32 : iterparse() et XMLPullParser ; GHSA-23p9-v872-36p9 :
 # xmlfile() et htmlfile() avec CDATA ; GHSA-p8vp-2pg3-qf7w : fonction XPath
@@ -271,7 +276,15 @@ mcp>=1.30.0,<2
 # toute vérification du jeton). 0.165.0 ajoute les limites de taille du corps
 # (max_body_size) et des formulaires (form_limits), posées sur les envois du
 # Relay. Starlette 1.6 ou plus, Python 3.11 ou plus.
-fastapi>=0.165.0
+# 0.165.2 : OpenTelemetry 1.46.0 (04/12/2026) a rendu les arguments optionnels
+# de get_logger() nommés seulement et retiré son module privé _logs._internal ;
+# FastAPI 0.165.0 et 0.165.1, qui l'appellent par position, levaient alors une
+# TypeError à chaque requête (opentelemetry-python, issue #6017) : une
+# installation faite avant la 1.46.1, sortie le soir même, répondait 500
+# partout (fenêtre, Relay, API). La 0.165.2 corrige l'appel ; relevée ici, elle
+# répare ces installations au lancement suivant. Pas de borne haute sur
+# OpenTelemetry : la 1.46.1 accepte de nouveau les arguments par position.
+fastapi>=0.165.2
 # FastAPI 0.163.2 et suivants exigent opentelemetry-api 1.44 ou plus, mais le
 # SDK OpenTelemetry que tire chromadb fige l'API à sa propre version : sur une
 # installation existante (SDK 1.39.1), la mise à niveau au lancement ne

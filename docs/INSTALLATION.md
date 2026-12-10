@@ -209,7 +209,7 @@ aiohttp>=3.14.4           # Async HTTP (3.14.4 : 8 avis de sécurité corrigés)
 requests>=2.31.0          # HTTP requests
 certifi>=2026.11.20       # Autorités de certification de requests (hygiène : 49 racines retirées depuis la 2024.2.2)
 beautifulsoup4>=4.12.0    # Web scraping
-soupsieve>=4.1.3          # Sélecteurs CSS de beautifulsoup4 (4.1.3 : avis jusqu'au 20/11/2026 ; Python 3.11.5+)
+soupsieve>=4.1.4          # Sélecteurs CSS de beautifulsoup4 (4.1.4 : avis jusqu'au 01/12/2026 ; Python 3.11.5+)
 pyyaml>=6.0               # Configuration
 python-dotenv>=1.0.0      # Environment variables
 ```
@@ -242,7 +242,7 @@ python-bidi>=0.4.2       # Arabe des PDF : ordre de droite à gauche
 ```
 pywebview>=6.2           # Fenêtre native (WebView2 sous Windows, GTK ou Qt ailleurs)
 pythonnet>=3.1           # Pont .NET de pywebview, Windows (3.1 ou plus pour Python 3.14)
-fastapi>=0.165.0         # Serveur local de la fenêtre (127.0.0.1) ; 0.163.2 : GHSA-f56c-v883-vx8r
+fastapi>=0.165.2         # Serveur local de la fenêtre (127.0.0.1) ; 0.163.2 : GHSA-f56c-v883-vx8r ; 0.165.2 : OpenTelemetry 1.46
 opentelemetry-sdk>=1.44.0  # Relevé avec FastAPI pour chromadb (voir requirements.txt)
 uvicorn>=0.23.0          # Serveur ASGI
 pillow>=13.0.0           # Image processing (13.0.0 : une quarantaine d'avis corrigés)
@@ -344,7 +344,7 @@ pip install wmi
 
 ### Modules v7.0.0 (Optionnel — dégradation gracieuse si absents)
 ```
-fastapi>=0.165.0         # API REST locale
+fastapi>=0.165.2         # API REST locale
 uvicorn>=0.23.0          # Serveur ASGI pour FastAPI
 langdetect>=1.0.9        # Détection automatique de langue
 diskcache>=5.6.0         # Cache web persistant
@@ -353,7 +353,7 @@ reportlab>=4.0.0         # Export PDF des conversations
 
 ### My_AI Relay (Optionnel — accès mobile)
 ```
-fastapi>=0.165.0         # Serveur WebSocket Relay (partagé avec l'API REST) ; envois bornés avant lecture
+fastapi>=0.165.2         # Serveur WebSocket Relay (partagé avec l'API REST) ; envois bornés avant lecture
 uvicorn>=0.23.0          # Serveur ASGI (partagé avec l'API REST)
 qrcode[svg]>=7.4.2       # Génération du QR code d'accès
 requests>=2.31.0         # Téléchargement automatique de cloudflared
