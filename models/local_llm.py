@@ -644,6 +644,10 @@ class LocalLLM:
                         chunk = json.loads(raw_line)
                     except json.JSONDecodeError:
                         continue
+                    if chunk.get("error"):
+                        # Depuis Ollama 0.40.20, une erreur du parseur termine le flux
+                        # par {"error": …}, sans morceau de réponse ni « done »
+                        print(f"⚠️ [LocalLLM] generate_stream : erreur d'Ollama : {chunk['error']}")
                     msg = chunk.get("message", {})
                     # Thinking natif : Ollama renvoie les tokens de raisonnement
                     # dans message.thinking (champ séparé de message.content)
