@@ -1002,6 +1002,10 @@ class AgenticExecutor:
                         chunk = json.loads(raw_line)
                     except json.JSONDecodeError:
                         continue
+                    if chunk.get("error"):
+                        # Depuis Ollama 0.40.20, une erreur du parseur termine le flux
+                        # par {"error": …}, sans morceau de réponse ni « done »
+                        logger.warning("Erreur d'Ollama dans le flux : %s", chunk["error"])
                     msg = chunk.get("message", {})
                     token = msg.get("content", "")
                     if not token:

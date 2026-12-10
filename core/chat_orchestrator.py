@@ -303,6 +303,17 @@ if TENACITY_AVAILABLE:
     )(_resilient_post)
 
 
+def _report_stream_error(where: str, chunk: Dict[str, Any]) -> None:
+    """Écrit dans la console l'erreur d'un fragment {"error": …} d'un flux d'Ollama.
+
+    Depuis Ollama 0.40.20, une erreur du parseur (appel d'outil illisible…) ne
+    donne plus de morceau de réponse : le flux se termine par {"error": …},
+    sans « done ». Le tour revenait vide sans que la cause paraisse.
+    """
+    if chunk.get("error"):
+        print(f"⚠️  [ChatOrchestrator] {where} : erreur d'Ollama : {chunk['error']}")
+
+
 # Marqueurs d'hallucination dans la réponse finale
 HALLUCINATION_MARKERS: List[str] = [
     "je n'ai pas accès",
@@ -1815,6 +1826,7 @@ class ChatOrchestrator:
                         chunk = json.loads(raw_line)
                     except json.JSONDecodeError:
                         continue
+                    _report_stream_error("plan", chunk)
 
                     token: str = chunk.get("message", {}).get("content", "")
                     if token:
@@ -2265,6 +2277,7 @@ class ChatOrchestrator:
                         chunk_data = json.loads(raw_line)
                     except json.JSONDecodeError:
                         continue
+                    _report_stream_error("smart_stream", chunk_data)
 
                     msg = chunk_data.get("message", {})
 
@@ -2666,6 +2679,7 @@ class ChatOrchestrator:
                         chunk_data = json.loads(raw_line)
                     except json.JSONDecodeError:
                         continue
+                    _report_stream_error("synthèse", chunk_data)
 
                     msg = chunk_data.get("message", {})
 
