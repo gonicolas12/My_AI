@@ -110,6 +110,44 @@ def test_cryptography_stays_48_on_intel_macs_only():
         assert not specifier.contains("49.0.0") and not specifier.contains("48.0.1")
 
 
+def test_bcrypt_stays_below_5_1_on_intel_macs_only():
+    # bcrypt, tiré par chromadb (bcrypt>=4.0.1) : la 5.1.0 du 01/12/2026 n'a plus
+    # de wheel macOS x86_64, pip compilerait le sdist (Rust 1.85 ou plus).
+    # 5.0.0, dernière wheel universal2.
+    intel = _line("Mac Intel", "bcrypt").specifier
+    assert intel.contains("5.0.0") and intel.contains("4.0.1")
+    assert not intel.contains("5.1.0") and not intel.contains("4.0.0")
+    for platform_name in ("Windows", "Linux", "Mac Apple Silicon"):
+        # Rien ailleurs : la 5.1.0 y a ses wheels, chromadb choisit sa version
+        assert "bcrypt" not in [r.name.lower() for r in _active(platform_name)]
+
+
+BCRYPT_INTEL = 'bcrypt>=4.0.1,<5.1; platform_system == "Darwin" and platform_machine == "x86_64"'
+
+
+@pytest.mark.parametrize("platform_name, installed, expected", [
+    # Mac Intel sans bcrypt (installation neuve, ou chromadb resté en échec faute
+    # de Rust) : la ligne part dans le même appel de pip que chromadb
+    ("Mac Intel", None, [BCRYPT_INTEL]),
+    ("Mac Intel", "4.3.0", []),
+    ("Mac Intel", "5.0.0", []),
+    # 5.1.0 compilée depuis le sdist : ramenée à la 5.0.0, comme cryptography 49
+    ("Mac Intel", "5.1.0", [BCRYPT_INTEL]),
+    ("Windows", None, []),
+    ("Windows", "5.1.0", []),
+    ("Linux", "5.1.0", []),
+    ("Mac Apple Silicon", "5.1.0", []),
+])
+def test_bcrypt_line_at_launch(monkeypatch, platform_name, installed, expected):
+    environment = default_environment()
+    environment.update(PLATFORMS[platform_name])
+    monkeypatch.setattr(markers, "default_environment", lambda: dict(environment))
+    monkeypatch.setattr(sync, "_installed_versions",
+                        lambda: {} if installed is None else {"bcrypt": installed})
+    missing = [line for line in sync.unsatisfied_requirements(TEXT) if line.startswith("bcrypt")]
+    assert missing == expected
+
+
 @pytest.mark.parametrize("platform_name", PLATFORMS)
 def test_soupsieve_4_1_3_from_python_3_11_5(platform_name):
     # GHSA-mmhr-3c5m-f64f corrigé en 4.0, les avis des 18 et 20/11/2026 en 4.1.3 ;
