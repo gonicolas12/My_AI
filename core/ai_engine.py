@@ -4097,6 +4097,22 @@ Que voulez-vous que je fasse pour vous ?""",
             parts.append(named_block(named))
         return "\n\n".join(part for part in parts if part)
 
+    def _skill_called_as_tool(self, tool_name: str) -> Optional[str]:
+        """Nom du skill quand le modèle appelle un skill activé comme s'il était un
+        outil (« pdf-outils » au lieu de use_skill) : un nom qu'aucun outil ne porte.
+        Le vrai modèle le faisait 3 fois sur 144 en voulant lire le skill. None sinon."""
+        if not _SKILLS_AVAILABLE or not tool_name or tool_name in SKILL_TOOL_NAMES:
+            return None
+        knows = getattr(self.mcp_manager, "knows_tool", None)
+        if not callable(knows) or knows(tool_name):
+            return None
+        library = self._skills()
+        try:
+            skill = library.get(tool_name) if library is not None else None
+        except Exception:  # pylint: disable=broad-except
+            return None
+        return skill.name if skill is not None and skill.enabled else None
+
     def _run_skill_tool(self, tool_name: str, arguments: Dict[str, Any], on_tool_call=None,
                         on_tool_result=None, on_tool_confirm=None, on_skill=None,
                         on_document=None, is_interrupted_callback=None) -> str:
@@ -4599,6 +4615,11 @@ Que voulez-vous que je fasse pour vous ?""",
             def tool_executor(tool_name: str, arguments: dict) -> str:
                 if is_interrupted_callback and is_interrupted_callback():
                     return "[Interrupted by the user]"
+                # Un skill appelé comme un outil (« pdf-outils » au lieu de use_skill) :
+                # c'est sa lecture que le modèle voulait ; il recevait « Unknown tool »
+                skill_name = self._skill_called_as_tool(tool_name)
+                if skill_name:
+                    tool_name, arguments = "use_skill", {"name": skill_name}
                 if tool_name in SKILL_TOOL_NAMES:
                     return self._run_skill_tool(tool_name, arguments, on_tool_call,
                                                 on_tool_result, on_tool_confirm, on_skill,

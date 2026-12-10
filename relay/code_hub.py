@@ -106,6 +106,9 @@ _WORKSPACE_LINE = re.compile(r"^- (.+?) \(.*\)$", re.MULTILINE)
 
 # Outils exécutés sur le PC (mémoire de My_AI), quand la mémoire est disponible
 HOST_TOOLS = tuple(tool["name"] for tool in MEMORY_TOOLS)
+# Outils que la conversation Code connaît : ceux de l'extension, de la mémoire et des skills
+_KNOWN_TOOL_NAMES = frozenset([tool["name"] for tool in AGENT_TOOLS] + list(HOST_TOOLS)
+                              + list(SKILL_TOOL_NAMES))
 # Suppression d'un skill par le modèle : accord demandé sur sa carte (VS Code, page
 # Code, téléphone), refusée faute de réponse dans ce délai (s)
 _SKILL_APPROVAL_TIMEOUT = 300.0
@@ -1339,8 +1342,25 @@ class _HubTools:
                     f"{_clip(text, MODEL_TEXT_MAX)}")
         return None
 
+    def _skill_called_as_tool(self, name: str) -> Optional[str]:
+        """Nom du skill quand le modèle appelle un skill activé comme s'il était un
+        outil (« pdf-outils » au lieu de use_skill), skills offerts à cette réponse et
+        aucun outil de ce nom ; None sinon (l'extension répondait « outil inconnu »)."""
+        if (self._skills is None or "use_skill" not in self._run.host_tools
+                or name in _KNOWN_TOOL_NAMES):
+            return None
+        try:
+            skill = self._skills.get(name)
+        except Exception:  # pylint: disable=broad-except
+            return None
+        return skill.name if skill is not None and skill.enabled else None
+
     async def call(self, call_id: str, name: str, input_data: Dict[str, Any],
                    timeout: Optional[float] = None) -> Dict[str, Any]:
+        skill_name = self._skill_called_as_tool(name)
+        if skill_name:
+            # C'est la lecture du skill que le modèle voulait
+            return await self._skill(call_id, "use_skill", {"name": skill_name})
         if name in SKILL_TOOL_NAMES and name in self._run.host_tools and self._skills is not None:
             return await self._skill(call_id, name,
                                      input_data if isinstance(input_data, dict) else {})

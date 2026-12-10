@@ -148,6 +148,11 @@ _RUN = ("Runs a script of a skill (« python scripts/controler.py fiche.json » 
 
 _FILES_LIST = {"type": "array", "items": {"type": "string"}}
 
+# « name » de use_skill reste un texte libre. Essayé, pas gardé (2026-12-10) : les noms des
+# skills activés en enum ; demandes qui devaient lire un skill 15 sur 24 contre 14, voisines
+# 16 sur 16 des deux côtés, et les outils (en tête du prompt qu'Ollama garde en cache)
+# changeraient à chaque skill ajouté, renommé ou désactivé. Le vrai modèle ne choisissait
+# jamais le mauvais skill (111 appels) : il oubliait d'en lire un.
 CHAT_TOOLS: List[Dict[str, Any]] = [
     {"type": "function", "function": {
         "name": "use_skill", "description": _USE,
@@ -343,7 +348,11 @@ def prompt_block(library: Optional[SkillLibrary]) -> str:
     enabled = [skill for skill in skills if skill.enabled]
     # « Tes skills » : à « Quels skills as-tu ? », le vrai modèle répondait plus souvent
     # « Je ne possède pas de skills… » sous « Skills de l'utilisateur » (bonnes réponses :
-    # 8 sur 9, contre 14 sur 18)
+    # 8 sur 9, contre 14 sur 18). Essayé, pas gardé (2026-12-10) : « call use_skill FIRST,
+    # before any other tool and even if you could do the task without it… A question about
+    # the same topic is not such a task » ; demandes qui devaient lire un skill, 30 sur 48
+    # contre 27 avec celle-ci (16/24 puis 14/24 : du bruit), demandes voisines 24 sur 24
+    # des deux côtés. Mesures : docs/SKILLS.md
     intro = ("Your skills: know-how that the user saved in My_AI. "
              "When a request matches the description of one of them, read its "
              "instructions with use_skill before answering, then follow them. "

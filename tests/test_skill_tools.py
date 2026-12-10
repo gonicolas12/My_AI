@@ -783,6 +783,23 @@ def _tools(*names):
     return [{"type": "function", "function": {"name": name}} for name in names]
 
 
+def test_a_skill_called_as_a_tool_is_read_with_use_skill(lib):
+    """Le vrai modèle appelait parfois « pdf-outils » comme un outil, au lieu de
+    use_skill : un nom qu'aucun outil ne porte, celui d'un skill activé, se lit avec
+    use_skill. Un vrai outil, un nom inconnu ou un skill désactivé restent ce qu'ils sont."""
+    known = {"web_search", "read_local_file"}
+    engine = SimpleNamespace(_skills=lambda: lib,
+                             mcp_manager=SimpleNamespace(knows_tool=known.__contains__))
+    find = AIEngine._skill_called_as_tool  # pylint: disable=protected-access
+    lib.create("pdf-outils", MAIL, STEPS)
+    assert find(engine, "pdf-outils") == "pdf-outils"
+    assert find(engine, "pdf_outils") == "pdf-outils"  # écrit autrement
+    assert find(engine, "web_search") is None and find(engine, "use_skill") is None
+    assert find(engine, "inconnu") is None
+    lib.set_enabled("pdf-outils", False)
+    assert find(engine, "pdf-outils") is None
+
+
 def test_engine_hides_the_skill_tools_when_no_skill_exists(lib):
     engine = _engine(lib)
     tools = _tools("web_search", "calculate", *skill_tools.SKILL_TOOL_NAMES)
@@ -1277,6 +1294,28 @@ def test_code_reads_in_the_skill_a_file_the_project_lacks(hub, loop, lib, in_pro
     else:
         assert final.startswith("File « assets/modele.md » of the skill « fiche » (it is not")
         assert final.endswith("## {nom} [{ref}]")
+
+
+async def call_a_skill_as_a_tool(run):
+    call = {"call_id": "k1", "name": "commits", "input": {"file": "C:/projet/notes.md"}}
+    run["on_tool_call_announced"](call)
+    result = await run["tool_executor"].call(call_id="k1", name="commits",
+                                             input_data=call["input"])
+    run["on_tool_result"]("k1", result)
+    run["on_chunk"](result["content"], 1)
+    return result["content"]
+
+
+def test_code_reads_a_skill_called_as_a_tool(hub, loop, lib):
+    """« commits » appelé comme un outil, au lieu de use_skill : c'est sa lecture,
+    sur le PC (l'extension répondait « outil inconnu »)."""
+    lib.create("commits", MAIL, STEPS)
+    FakeExecutor.script = call_a_skill_as_a_tool
+    _link, vscode = connect_vscode(hub, loop)
+    hub.send("Écris le message de commit", "vscode")
+    wait_until(lambda: vscode.of("response"))
+    final = vscode.of("response")[-1]["message"]
+    assert "- Va droit au but" in final and not vscode.of("tool_use")
 
 
 @pytest.mark.parametrize("decision, kept", [("deny", True), ("allow-once", False)])
