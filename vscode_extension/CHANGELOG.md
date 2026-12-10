@@ -5,6 +5,21 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.5] — 2026-12-10
+
+Read a skill's scripts once, then only what changes.
+
+### Changed
+- **Skill scripts show their code, then what changed.** Before a skill's
+  script runs (`run_skill_script`), its tool card now shows the skill's files
+  compared with the ones you approved, each with its SHA-256 fingerprint.
+  The first time, the card shows the scripts' code. Once you allow it, My_AI
+  remembers those fingerprints: next time the card says nothing has changed
+  (the code is one click away), or shows what did, wherever the change came
+  from: the lines changed in a modified script, the code of a new one, the
+  files removed. A file that changes while the card is waiting runs nothing.
+  The card keeps this review in its details afterwards.
+
 ## [1.8.4] — 2026-12-09
 
 See what a skill change does before it is written.
