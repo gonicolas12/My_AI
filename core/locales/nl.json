@@ -375,6 +375,7 @@
   "prompts.emptyContent": "De inhoud mag niet leeg zijn.",
   "skills.created": "✅ Skill aangemaakt",
   "skills.saved": "✅ Skill opgeslagen",
+  "skills.restored": "✅ Vorige versie teruggezet",
   "skills.deleted": "🗑️ Skill verwijderd",
   "skills.imported": {
     "one": "✅ {count} skill geïmporteerd",
@@ -394,6 +395,7 @@
   "skills.error.noInstructions": "De skill '{name}' heeft geen instructies.",
   "skills.error.instructionsTooLong": "De instructies van de skill '{name}' zijn langer dan {max} tekens.",
   "skills.error.exists": "Er bestaat al een skill met de naam '{name}'.",
+  "skills.error.noPrevious": "De skill '{name}' heeft geen vorige versie.",
   "skills.error.fileTooBig": "'{source}': een bestand is groter dan {size} MB.",
   "skills.error.tooManyFiles": "'{source}' bevat meer dan {limit} bestanden.",
   "skills.error.tooBig": "'{source}' is groter dan {size} MB.",

@@ -1019,13 +1019,17 @@ function showConfirmCard(data) {
   var bubble = document.createElement('div');
   bubble.className = 'bubble';
   // Suppression d'un skill par le modèle : ni serveur, ni arguments, ni « toujours » ;
-  // lancement d'un script d'un skill : le script et ses arguments, ni « toujours »
+  // lancement d'un script d'un skill : le script et ses arguments, ni « toujours » ;
+  // modification d'un skill : ce qui change (turn.js), ni « toujours »
   var skill = data.kind === 'delete_skill';
   var script = data.kind === 'run_skill_script';
+  var update = data.kind === 'update_skill';
   var title = document.createElement('div');
   title.className = 'confirm-title';
   title.setAttribute('dir', 'auto');
-  if (script) {
+  if (update) {
+    title.textContent = T('confirm.updateSkill', { name: data.name || data.title || '?' });
+  } else if (script) {
     title.textContent = T('confirm.runScript', {
       script: data.tool || '?', name: data.name || data.title || '?'
     });
@@ -1035,7 +1039,16 @@ function showConfirmCard(data) {
       : T('confirm.title', { tool: data.title || data.tool || '?', server: data.server || '?' });
   }
   bubble.appendChild(title);
-  if (data.description && !script) {
+  if (update) {
+    var note = document.createElement('div');
+    note.className = 'confirm-desc';
+    note.setAttribute('dir', 'auto');
+    note.textContent = T('confirm.updateSkillNote');
+    bubble.appendChild(note);
+    if (data.preview && window.MyAITurn && window.MyAITurn.skillChange) {
+      bubble.appendChild(window.MyAITurn.skillChange(data.preview, T));
+    }
+  } else if (data.description && !script) {
     var description = document.createElement('div');
     description.className = 'confirm-desc';
     description.setAttribute('dir', 'auto');
@@ -1049,7 +1062,7 @@ function showConfirmCard(data) {
       : skill ? 'confirm.deleteSkillWarning' : 'confirm.destructive');
     bubble.appendChild(warning);
   }
-  var args = skill ? {} : (data.arguments || {});
+  var args = (skill || update) ? {} : (data.arguments || {});
   if (script) {
     var line = [data.tool || ''].concat(Array.isArray(args.args) ? args.args : []).join(' ');
     var command = document.createElement('pre');
@@ -1083,7 +1096,9 @@ function showConfirmCard(data) {
     actions.appendChild(button);
   }
   answer(T('confirm.deny'), 'secondary', false, false);
-  if (script) {
+  if (update) {
+    answer(T('confirm.updateSkillYes'), 'primary', true, false);
+  } else if (script) {
     answer(T('confirm.runScriptYes'), 'primary', true, false);
   } else if (skill) {
     answer(T('confirm.deleteSkillYes'), 'primary', true, false);
@@ -1092,7 +1107,7 @@ function showConfirmCard(data) {
     answer(T('confirm.once'), 'primary', true, false);
   }
   bubble.appendChild(actions);
-  card.innerHTML = (skill || script) ? '<div class="ai-icon">&#x1F9E9;</div>'
+  card.innerHTML = (skill || script || update) ? '<div class="ai-icon">&#x1F9E9;</div>'
     : '<div class="ai-icon">&#x1F50C;</div>';
   card.appendChild(bubble);
   messagesEl.appendChild(card);

@@ -369,6 +369,7 @@
   "prompts.emptyContent": "内容を空にすることはできません。",
   "skills.created": "✅ スキルを作成しました",
   "skills.saved": "✅ スキルを保存しました",
+  "skills.restored": "✅ 以前のバージョンに戻しました",
   "skills.deleted": "🗑️ スキルを削除しました",
   "skills.imported": {
     "other": "✅ スキルを {count} 件インポートしました"
@@ -386,6 +387,7 @@
   "skills.error.noInstructions": "スキル「{name}」に指示がありません。",
   "skills.error.instructionsTooLong": "スキル「{name}」の指示が {max} 文字を超えています。",
   "skills.error.exists": "「{name}」という名前のスキルはすでにあります。",
+  "skills.error.noPrevious": "スキル「{name}」には以前のバージョンがありません。",
   "skills.error.fileTooBig": "「{source}」：{size} MB を超えるファイルがあります。",
   "skills.error.tooManyFiles": "「{source}」には {limit} 個を超えるファイルがあります。",
   "skills.error.tooBig": "「{source}」は {size} MB を超えています。",

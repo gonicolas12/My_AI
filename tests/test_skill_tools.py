@@ -21,9 +21,9 @@ from core import skill_tools, skills
 from core.agentic_executor import build_system_prompt
 from core.ai_engine import AIEngine
 from core.chat_service import tool_label
-from core.skill_tools import (CHAT_TOOLS, CODE_TOOLS, REFUSED, call_skill_tool, command_skill,
-                              expand_command, mentions_skills, named_skills, prompt_block,
-                              wants_skill_tools)
+from core.skill_tools import (CHAT_TOOLS, CODE_TOOLS, REFUSED, REFUSED_UPDATE, call_skill_tool,
+                              command_skill, expand_command, mentions_skills, named_skills,
+                              prompt_block, wants_skill_tools)
 from interfaces.desktop.events import EventBus, validate_event
 from interfaces.desktop.server import DesktopServer
 from interfaces.desktop.skills import SkillsService
@@ -216,6 +216,43 @@ def test_a_skill_change_that_saved_nothing_is_asked_again():
     assert answer(True, [use, update, "C'est fait."]) == (["use_skill", "update_skill"], 0)
 
 
+@pytest.mark.parametrize("tool, result, more_tools", [
+    ("update_skill", REFUSED_UPDATE.format(name="revue-code"), False),
+    ("delete_skill", REFUSED.format(name="revue-code"), False),
+    ("run_skill_script", skill_tools.REFUSED_SCRIPT.format(script="s.py", name="revue-code"),
+     False),
+    ("update_skill", "Skill « revue-code » modified (instructions).", True),
+])
+def test_a_refused_skill_change_is_answered_without_another_tool(tool, result, more_tools):
+    """Modification, suppression ou script refusés : la réponse tout de suite. Avec la
+    relance « appelle un nouvel outil », le vrai modèle continuait 2 refus sur 6 (une
+    recherche web, deux nouvelles tentatives). Accepté, la boucle continue comme avant."""
+    from core.chat_orchestrator import ChatOrchestrator  # pylint: disable=import-outside-toplevel
+    import test_memory_chat as harness  # pylint: disable=import-error,import-outside-toplevel
+
+    offered = []
+    replies = [{"name": tool, "arguments": {"name": "revue-code"}}, "Voilà."]
+
+    def turn(**kwargs):
+        offered.append([item["function"]["name"] for item in kwargs["tools"] or []])
+        reply = replies.pop(0) if replies else "Voilà."
+        if isinstance(reply, dict):
+            return {"content": "", "tool_calls": [{"function": reply}], "streamed": False}
+        return {"content": reply, "tool_calls": [], "streamed": False}
+
+    orchestrator = ChatOrchestrator()
+    orchestrator._call_ollama_smart_stream = turn  # pylint: disable=protected-access
+    orchestrator._stream_synthesis = lambda **_kwargs: "Synthèse."  # pylint: disable=protected-access
+    orchestrator.run(
+        user_input="Dans le skill revue-code, ajoute une règle : vérifier les noms.",
+        tools=_tools("use_skill", "update_skill", "delete_skill", "web_search"),
+        tool_executor=lambda _name, _arguments: result,
+        llm=harness._LLM(), system_prompt="Tu es My_AI.",  # pylint: disable=protected-access
+        on_token=lambda _token: None, skill_change=True)
+    # Un seul appel au modèle avec ses outils, celui qui a demandé l'accord
+    assert (len(offered) > 1) is more_tools, offered
+
+
 def test_chat_and_code_tools_have_the_same_names():
     chat_names = [tool["function"]["name"] for tool in CHAT_TOOLS]
     assert chat_names == [tool["name"] for tool in CODE_TOOLS]
@@ -223,6 +260,11 @@ def test_chat_and_code_tools_have_the_same_names():
 
 
 # ── Exécution ────────────────────────────────────────────────────────────────
+def _update(lib, arguments, **kwargs):
+    """update_skill, la modification acceptée par l'utilisateur."""
+    return call_skill_tool(lib, "update_skill", arguments,
+                           confirm_update=lambda _skill, _preview: True, **kwargs)
+
 
 
 def test_use_create_update_delete(lib):
@@ -239,10 +281,10 @@ def test_use_create_update_delete(lib):
     file = call_skill_tool(lib, "use_skill", {"name": "relecture-contrat", "file": "clauses.md"})
     assert file.text.endswith("Clauses")
 
-    nothing = call_skill_tool(lib, "update_skill", {"name": "relecture-contrat"})
+    nothing = _update(lib, {"name": "relecture-contrat"})
     assert nothing.is_error
-    updated = call_skill_tool(lib, "update_skill", {"name": "relecture-contrat",
-                                                    "instructions": "- Lis deux fois"})
+    updated = _update(lib, {"name": "relecture-contrat",
+                            "instructions": "- Lis deux fois"})
     assert updated.action == "updated" and "instructions" in updated.text
     assert lib.get("relecture-contrat").description == "Relis un contrat"
 
@@ -508,24 +550,24 @@ def test_create_skill_keeps_the_files_joined_to_the_message(lib, tmp_path):
 def test_update_skill_adds_and_removes_files(lib, tmp_path):
     _fiche(lib)
     attached = skill_tools.Attachments(message=_attached(tmp_path, "tarifs.csv"))
-    added = call_skill_tool(lib, "update_skill", {"name": "fiche-produit",
-                                                  "files": ["references/tarifs.csv"]},
-                            attachments=attached)
+    added = _update(lib, {"name": "fiche-produit",
+                          "files": ["references/tarifs.csv"]},
+                    attachments=attached)
     assert added.action == "updated" and "files added: references/tarifs.csv" in added.text
     assert lib.get("fiche-produit").instructions == FICHE
     # Sans « files », ceux du message, avec le reste de la modification
-    appended = call_skill_tool(lib, "update_skill", {"name": "fiche-produit",
-                                                     "append": "4. Vérifie tarifs.csv."},
-                               attachments=attached)
+    appended = _update(lib, {"name": "fiche-produit",
+                             "append": "4. Vérifie tarifs.csv."},
+                       attachments=attached)
     assert "addition at the end" in appended.text and "files added: tarifs.csv" in appended.text
-    removed = call_skill_tool(lib, "update_skill", {"name": "fiche-produit",
-                                                    "remove_files": ["logo.png", "tarifs.csv"]})
+    removed = _update(lib, {"name": "fiche-produit",
+                            "remove_files": ["logo.png", "tarifs.csv"]})
     assert "files removed: logo.png, tarifs.csv" in removed.text
     files = [path for path, _size in lib.get("fiche-produit").files()]
     assert "logo.png" not in files and "references/tarifs.csv" in files
-    unknown = call_skill_tool(lib, "update_skill", {"name": "fiche-produit",
-                                                    "description": "Autre",
-                                                    "remove_files": ["absent.md"]})
+    unknown = _update(lib, {"name": "fiche-produit",
+                            "description": "Autre",
+                            "remove_files": ["absent.md"]})
     assert unknown.is_error and "nothing is modified" in unknown.text
     assert lib.get("fiche-produit").description != "Autre"
 
@@ -548,12 +590,12 @@ def test_update_adds_or_replaces_a_passage_and_keeps_the_rest(lib):
     steps = "\n".join(f"- Règle {index}" for index in range(1, 11))
     lib.create("guide", MAIL, steps)
 
-    added = call_skill_tool(lib, "update_skill", {"name": "guide", "append": "- Règle 11"})
+    added = _update(lib, {"name": "guide", "append": "- Règle 11"})
     assert added.action == "updated" and "addition at the end" in added.text
     assert lib.get("guide").instructions == steps + "\n- Règle 11"
 
-    replaced = call_skill_tool(lib, "update_skill", {"name": "guide", "old_text": "- Règle 3",
-                                                     "new_text": "- Règle trois"})
+    replaced = _update(lib, {"name": "guide", "old_text": "- Règle 3",
+                             "new_text": "- Règle trois"})
     assert "passage replaced" in replaced.text
     assert "- Règle trois" in lib.get("guide").instructions
     assert "- Règle 3\n" not in lib.get("guide").instructions
@@ -563,27 +605,154 @@ def test_update_adds_or_replaces_a_passage_and_keeps_the_rest(lib):
             ({"old_text": "- Règle 1", "new_text": "x"}, "appears 3 times"),  # 1, 10, 11
             ({"old_text": "- Règle 2"}, "Give « new_text »"),
             ({"append": "- Règle 12", "instructions": "- Tout"}, "not both")):
-        error = call_skill_tool(lib, "update_skill", {"name": "guide", **arguments})
+        error = _update(lib, {"name": "guide", **arguments})
         assert error.is_error and words in error.text, (arguments, error.text)
     before = lib.get("guide").instructions
 
-    shortened = call_skill_tool(lib, "update_skill", {"name": "guide",
-                                                      "instructions": "- Règle 11\n- Règle 12"})
+    shortened = _update(lib, {"name": "guide",
+                              "instructions": "- Règle 11\n- Règle 12"})
     assert shortened.is_error and shortened.text.startswith("[Modification refused]")
     assert "« append »" in shortened.text and lib.get("guide").instructions == before
     # Une règle reformulée (une ligne perdue) passe ; une réécriture demandée aussi
     reworded = before.replace("- Règle 5", "- Règle cinq")
-    assert not call_skill_tool(lib, "update_skill", {"name": "guide",
-                                                     "instructions": reworded}).is_error
-    rewritten = call_skill_tool(lib, "update_skill", {"name": "guide", "rewrite": "true",
-                                                      "instructions": "- Une seule règle"})
+    assert not _update(lib, {"name": "guide",
+                             "instructions": reworded}).is_error
+    rewritten = _update(lib, {"name": "guide", "rewrite": "true",
+                              "instructions": "- Une seule règle"})
     assert not rewritten.is_error and lib.get("guide").instructions == "- Une seule règle"
     # Tout le texte redonné dans append, puis la règle : seule la règle est ajoutée
-    again = call_skill_tool(lib, "update_skill", {"name": "guide",
-                                                  "append": "\n- Une seule règle\n- Une autre"})
+    again = _update(lib, {"name": "guide",
+                          "append": "\n- Une seule règle\n- Une autre"})
     assert not again.is_error and lib.get("guide").instructions == "- Une seule règle\n- Une autre"
-    same = call_skill_tool(lib, "update_skill", {"name": "guide", "append": "- Une autre"})
+    same = _update(lib, {"name": "guide", "append": "- Une autre"})
     assert same.is_error and "already in the instructions" in same.text
+
+
+def test_update_asks_with_what_changes_and_a_refusal_writes_nothing(lib):
+    """Chaque modification attend l'accord de l'utilisateur, qui voit d'abord ce qui
+    change : une consigne remplacée par une autre se voit avant d'être écrite. Sans
+    accord, rien n'est écrit ni gardé ; une demande qui ne change rien ne demande rien."""
+    steps = "\n".join(f"- Règle {index}" for index in range(1, 11))
+    lib.create("guide", MAIL, steps)
+    seen = []
+
+    def deny(skill, preview):
+        seen.append((skill.name, preview))
+        return False
+
+    refused = call_skill_tool(lib, "update_skill", {"name": "guide", "old_text": "- Règle 3",
+                                                    "new_text": "- Règle trois"},
+                              confirm_update=deny)
+    assert refused.is_error and refused.text == REFUSED_UPDATE.format(name="guide")
+    assert refused.text.startswith("[Call refused")  # échec, pour la boucle et la fenêtre
+    assert lib.get("guide").instructions == steps and lib.previous("guide") is None
+    name, preview = seen[0]
+    assert name == "guide" and preview["skill"] == "guide"
+    assert [(line["op"], line["text"]) for line in preview["lines"]] == [
+        ("same", "- Règle 1"), ("same", "- Règle 2"), ("del", "- Règle 3"),
+        ("add", "- Règle trois"), ("same", "- Règle 4"), ("same", "- Règle 5"), ("gap", "")]
+    assert (preview["removed"], preview["added"], preview["hidden"]) == (1, 1, 0)
+    assert preview["name"] is None and preview["description"] is None
+    assert preview["files_added"] == preview["files_replaced"] == preview["files_removed"] == []
+
+    # Personne pour répondre : refusé aussi
+    alone = call_skill_tool(lib, "update_skill", {"name": "guide", "append": "- Règle 11"})
+    assert alone.text == REFUSED_UPDATE.format(name="guide")
+    # Le même texte redonné avec une autre description : seule la description change
+    described = _update(lib, {"name": "guide", "description": "Autre", "instructions": steps})
+    assert described.text == "Skill « guide » modified (description)."
+    lib.update("guide", description=MAIL)
+    # Rien ne change : rien n'est demandé
+    same = call_skill_tool(lib, "update_skill", {"name": "guide", "old_text": "- Règle 4",
+                                                 "new_text": "- Règle 4"}, confirm_update=deny)
+    assert same.is_error and "as it is" in same.text and len(seen) == 1
+
+
+def test_the_preview_shows_name_description_files_and_cuts_long_changes(lib, tmp_path):
+    lib.create("long", MAIL, "\n".join(f"Ligne {index}" for index in range(200)))
+    lib.add_files("long", {"logo.png": b"png", "notes.md": b"n"})
+    attached = skill_tools.Attachments(message=_attached(tmp_path, "notes.md", "tarifs.csv"))
+    seen = []
+    call_skill_tool(lib, "update_skill", {
+        "name": "long", "new_name": "Très long", "description": "Autre description",
+        "rewrite": True, "instructions": "\n".join(f"Autre {index}" for index in range(200)),
+        "remove_files": ["logo.png"]}, attachments=attached,
+        confirm_update=lambda _skill, preview: seen.append(preview) or False)
+    preview = seen[0]
+    assert preview["name"] == {"before": "long", "after": "tres-long"}
+    assert preview["description"] == {"before": MAIL, "after": "Autre description"}
+    assert len(preview["lines"]) == skill_tools.PREVIEW_LINES_MAX
+    assert (preview["removed"], preview["added"], preview["hidden"]) == (200, 200, 320)
+    assert preview["files_added"] == ["tarifs.csv"] and preview["files_replaced"] == ["notes.md"]
+    assert preview["files_removed"] == ["logo.png"]
+    assert lib.get("long") is not None and lib.get("tres-long") is None
+
+
+def test_an_accepted_update_keeps_the_previous_version_and_it_comes_back(lib):
+    """Le skill tel qu'il était (texte et fichiers) est gardé avant la modification ; le
+    remettre garde à son tour la version qu'il remplace, nom compris."""
+    lib.create("guide", MAIL, "- Règle 1\n- Règle 2")
+    lib.add_files("guide", {"modele.md": b"Modele"})
+    skill_id = lib.get("guide").id
+    done = _update(lib, {"name": "guide", "new_name": "guide-v2", "append": "- Règle 3",
+                         "remove_files": ["modele.md"]})
+    assert done.action == "updated" and done.skill["name"] == "guide-v2"
+    kept = lib.previous("guide-v2")
+    assert (kept["name"], kept["description"], kept["by"]) == ("guide", MAIL, "chat")
+    assert kept["saved"]
+
+    restored = lib.restore_previous("guide-v2")
+    assert (restored.id, restored.name) == (skill_id, "guide")
+    assert restored.instructions == "- Règle 1\n- Règle 2"
+    assert [path for path, _size in restored.files()] == ["modele.md"]
+    assert (lib.previous("guide")["name"], lib.previous("guide")["by"]) == ("guide-v2",
+                                                                           "restore")
+    again = lib.restore_previous("guide")
+    assert (again.id, again.name) == (skill_id, "guide-v2")
+    assert again.instructions == "- Règle 1\n- Règle 2\n- Règle 3" and again.files() == []
+    assert [skill.name for skill in lib.list()] == ["guide-v2"]
+
+    # Un skill supprimé emporte sa version gardée ; un skill neuf n'en a pas
+    lib.delete("guide-v2")
+    assert not (lib.directory / skills.HISTORY_DIR / skill_id).exists()
+    lib.create("neuf", MAIL, "- Une règle")
+    assert lib.previous("neuf") is None
+    with pytest.raises(skills.SkillError, match="no previous version|pas de version"):
+        lib.restore_previous("neuf")
+
+
+def test_a_skill_changed_while_asking_is_not_overwritten(lib):
+    lib.create("guide", MAIL, "- Règle 1")
+
+    def meanwhile(skill, _preview):
+        lib.update(skill.name, instructions="- Règle 1\n- Ajout du panneau")
+        return True
+
+    late = call_skill_tool(lib, "update_skill", {"name": "guide", "append": "- Règle 2"},
+                           confirm_update=meanwhile)
+    assert late.is_error and "changed while" in late.text
+    assert lib.get("guide").instructions == "- Règle 1\n- Ajout du panneau"
+    assert lib.previous("guide") is None
+
+
+def test_the_chat_asks_before_a_change_with_its_preview(lib):
+    lib.create("guide", MAIL, "- Règle 1")
+    asked = []
+
+    def on_tool_confirm(info, details):
+        asked.append((info, details))
+        return "once"
+
+    text = skill_tools.run_for_chat(lib, "update_skill", {"name": "guide",
+                                                          "append": "- Règle 2"},
+                                    on_tool_confirm=on_tool_confirm)
+    info, details = asked[0]
+    assert (info["kind"], info["title"], info["destructive"], details) == (
+        "update_skill", "guide", False, {})
+    assert [(line["op"], line["text"]) for line in info["preview"]["lines"]] == [
+        ("same", "- Règle 1"), ("add", "- Règle 2")]
+    assert text.startswith("Skill « guide » modified")
+    assert lib.previous("guide")["by"] == "chat"
 
 
 def test_tool_errors_are_readable_by_the_model(lib):
@@ -920,6 +1089,26 @@ def test_deleting_a_skill_asks_the_window(chat):
     assert chat.engine.mcp_answers == ["once"]
 
 
+def test_changing_a_skill_asks_the_window_with_what_changes(chat):
+    """L'aperçu de la modification passe tel quel, à part des arguments (que la fenêtre
+    raccourcit)."""
+    preview = {"skill": "mail", "name": None, "description": None,
+               "lines": [{"op": "del", "text": "- Salue"}, {"op": "add", "text": "- Bonjour"}],
+               "hidden": 0, "removed": 1, "added": 1, "files_added": [],
+               "files_replaced": [], "files_removed": []}
+    info = {"kind": "update_skill", "server": "My_AI", "tool": "update_skill",
+            "title": "mail", "description": MAIL, "destructive": False, "preview": preview}
+    chat.engine.script = [("mcp_confirm", info, {}), ("token", "Bon.")]
+    chat.service.send("Dans le skill mail, dis Bonjour")
+    request = wait_for(chat.events, "confirm.request")[0]
+    validate_event(request)
+    view = request["payload"]
+    assert (view["kind"], view["name"], view["preview"]) == ("update_skill", "mail", preview)
+    chat.service.confirm(view["confirm_id"], False)
+    wait_for(chat.events, "assistant.done")
+    assert chat.engine.mcp_answers == ["deny"]
+
+
 # ── Conversation Code ────────────────────────────────────────────────────────
 
 
@@ -1114,6 +1303,51 @@ def test_code_deletes_a_skill_after_its_card_is_approved(hub, loop, lib, decisio
         assert final["output"].startswith("[Call refused")
 
 
+async def update_a_skill(run):
+    call = {"call_id": "u1", "name": "update_skill",
+            "input": {"name": "commits", "old_text": "- Va droit au but",
+                      "new_text": "- Fais court"}}
+    run["on_tool_call_announced"](call)
+    result = await run["tool_executor"].call(call_id="u1", name="update_skill",
+                                             input_data=call["input"])
+    run["on_tool_result"]("u1", result)
+    run["on_chunk"](result["content"], 1)
+    return result["content"]
+
+
+@pytest.mark.parametrize("decision, changed", [("deny", False), ("allow-once", True)])
+def test_code_shows_a_change_on_its_card_before_it_is_approved(hub, loop, lib, decision,
+                                                               changed):
+    """Conversation Code : l'aperçu est sur la carte de l'outil, avec Autoriser /
+    Refuser, sur les trois surfaces ; il y reste après la réponse."""
+    lib.create("commits", MAIL, STEPS)
+    FakeExecutor.script = update_a_skill
+    _link, vscode = connect_vscode(hub, loop)
+    phone = subscribe_phone(hub)
+
+    hub.send("Dans le skill commits, dis de faire court", "vscode")
+    wait_until(lambda: any(tool["status"] == "awaiting-approval"
+                           for tool in vscode.of("code_tool")))
+    asking = [tool for tool in phone.of("code_tool") if tool["status"] == "awaiting-approval"][0]
+    assert asking["options"] == ["allow-once", "deny"] and asking["host"] is True
+    assert [(line["op"], line["text"]) for line in asking["preview"]["lines"]
+            if line["op"] in ("del", "add")] == [("del", "- Va droit au but"),
+                                                 ("add", "- Fais court")]
+    assert lib.get("commits").instructions == STEPS  # rien d'écrit avant la réponse
+    assert hub.approve("u1", decision)
+    wait_until(lambda: phone.of("code_done"))
+
+    assert ("- Fais court" in lib.get("commits").instructions) is changed
+    assert (lib.previous("commits") is not None) is changed
+    final = phone.of("code_tool")[-1]
+    assert final["status"] == ("completed" if changed else "denied")
+    assert final["preview"] == asking["preview"] and "options" not in final
+    if changed:
+        assert lib.previous("commits")["by"] == "code"
+    else:
+        assert final["output"] == skill_tools.REFUSED_UPDATE.format(name="commits")
+
+
 def test_code_slash_command_and_named_skill_reach_the_model(hub, loop, lib):
     lib.create("redaction-mail", MAIL, STEPS)
     seen = []
@@ -1195,6 +1429,24 @@ def test_skill_routes(client, tmp_path):
     assert http.get(f"/api/skills/{skill_id}", headers=AUTH).status_code == 409
     notices = [e["payload"]["message"] for e in client.events if e["type"] == "notification"]
     assert "✅ Skill créé" in notices and "🗑️ Skill supprimé" in notices
+
+
+def test_the_panel_restores_the_version_before_a_change_of_the_model(client, lib):
+    http = client.http
+    lib.create("mail-pro", MAIL, STEPS)
+    skill_id = lib.get("mail-pro").id
+    assert http.get(f"/api/skills/{skill_id}", headers=AUTH).json()["previous"] is None
+    assert http.post(f"/api/skills/{skill_id}/restore", headers=AUTH).status_code == 409
+
+    _update(lib, {"name": "mail-pro", "append": "- Signe"})
+    kept = http.get(f"/api/skills/{skill_id}", headers=AUTH).json()["previous"]
+    assert (kept["name"], kept["by"]) == ("mail-pro", "chat")
+    restored = http.post(f"/api/skills/{skill_id}/restore", headers=AUTH)
+    assert restored.status_code == 200
+    assert restored.json()["instructions"] == STEPS
+    assert restored.json()["previous"]["by"] == "restore"
+    notices = [e["payload"]["message"] for e in client.events if e["type"] == "notification"]
+    assert notices == ["✅ Version précédente remise"]
 
 
 def test_import_routes_ask_before_replacing(client, tmp_path):

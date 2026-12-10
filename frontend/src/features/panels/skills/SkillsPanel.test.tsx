@@ -24,6 +24,7 @@ const api = vi.hoisted(() => ({
   addSkillFiles: vi.fn(),
   uploadSkillFile: vi.fn(),
   removeSkillFiles: vi.fn(),
+  restoreSkill: vi.fn(),
 }));
 vi.mock('../../../lib/api', () => ({
   api,
@@ -129,6 +130,37 @@ describe('panneau Skills', () => {
     expect(within(pane).getByText('MIT')).toBeInTheDocument();
     expect(within(pane).getByText(/Créé dans le chat/)).toBeInTheDocument();
     expect(within(pane).getByText(/« \/redaction-mail »/)).toBeInTheDocument();
+  });
+
+  it('remet la version d’avant une modification de My_AI, puis propose de revenir', async () => {
+    const user = userEvent.setup();
+    const saved = new Date(Date.now() - 5 * 60_000).toISOString();
+    api.skill.mockResolvedValue(
+      view(MAIL, {
+        previous: { name: MAIL.name, description: MAIL.description, saved, by: 'chat' },
+      }),
+    );
+    const restored = view(MAIL, {
+      instructions: '# Avant',
+      previous: { name: MAIL.name, description: MAIL.description, saved, by: 'restore' },
+    });
+    api.restoreSkill.mockImplementation(() => {
+      // Relu ensuite (skills.changed) : le skill remis
+      api.skill.mockResolvedValue(restored);
+      return Promise.resolve(restored);
+    });
+    renderPanel();
+    await user.click(await screen.findByText('Rédige des e-mails professionnels.'));
+    const pane = await screen.findByRole('region', { name: 'redaction-mail' });
+    expect(
+      within(pane).getByText(
+        /^Version d'avant la dernière modification de My_AI \(il y a 5 minutes\)$/,
+      ),
+    ).toBeInTheDocument();
+    await user.click(within(pane).getByRole('button', { name: 'Revenir à cette version' }));
+    expect(api.restoreSkill).toHaveBeenCalledWith('id-mail');
+    expect(await within(pane).findByText('Avant')).toBeInTheDocument();
+    expect(within(pane).getByText(/Version d'avant votre retour en arrière/)).toBeInTheDocument();
   });
 
   it('ouvre l’aperçu d’un fichier du skill au clic, ses voisins à côté', async () => {

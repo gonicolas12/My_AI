@@ -138,7 +138,8 @@
   function signature(part, cursor) {
     if (part.kind === 'text') return (cursor ? '1' : '0') + part.text;
     return [part.status, part.name, typeof part.output === 'string' ? part.output : '-',
-      (part.options || []).join(','), JSON.stringify(part.input || {})].join('\u0001');
+      (part.options || []).join(','), JSON.stringify(part.input || {}),
+      part.preview ? 'p' : ''].join('\u0001');
   }
 
   // Durée « 8 s », « 1 min 5 s », dans la langue de la page
@@ -155,6 +156,87 @@
     }
     if (seconds < 60) return unit('second', seconds);
     return unit('minute', Math.floor(seconds / 60)) + ' ' + unit('second', seconds % 60);
+  }
+
+  // Modification d'un skill (update_skill) : ce qui change, montré avec l'accord (carte
+  // de l'outil, carte d'accord du chat du téléphone) : nom et description avant/après,
+  // lignes retirées (−) et ajoutées (+) des instructions avec deux lignes autour,
+  // fichiers ajoutés, remplacés ou retirés. t(clé, paramètres) : textes de la page
+  function skillChange(preview, t) {
+    var box = element('div', 'skill-change');
+    function label(text) {
+      var node = element('div', 'skill-change-label');
+      node.textContent = text;
+      box.appendChild(node);
+      return node;
+    }
+    function line(op, value) {
+      var row = element('div', 'skill-change-line ' + op);
+      var mark = element('span', 'mark');
+      mark.textContent = op === 'del' ? '−' : op === 'add' ? '+' : '';
+      mark.setAttribute('aria-hidden', 'true');
+      var text = element(op === 'del' ? 'del' : op === 'add' ? 'ins' : 'span');
+      text.dir = 'auto';
+      text.textContent = String(value || '') || ' ';
+      row.appendChild(mark);
+      row.appendChild(text);
+      return row;
+    }
+    function field(key, change) {
+      if (!change) return;
+      label(t(key));
+      var pair = element('div', 'skill-change-field');
+      pair.appendChild(line('del', change.before));
+      pair.appendChild(line('add', change.after));
+      box.appendChild(pair);
+    }
+    function files(key, paths) {
+      if (!paths || !paths.length) return;
+      label(t(key));
+      var list = element('ul', 'skill-change-files');
+      paths.forEach(function (path) {
+        var item = element('li');
+        item.dir = 'ltr';
+        item.textContent = path;
+        list.appendChild(item);
+      });
+      box.appendChild(list);
+    }
+    preview = preview || {};
+    field('skillChange.name', preview.name);
+    field('skillChange.description', preview.description);
+    var lines = Array.isArray(preview.lines) ? preview.lines : [];
+    if (lines.length) {
+      var head = label(t('skillChange.instructions'));
+      var minus = element('span', 'minus');
+      minus.textContent = '−' + (preview.removed || 0);
+      var plus = element('span', 'plus');
+      plus.textContent = '+' + (preview.added || 0);
+      head.appendChild(minus);
+      head.appendChild(plus);
+      var block = element('div', 'skill-change-lines');
+      lines.forEach(function (item) {
+        if (item.op === 'gap') {
+          var gap = element('div', 'skill-change-gap');
+          gap.textContent = '⋯';
+          gap.setAttribute('aria-hidden', 'true');
+          block.appendChild(gap);
+          return;
+        }
+        var op = item.op === 'del' || item.op === 'add' ? item.op : 'same';
+        block.appendChild(line(op, item.text));
+      });
+      box.appendChild(block);
+      if (preview.hidden) {
+        var hidden = element('div', 'skill-change-hidden');
+        hidden.textContent = t('skillChange.hidden', { count: preview.hidden });
+        box.appendChild(hidden);
+      }
+    }
+    files('skillChange.filesAdded', preview.files_added);
+    files('skillChange.filesReplaced', preview.files_replaced);
+    files('skillChange.filesRemoved', preview.files_removed);
+    return box;
   }
 
   function detailBlock(label, text) {
@@ -335,10 +417,15 @@
     this.fillLabel(head.querySelector('.tool-label'), part, known);
     if (state) head.querySelector('.tool-state').textContent = state;
     row.appendChild(head);
+    // Modification d'un skill : ce qui change, au-dessus des boutons, puis dans le détail
+    var waiting = status === 'awaiting-approval';
+    var text = this.t.bind(this);
+    if (part.preview && waiting) row.appendChild(skillChange(part.preview, text));
     if (approval) row.appendChild(approval);
 
     var details = element('div', 'tool-details');
     details.style.display = node.open ? '' : 'none';
+    if (part.preview && !waiting) details.appendChild(skillChange(part.preview, text));
     details.appendChild(detailBlock(this.t('code.tool.input'), inputText(part)));
     if (typeof part.output === 'string') {
       details.appendChild(detailBlock(this.t('code.tool.output'), part.output || this.t('code.tool.empty')));
@@ -407,5 +494,6 @@
   root.MyAITurn = {
     create: function (reply, options) { return new Turn(reply, options); },
     formatDuration: formatDuration,
+    skillChange: skillChange,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

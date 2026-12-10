@@ -773,6 +773,14 @@ function getWebviewStrings(): Record<string, string> {
     'code.approval.allowTarget': t('Allow for this file'),
     'code.approval.allowTool': t('Allow all {0} this session'),
     'code.approval.deny': t('Deny'),
+    // What a change to a skill (update_skill) changes, shown with its approval
+    'skillChange.name': t('Name'),
+    'skillChange.description': t('Description'),
+    'skillChange.instructions': t('Instructions'),
+    'skillChange.hidden': t('Lines not shown: {count}'),
+    'skillChange.filesAdded': t('Files added'),
+    'skillChange.filesReplaced': t('Files replaced'),
+    'skillChange.filesRemoved': t('Files removed'),
     'code.stopped': t('Reply interrupted'),
   };
 }

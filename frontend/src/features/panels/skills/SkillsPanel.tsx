@@ -327,6 +327,21 @@ export default function SkillsPanel() {
     }
   };
 
+  // Version d'avant la dernière modification du modèle remise : le volet se relit
+  // (skills.changed), la version qu'elle remplace y est proposée à son tour
+  const [restoring, setRestoring] = useState(false);
+  const restore = async (skill: SkillView) => {
+    setRestoring(true);
+    try {
+      setDetail(await api.restoreSkill(skill.id));
+      reload();
+    } catch (error) {
+      notify('error', errorText(error));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   const remove = async (skill: SkillSummary) => {
     try {
       await api.deleteSkill(skill.id);
@@ -401,6 +416,8 @@ export default function SkillsPanel() {
             onClose={closeDetail}
             onEdit={() => (detail ? setEditing(detail) : undefined)}
             onDelete={() => (shown ? setDeleting(shown) : undefined)}
+            onRestore={() => (detail ? void restore(detail) : undefined)}
+            restoring={restoring}
           />
         ) : undefined
       }

@@ -471,6 +471,17 @@ export interface SkillView extends SkillSummary {
   files: { path: string; size: number }[];
   /** Dossier du skill, chemin complet (aperçu d'un de ses fichiers) */
   folder: string;
+  /** Version gardée avant la dernière modification du modèle ; null s'il n'en a pas */
+  previous?: SkillPrevious | null;
+}
+
+/** Version gardée d'un skill (SkillLibrary.previous) : by « chat » ou « code », celle
+ * d'avant une modification du modèle ; « restore », celle d'avant un retour en arrière */
+export interface SkillPrevious {
+  name: string;
+  description: string;
+  saved: string;
+  by: string;
 }
 
 export interface SkillFields {
@@ -865,6 +876,7 @@ export const api = {
   /** Fichiers retirés du skill (chemins relatifs à son dossier) */
   removeSkillFiles: (id: string, paths: string[]) =>
     post<SkillView>(`/api/skills/${enc(id)}/files/remove`, { paths }),
+  restoreSkill: (id: string) => post<SkillView>(`/api/skills/${enc(id)}/restore`, {}),
 
   mcp: () => request<McpListing>('GET', '/api/mcp'),
   setMcpEnabled: (name: string, enabled: boolean) =>

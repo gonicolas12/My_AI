@@ -4052,7 +4052,8 @@ Que voulez-vous que je fasse pour vous ?""",
             return None
 
     def _skill_tool_function(self, name: str):
-        """Fonction d'un outil skills pour un appel sans fenêtre : jamais de suppression."""
+        """Fonction d'un outil skills pour un appel sans fenêtre : personne pour donner son
+        accord, donc jamais de modification, de suppression ni de script."""
         def run(**arguments) -> str:
             return call_skill_tool(self._skills(), name, arguments, origin="chat").text
         run.__name__ = name
@@ -4100,9 +4101,10 @@ Que voulez-vous que je fasse pour vous ?""",
                         on_tool_result=None, on_tool_confirm=None, on_skill=None,
                         on_document=None, is_interrupted_callback=None) -> str:
         """Outil skills de la boucle du chat (core/skill_tools.run_for_chat) : ligne de
-        l'outil, accord avant une suppression ou le lancement d'un script, carte du
-        skill sous la réponse ; les fichiers joints vont au skill créé ou modifié, ou
-        au dossier de travail d'un script, dont les fichiers produits ont leur carte.
+        l'outil, accord avant une modification (avec son aperçu), une suppression ou le
+        lancement d'un script, carte du skill sous la réponse ; les fichiers joints vont
+        au skill créé ou modifié, ou au dossier de travail d'un script, dont les fichiers
+        produits ont leur carte.
         Arrêter la réponse arrête le script."""
         if tool_name == "use_skill":
             name = str(arguments.get("name") or arguments.get("skill") or "").strip()
@@ -4293,8 +4295,10 @@ Que voulez-vous que je fasse pour vous ?""",
 
         on_tool_confirm(info, arguments) → « once », « always » ou « deny » :
         accord de l'utilisateur avant un outil de serveur MCP qui peut modifier
-        quelque chose (MCPManager.confirmation_for), ou avant la suppression
-        d'un skill (info["kind"] == « delete_skill »). Sans lui, un tel appel
+        quelque chose (MCPManager.confirmation_for), ou avant la modification,
+        la suppression d'un skill ou le lancement d'un de ses scripts
+        (info["kind"] : « update_skill », « delete_skill », « run_skill_script »).
+        Sans lui, un tel appel
         est refusé.
 
         on_skill(action, skill) : un outil du modèle a créé, modifié ou supprimé

@@ -262,6 +262,9 @@ Architecture:
     ├─ MAX_TOOL_USES=5 : synthèse forcée après N outils ; seul l'outil de
     │                  document reste offert tant que le document demandé
     │                  n'existe pas
+    ├─ Refus         : modification, suppression d'un skill ou script refusés
+    │                  par l'utilisateur → synthèse tout de suite, sans autre
+    │                  outil (_SKILL_APPROVED_TOOLS)
     ├─ PLAN_MIN_QUERY_LEN=55 : seuil déclenchement planification
     ├─ Synthèse      : dans la foulée de la boucle (même prompt, mêmes outils,
     │                  consignes en dernier message) ; repli sur une synthèse à
@@ -697,10 +700,15 @@ Rôle:
 ├─ expand_command : « /nom demande » → « Avec le skill nom : demande » (skill nommé) ;
 │    « /skill:nom » aussi : commands le propose ainsi dans le menu « / » quand un
 │    prompt de la bibliothèque porte son nom
+├─ plan_update / change_preview / apply_update : update_skill calculé sans rien
+│    écrire, ce qu'il change (lignes same / del / add / gap, nom, description,
+│    fichiers), puis écrit après l'accord, le skill d'avant gardé
+│    (SkillLibrary.keep_previous : data/skills/.history/<id>/, restore_previous)
 └─ call_skill_tool / run_for_chat : exécution, fichiers joints au message rangés
-   dans le skill (Attachments), accord avant une suppression ou un script
-   (confirm.request delete_skill, run_skill_script), on_skill → carte de la
-   réponse, on_document → cartes des fichiers qu'un script a produits
+   dans le skill (Attachments), accord avant une modification (avec son
+   aperçu), une suppression ou un script (confirm.request update_skill,
+   delete_skill, run_skill_script), on_skill → carte de la réponse,
+   on_document → cartes des fichiers qu'un script a produits
 ```
 
 **`core/skill_scripts.py`** - Scripts des skills
@@ -919,7 +927,8 @@ Un hub par processus (get_code_hub), qui survit aux redémarrages du Relay :
 │   au message rangés dans le skill créé ou modifié (run.attachments) ; un
 │   read_file / open_file introuvable dans le projet se lit dans un skill de
 │   la réponse (_HubTools._skill_file) ; un skill créé ou modifié laisse sa carte
-│   (champ skill de l'appel : page Code de la fenêtre) ; delete_skill et
+│   (champ skill de l'appel : page Code de la fenêtre) ; update_skill (son
+│   aperçu dans le champ preview de l'appel), delete_skill et
 │   run_skill_script (vérifié avant : skill_scripts.resolve) attendent
 │   l'accord sur leur carte (_host_approval : allow-once / deny, depuis les
 │   trois surfaces, refus sans réponse en 5 min) ; un script s'arrête avec la
@@ -1491,7 +1500,7 @@ Chaque événement : type, conversation_id, message_id, seq (croissant), payload
 ├─ Chat : message.user (source desktop ou mobile), assistant.start / token /
 │  thinking / thinking_done / done / error / interrupted
 ├─ Outils et fichiers : tool.call, tool.result, confirm.request (delete_file,
-│  mcp_tool, delete_skill, run_skill_script), document.created, skill.saved (cartes des skills
+│  mcp_tool, delete_skill, run_skill_script, update_skill et son preview), document.created, skill.saved (cartes des skills
 │  créés ou modifiés par la réponse), image.progress, image.created. tool.call porte « at », sa
 │  place dans le texte en caractères (len() de Python), que la page convertit
 │  en indice JavaScript, un emoji y comptant pour deux (parts.ts, textIndex)

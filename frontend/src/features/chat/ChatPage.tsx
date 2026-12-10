@@ -11,6 +11,7 @@ import {
   ConfirmDeleteDialog,
   ConfirmDeleteSkillDialog,
   ConfirmSkillScriptDialog,
+  ConfirmUpdateSkillDialog,
 } from './ConfirmDeleteDialog';
 import { ConfirmToolDialog } from './ConfirmToolDialog';
 import { HomeScreen } from './HomeScreen';
@@ -50,6 +51,7 @@ export function ChatPage() {
       <ConfirmDeleteDialog />
       <ConfirmDeleteSkillDialog />
       <ConfirmSkillScriptDialog />
+      <ConfirmUpdateSkillDialog />
       <ConfirmToolDialog />
     </div>
   );

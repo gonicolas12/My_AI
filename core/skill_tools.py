@@ -9,7 +9,10 @@ Cinq outils, exécutés sur le PC (core/skills.py, core/skill_scripts.py) :
 - create_skill(name, description, instructions, files?) : les fichiers joints au
   message vont dans le skill ;
 - update_skill(name, new_name?, description?, …, files?, remove_files?) : les champs
-  donnés, des fichiers joints ajoutés, d'autres retirés ;
+  donnés, des fichiers joints ajoutés, d'autres retirés, après l'accord de
+  l'utilisateur, qui voit d'abord ce qui change (change_preview : les lignes
+  retirées et ajoutées) ; le skill tel qu'il était est gardé, le panneau le remet
+  (SkillLibrary.keep_previous) ;
 - delete_skill(name) : après l'accord de l'utilisateur (fenêtre, téléphone, carte
   de la conversation Code) ;
 - run_skill_script(name, script, args?, files?) : lance un script du skill, après
@@ -41,6 +44,7 @@ Tout ce qui est dit au modèle est en anglais, comme ses autres consignes.
 
 from __future__ import annotations
 
+import difflib
 import os
 import re
 from dataclasses import dataclass, field
@@ -75,6 +79,12 @@ REFUSED_SCRIPT = ("[Call refused by the user] The user answered no to the approv
                   "to run the script « {script} » of the skill « {name} »: it was not "
                   "run. Answer them now, without calling any other tool: tell them that "
                   "you did not do it because they refused it, and do not invent any result.")
+# Modification refusée : le skill reste tel quel ; sans autre outil, pour que le modèle ne
+# redemande pas aussitôt une autre modification
+REFUSED_UPDATE = ("[Call refused by the user] The user answered no to the approval request "
+                  "to modify the skill « {name} »: it is not modified. Answer them now, "
+                  "without calling any other tool: tell them that you did not modify it "
+                  "because they refused it, and ask them what to change instead.")
 
 # Skills listés au modèle, au plus (les autres se trouvent par leur nom)
 MAX_LISTED = 30
@@ -1022,8 +1032,96 @@ def _edited(name: str, text: str, arguments: Dict[str, Any]) -> Tuple[Optional[s
     return text, ""
 
 
-def _update(library: SkillLibrary, arguments: Dict[str, Any],
-            attachments: Optional[Attachments] = None) -> SkillCall:
+# Aperçu d'une modification, montré avant l'accord : lignes de contexte autour de chaque
+# changement des instructions, lignes montrées au plus (les autres sont comptées), et
+# caractères d'une ligne
+PREVIEW_CONTEXT = 2
+PREVIEW_LINES_MAX = 80
+PREVIEW_LINE_CHARS = 400
+
+
+def _preview_line(op: str, text: str) -> Dict[str, str]:
+    if len(text) > PREVIEW_LINE_CHARS:
+        text = text[:PREVIEW_LINE_CHARS] + "…"
+    return {"op": op, "text": text}
+
+
+def _diff_lines(before: str, after: str) -> Tuple[List[Dict[str, str]], int, int]:
+    """Instructions avant et après, ligne à ligne : les lignes changées (op « del » ou
+    « add ») avec PREVIEW_CONTEXT lignes inchangées (« same ») autour, et « gap » là où
+    des lignes inchangées sont sautées ; puis le nombre de lignes retirées et ajoutées."""
+    old, new = before.splitlines(), after.splitlines()
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    lines: List[Dict[str, str]] = []
+    removed = added = 0
+    groups = list(matcher.get_grouped_opcodes(PREVIEW_CONTEXT)) if old != new else []
+    for group in groups:
+        if group[0][1] > 0 or group[0][3] > 0:
+            lines.append({"op": "gap", "text": ""})
+        for tag, i1, i2, j1, j2 in group:
+            if tag == "equal":
+                lines.extend(_preview_line("same", line) for line in old[i1:i2])
+                continue
+            if tag in ("replace", "delete"):
+                lines.extend(_preview_line("del", line) for line in old[i1:i2])
+                removed += i2 - i1
+            if tag in ("replace", "insert"):
+                lines.extend(_preview_line("add", line) for line in new[j1:j2])
+                added += j2 - j1
+    if groups and (groups[-1][-1][2] < len(old) or groups[-1][-1][4] < len(new)):
+        lines.append({"op": "gap", "text": ""})
+    return lines, removed, added
+
+
+def change_preview(skill: Skill, name: str, description: str, instructions: str,
+                   added: Iterable[str], removed: Iterable[str]) -> Dict[str, Any]:
+    """Ce que change une modification d'un skill, pour l'accord de l'utilisateur : le
+    nom et la description avant/après s'ils changent, les lignes changées des
+    instructions (_diff_lines), les fichiers ajoutés, remplacés et retirés."""
+    lines, minus, plus = _diff_lines(skill.instructions, instructions)
+    existing = {path.lower() for path, _size in skill.files()}
+    added = sorted(set(added))
+    return {
+        "skill": skill.name,
+        "name": {"before": skill.name, "after": name} if name != skill.name else None,
+        "description": ({"before": skill.description, "after": description}
+                        if description != skill.description else None),
+        "lines": lines[:PREVIEW_LINES_MAX],
+        "hidden": max(0, len(lines) - PREVIEW_LINES_MAX),
+        "removed": minus,
+        "added": plus,
+        "files_added": [path for path in added if path.lower() not in existing],
+        "files_replaced": [path for path in added if path.lower() in existing],
+        "files_removed": sorted(set(removed)),
+    }
+
+
+@dataclass
+class UpdatePlan:
+    """Modification d'un skill par update_skill, calculée sans rien écrire : ce qu'elle
+    change (preview, montré à l'utilisateur avant son accord) et de quoi l'écrire."""
+
+    skill: Skill
+    name: str
+    description: str
+    instructions: str
+    files: Dict[str, Any]
+    removed: List[str]
+    # Ce qui change, pour le résultat donné au modèle
+    changes: List[str]
+    note: str
+    preview: Dict[str, Any]
+
+
+def _same_skill(skill: Skill, other: Skill) -> bool:
+    return (skill.name == other.name and skill.description == other.description
+            and skill.instructions == other.instructions and skill.files() == other.files())
+
+
+def plan_update(library: SkillLibrary, arguments: Dict[str, Any],
+                attachments: Optional[Attachments] = None) -> Any:
+    """update_skill sans rien écrire : un UpdatePlan, ou un SkillCall en échec (demande
+    incomplète ou impossible, ou qui ne change rien)."""
     current = library.require(_arg(arguments, "name", "skill"))
     new_name = _arg(arguments, "new_name", "rename")
     description = _arg(arguments, "description") or None
@@ -1069,22 +1167,63 @@ def _update(library: SkillLibrary, arguments: Dict[str, Any],
         return SkillCall("Nothing to modify: give append, old_text and new_text, new_name, "
                          "description, instructions, files or remove_files."
                          f"{_missing_note(missing, attachments)}", is_error=True)
-    skill = current
-    if new_name or description is not None or instructions is not None:
-        skill = library.update(current.name, name=new_name or None, description=description,
-                               instructions=instructions)
-    changed = [label for label, value in (("name", new_name), ("description", description))
+    # Ce qui sera écrit (nom normalisé, description sur une ligne…), vérifié avant
+    # l'accord : un refus de la bibliothèque après lui ne serait qu'une demande de trop
+    name, description, instructions = library.check_update(
+        current.name, name=new_name or None, description=description,
+        instructions=instructions)
+    gone = [current.find_file(relative) or relative for relative in removed]
+    if (name, description, instructions) == (current.name, current.description,
+                                             current.instructions) and not files and not gone:
+        return SkillCall(f"These changes leave the skill « {current.name} » as it is: nothing "
+                         "is modified.", is_error=True)
+    if instructions == current.instructions:
+        changes = []  # même texte redonné : seuls le nom, la description ou les fichiers
+    changed = [label for label, value in (("name", name != current.name),
+                                          ("description", description != current.description))
                if value] + changes
     if files:
-        skill = library.add_files(skill.name, files)
         changed.append("files added: " + ", ".join(sorted(files)))
-    if removed:
-        gone = [skill.find_file(relative) or relative for relative in removed]
-        skill = library.remove_files(skill.name, removed)
+    if gone:
         changed.append("files removed: " + ", ".join(gone))
-    return SkillCall(f"Skill « {skill.name} » modified ({', '.join(changed)})."
-                     f"{_missing_note(missing, attachments)}",
+    return UpdatePlan(current, name, description, instructions, files, gone, changed,
+                      _missing_note(missing, attachments),
+                      change_preview(current, name, description, instructions, files, gone))
+
+
+def apply_update(library: SkillLibrary, plan: UpdatePlan, origin: str = "chat") -> SkillCall:
+    """Écrit une modification que l'utilisateur a acceptée, après avoir gardé le skill tel
+    qu'il était (SkillLibrary.keep_previous). Rien n'est écrit si le skill a changé
+    pendant la demande d'accord (panneau, autre conversation)."""
+    current = library.require(plan.skill.id)
+    if not _same_skill(current, plan.skill):
+        return SkillCall(f"The skill « {current.name} » changed while the user was asked to "
+                         "approve: nothing is modified. Read it again with use_skill before "
+                         "modifying it.", is_error=True)
+    library.keep_previous(current.name, by=origin if origin in ("chat", "code") else "chat")
+    skill = library.update(current.name, name=plan.name, description=plan.description,
+                           instructions=plan.instructions)
+    if plan.files:
+        skill = library.add_files(skill.name, plan.files)
+    if plan.removed:
+        skill = library.remove_files(skill.name, plan.removed)
+    return SkillCall(f"Skill « {skill.name} » modified ({', '.join(plan.changes)}).{plan.note}",
                      action="updated", skill=skill.summary())
+
+
+def _update(library: SkillLibrary, arguments: Dict[str, Any],
+            attachments: Optional[Attachments] = None,
+            confirm: Optional[Callable[[Skill, Dict[str, Any]], bool]] = None,
+            origin: str = "chat") -> SkillCall:
+    """update_skill : la modification calculée (plan_update), montrée à l'utilisateur
+    (confirm(skill, aperçu), vrai s'il accepte ; sans elle, aucune modification), puis
+    écrite (apply_update)."""
+    plan = plan_update(library, arguments, attachments)
+    if isinstance(plan, SkillCall):
+        return plan
+    if confirm is None or not confirm(plan.skill, plan.preview):
+        return SkillCall(REFUSED_UPDATE.format(name=plan.skill.name), is_error=True)
+    return apply_update(library, plan, origin)
 
 
 def _script_args(value: Any) -> List[str]:
@@ -1145,17 +1284,46 @@ def _delete(library: SkillLibrary, arguments: Dict[str, Any],
                      skill=deleted.summary())
 
 
+def _safely(name: str, action: Callable[[], Any]) -> Any:
+    """action(), une erreur de la bibliothèque ou du disque devenant un SkillCall en
+    échec lisible par le modèle."""
+    try:
+        return action()
+    except SkillError as exc:
+        return SkillCall(f"Error: {exc.for_model()}", is_error=True)
+    except OSError as exc:
+        logger.warning("Outil %s en échec : %s", name, exc)
+        return SkillCall(f"Error: file of the skill not accessible ({exc}).", is_error=True)
+
+
+def plan_skill_update(library: SkillLibrary, arguments: Any,
+                      attachments: Optional[Attachments] = None) -> Any:
+    """plan_update pour la conversation Code (accord demandé sur la carte de l'outil) :
+    un UpdatePlan, ou un SkillCall en échec."""
+    data = arguments if isinstance(arguments, dict) else {}
+    return _safely("update_skill", lambda: plan_update(library, data, attachments))
+
+
+def apply_skill_update(library: SkillLibrary, plan: UpdatePlan, origin: str) -> SkillCall:
+    """apply_update, ses erreurs devenues un SkillCall en échec."""
+    return _safely("update_skill", lambda: apply_update(library, plan, origin))
+
+
 def call_skill_tool(library: Optional[SkillLibrary], name: str, arguments: Any,
                     origin: str = "chat",
                     confirm_delete: Optional[Callable[[Skill], bool]] = None,
                     attachments: Optional[Attachments] = None,
                     confirm_script: Optional[Callable[[Skill, str, List[str]], bool]] = None,
-                    should_stop: Optional[Callable[[], bool]] = None) -> SkillCall:
+                    should_stop: Optional[Callable[[], bool]] = None,
+                    confirm_update: Optional[Callable[[Skill, Dict[str, Any]], bool]] = None,
+                    ) -> SkillCall:
     """Exécute un outil skills ; une erreur devient un résultat lisible par le modèle.
 
     confirm_delete(skill) : demande l'accord de l'utilisateur, vrai s'il accepte
-    (sans elle, aucune suppression). attachments : fichiers joints au message et à
-    la conversation, que create_skill et update_skill rangent dans le skill, et qu'un
+    (sans elle, aucune suppression). confirm_update(skill, aperçu) : de même avant
+    chaque modification, l'aperçu disant ce qui change (change_preview ; sans elle,
+    aucune modification). attachments : fichiers joints au message et à la
+    conversation, que create_skill et update_skill rangent dans le skill, et qu'un
     script trouve dans son dossier de travail. confirm_script(skill, script, args) :
     l'accord avant chaque lancement d'un script (sans elle, aucun) ; should_stop : vrai
     quand l'utilisateur arrête la réponse, le script s'arrête aussi.
@@ -1163,23 +1331,21 @@ def call_skill_tool(library: Optional[SkillLibrary], name: str, arguments: Any,
     if library is None:
         return SkillCall("Skills are not available.", is_error=True)
     data = arguments if isinstance(arguments, dict) else {}
-    try:
+
+    def run() -> SkillCall:
         if name == "use_skill":
             return _use(library, data)
         if name == "create_skill":
             return _create(library, data, origin, attachments)
         if name == "update_skill":
-            return _update(library, data, attachments)
+            return _update(library, data, attachments, confirm_update, origin)
         if name == "delete_skill":
             return _delete(library, data, confirm_delete)
         if name == SCRIPT_TOOL:
             return _run_script(library, data, confirm_script, attachments, should_stop)
-    except SkillError as exc:
-        return SkillCall(f"Error: {exc.for_model()}", is_error=True)
-    except OSError as exc:
-        logger.warning("Outil %s en échec : %s", name, exc)
-        return SkillCall(f"Error: file of the skill not accessible ({exc}).", is_error=True)
-    return SkillCall(f"Unknown tool: {name}", is_error=True)
+        return SkillCall(f"Unknown tool: {name}", is_error=True)
+
+    return _safely(name, run)
 
 
 def run_for_chat(library: Optional[SkillLibrary], tool_name: str, arguments: Dict[str, Any],
@@ -1192,9 +1358,10 @@ def run_for_chat(library: Optional[SkillLibrary], tool_name: str, arguments: Dic
                  should_stop: Optional[Callable[[], bool]] = None) -> str:
     """
     Outil skills de la boucle du chat (AIEngine.process_query_stream) : la ligne de
-    l'outil, l'accord de l'utilisateur avant une suppression ou le lancement d'un
-    script (fenêtre, et téléphone pour un message du téléphone :
-    ChatService._confirm_tool, demandes « delete_skill » et « run_skill_script »),
+    l'outil, l'accord de l'utilisateur avant une modification, une suppression ou le
+    lancement d'un script (fenêtre, et téléphone pour un message du téléphone :
+    ChatService._confirm_tool, demandes « update_skill », avec l'aperçu de ce qui
+    change, « delete_skill » et « run_skill_script »),
     puis on_skill(action, skill) pour un skill créé, modifié ou supprimé (la fenêtre
     en montre la carte sous la réponse), on_document(chemin) pour un fichier qu'un
     script a produit (sa carte). Renvoie le texte rendu au modèle.
@@ -1222,9 +1389,17 @@ def run_for_chat(library: Optional[SkillLibrary], tool_name: str, arguments: Dic
                 "description": skill.description, "destructive": True}
         return ask(info, {"args": list(args)}, "lancer un script")
 
+    def confirm_update(skill: Skill, preview: Dict[str, Any]) -> bool:
+        # Pas de « toujours » : chaque modification attend son accord, son aperçu à part
+        # des arguments (que la fenêtre raccourcit)
+        info = {"kind": "update_skill", "server": "My_AI", "tool": "update_skill",
+                "title": skill.name, "description": skill.description, "destructive": False,
+                "preview": preview}
+        return ask(info, {}, "modifier un skill")
+
     result = call_skill_tool(library, tool_name, arguments, origin="chat", confirm_delete=confirm,
                              attachments=attachments, confirm_script=confirm_script,
-                             should_stop=should_stop)
+                             should_stop=should_stop, confirm_update=confirm_update)
     if on_tool_result:
         try:
             on_tool_result(tool_name, arguments, result.text)
@@ -1254,11 +1429,12 @@ def tool_target(name: str, arguments: Any) -> str:
 
 
 __all__ = [
-    "CHAT_TOOLS", "CODE_TOOLS", "DESCRIPTION_MAX", "REFUSED", "REFUSED_SCRIPT", "SAVING_TOOLS",
-    "SCRIPT_TOOL", "SKILL_TOOL_NAMES",
-    "Attachments", "SkillCall", "call_skill_tool", "command_skill", "commands",
+    "CHAT_TOOLS", "CODE_TOOLS", "DESCRIPTION_MAX", "REFUSED", "REFUSED_SCRIPT",
+    "REFUSED_UPDATE", "SAVING_TOOLS", "SCRIPT_TOOL", "SKILL_TOOL_NAMES",
+    "Attachments", "SkillCall", "UpdatePlan", "apply_skill_update", "apply_update",
+    "call_skill_tool", "change_preview", "command_skill", "commands",
     "expand_command", "files_block", "listing", "mentions_skills", "named_block",
-    "named_skills", "prompt_block", "run_for_chat", "search_text", "tool_state",
-    "tool_target", "topic_block", "wants_script_tool", "wants_skill_tools",
-    "without_script_tool",
+    "named_skills", "plan_skill_update", "plan_update", "prompt_block", "run_for_chat",
+    "search_text", "tool_state", "tool_target", "topic_block", "wants_script_tool",
+    "wants_skill_tools", "without_script_tool",
 ]

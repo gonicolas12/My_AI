@@ -369,6 +369,7 @@
   "prompts.emptyContent": "内容不能为空。",
   "skills.created": "✅ 技能已创建",
   "skills.saved": "✅ 技能已保存",
+  "skills.restored": "✅ 已恢复以前的版本",
   "skills.deleted": "🗑️ 技能已删除",
   "skills.imported": {
     "other": "✅ 已导入 {count} 个技能"
@@ -386,6 +387,7 @@
   "skills.error.noInstructions": "技能“{name}”没有说明。",
   "skills.error.instructionsTooLong": "技能“{name}”的说明超过 {max} 个字符。",
   "skills.error.exists": "已有名为“{name}”的技能。",
+  "skills.error.noPrevious": "技能“{name}”没有以前的版本。",
   "skills.error.fileTooBig": "“{source}”：有文件超过 {size} MB。",
   "skills.error.tooManyFiles": "“{source}”包含超过 {limit} 个文件。",
   "skills.error.tooBig": "“{source}”超过 {size} MB。",

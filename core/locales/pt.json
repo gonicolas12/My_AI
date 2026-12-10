@@ -375,6 +375,7 @@
   "prompts.emptyContent": "O conteúdo não pode ficar vazio.",
   "skills.created": "✅ Skill criado",
   "skills.saved": "✅ Skill salvo",
+  "skills.restored": "✅ Versão anterior restaurada",
   "skills.deleted": "🗑️ Skill excluído",
   "skills.imported": {
     "one": "✅ {count} skill importado",
@@ -394,6 +395,7 @@
   "skills.error.noInstructions": "O skill “{name}” não tem instruções.",
   "skills.error.instructionsTooLong": "As instruções do skill “{name}” passam de {max} caracteres.",
   "skills.error.exists": "Já existe um skill chamado “{name}”.",
+  "skills.error.noPrevious": "O skill “{name}” não tem versão anterior.",
   "skills.error.fileTooBig": "“{source}”: um arquivo passa de {size} MB.",
   "skills.error.tooManyFiles": "“{source}” contém mais de {limit} arquivos.",
   "skills.error.tooBig": "“{source}” passa de {size} MB.",

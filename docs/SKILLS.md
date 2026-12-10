@@ -120,7 +120,7 @@ On peut tout faire en parlant à My_AI :
 
 - **Créer** : « Crée un skill qui m'aide à rédiger des comptes rendus de réunion. » My_AI choisit un nom, écrit la description et les instructions (outil `create_skill`). Les fichiers joints au message vont dans le skill.
 - **Utiliser** : automatiquement, en le nommant, ou par `/nom` (voir plus haut).
-- **Modifier** : « Dans le skill revue-code, ajoute une règle : vérifier les noms de variables. » Nommé dans le message, le skill arrive avec ses instructions actuelles (outil `update_skill`). My_AI **ajoute** la règle à la fin, ou **remplace** le passage visé, sans réécrire le reste : sur un skill long, le modèle qui recopiait tout le texte en perdait la moitié. Un texte complet qui ferait perdre une bonne partie du skill est refusé, sauf si vous demandez de le réécrire en entier. Il ajoute aussi les fichiers joints au message, et retire ceux que vous nommez.
+- **Modifier** : « Dans le skill revue-code, ajoute une règle : vérifier les noms de variables. » Nommé dans le message, le skill arrive avec ses instructions actuelles (outil `update_skill`). My_AI **ajoute** la règle à la fin, ou **remplace** le passage visé, sans réécrire le reste : sur un skill long, le modèle qui recopiait tout le texte en perdait la moitié. Un texte complet qui ferait perdre une bonne partie du skill est refusé, sauf si vous demandez de le réécrire en entier. Il ajoute aussi les fichiers joints au message, et retire ceux que vous nommez. **Avant d'écrire, My_AI vous montre ce qui change et attend votre accord** : les lignes retirées (en rouge, −) et ajoutées (en vert, +) avec deux lignes autour, le nom et la description avant/après s'ils changent, les fichiers ajoutés, remplacés ou retirés. Une consigne remplacée par une autre se voit donc avant d'être écrite. Une fenêtre dans l'appli, une carte sur le téléphone pour un message du téléphone : **Modifier** ou **Refuser**, sans « toujours » ; sans réponse au bout de 5 minutes, c'est un refus, et rien n'est écrit. **La version d'avant est gardée** : dans le panneau Skills, le volet du skill propose « Revenir à cette version », et la version qu'elle remplace est gardée à son tour (un second clic revient où vous étiez).
 - **Supprimer** : « Supprime le skill pdf-outils. » My_AI **demande votre accord** avant (outil `delete_skill`) : une fenêtre dans l'appli et, pour un message du téléphone, une carte sur le téléphone. La première réponse compte ; sans réponse au bout de 5 minutes, c'est un refus.
 - **Lancer un script** : quand les instructions d'un skill le demandent, My_AI lance le script, après votre accord (outil `run_skill_script`, voir « Les scripts d'un skill »).
 
@@ -134,7 +134,7 @@ Les mêmes outils (`use_skill`, `create_skill`, `update_skill`, `delete_skill`, 
 
 - **Page Code de la fenêtre** : la carte du skill créé ou modifié sous la réponse, cliquable.
 - **VS Code et téléphone** : la ligne de l'outil (« Création du skill … »), sans carte : la réponse de My_AI suffit.
-- **Supprimer, lancer un script** : la carte de l'outil demande l'accord (**Autoriser une fois** / **Refuser**) sur les trois surfaces, à chaque lancement ; la première réponse compte. Le script tourne sur le PC, dans le dossier de travail du skill, pas dans le projet ouvert dans VS Code.
+- **Modifier, supprimer, lancer un script** : la carte de l'outil demande l'accord (**Autoriser une fois** / **Refuser**) sur les trois surfaces, à chaque fois ; pour une modification, la carte montre ce qui change au-dessus des boutons, puis dans le détail de l'appel ; la première réponse compte. Le script tourne sur le PC, dans le dossier de travail du skill, pas dans le projet ouvert dans VS Code.
 - `/nom` et un skill nommé dans le message marchent aussi, d'où que vienne le message.
 
 ---
@@ -184,20 +184,22 @@ core/skill_tools.py   ── outils du modèle (chat : schémas Ollama ; Code : 
    ├─ expand_command                  # « /nom demande », « /skill:nom demande »
    ├─ commands                        # menu « / » : homonyme d'un prompt sous « skill:nom »
    ├─ wants_script_tool / tool_state  # run_skill_script offert si un skill activé a un script
-   └─ call_skill_tool / run_for_chat  # exécution, fichiers joints, accord avant une suppression ou un script
+   ├─ plan_update / change_preview    # modification calculée sans rien écrire, ce qu'elle change
+   └─ call_skill_tool / run_for_chat  # exécution, fichiers joints, accord avant une modification, une suppression ou un script
 core/skill_scripts.py ── lancement des scripts (run_skill_script)
    ├─ interpreter / resolve           # Python de My_AI, node, bash, PowerShell, cmd ; vérifié avant l'accord
    └─ run                             # outputs/skills/<nom>/ : copie du skill, fichiers joints, délai, sortie
 core/ai_engine.py      # outils enregistrés, filtrés par message, contexte du tour
 core/chat_orchestrator.py  # après un skill lu seul, une réponse qui applique ses instructions
 core/knowledge_base_manager.py  # asks_memory, names_a_skill : skills ou mémoire
-core/chat_service.py   # « /nom », carte de la réponse (skill.saved), accord (confirm.request delete_skill, run_skill_script)
+core/chat_service.py   # « /nom », carte de la réponse (skill.saved), accord (confirm.request update_skill avec son aperçu, delete_skill, run_skill_script)
 relay/code_hub.py      # outils sur le PC (_HubTools), section « Skills » du prompt, accord sur la carte
 interfaces/desktop/skills.py, api_skills.py   # service et routes du panneau (/api/skills…, …/files)
 interfaces/desktop/api_files.py               # aperçu d'un fichier de skill (dossier des skills permis)
 frontend/src/features/panels/skills/          # panneau Skills, formulaire et ses fichiers
 frontend/src/features/chat/SkillCard.tsx      # carte sous les réponses (chat, page Code)
-frontend/src/features/chat/ConfirmDeleteDialog.tsx  # accords : suppression d'un skill, lancement d'un script
+frontend/src/features/chat/ConfirmDeleteDialog.tsx  # accords : modification, suppression d'un skill, lancement d'un script
+frontend/src/features/chat/SkillChangeView.tsx     # ce que change une modification (boîte d'accord, carte Code)
 ```
 
 - **Sans skill, rien ne change** : tant qu'aucun skill n'existe et que le message n'en parle pas, les outils offerts au modèle et son prompt sont ceux d'avant les skills, à l'octet près (cache d'Ollama, choix des outils). Dès qu'un skill existe, les quatre outils sont offerts à chaque message, toujours les mêmes : le début du prompt reste en cache. `run_skill_script`, le cinquième, seulement quand un skill activé a un script (`wants_script_tool`) : sans script, rien ne change non plus.
@@ -209,6 +211,8 @@ frontend/src/features/chat/ConfirmDeleteDialog.tsx  # accords : suppression d'un
 - **`read_local_file`** sur un fichier d'un skill du tour (nommé dans le message, ou lu avec `use_skill`) : retrouvé dans le skill (`Skill.find_file` : chemin relatif, chemin complet, fin d'un chemin inventé, nom seul s'il est unique), avant le document joint qu'il rendait pour tout nom inconnu. Un fichier qui existe à ce chemin sur le disque est lu, lui.
 - **Fichiers joints** : le service du chat déclare au moteur ceux du message et ceux de la conversation (`set_skill_attachments`), la conversation Code ceux du message ; `create_skill` et `update_skill` rangent ceux du message, ou ceux que le modèle nomme (`files`, un chemin relatif dit où), jamais d'autres fichiers du PC : un skill exporté les emporterait. Un document joint à la conversation vide les outils du tour (son texte est dans le prompt) : les outils skills restent pour un message qui crée, modifie ou nomme un skill, sans quoi « Crée un skill avec ce fichier » ne pouvait rien créer.
 - **Modifier sans rien perdre** : `update_skill` prend `append` (ajouté à la fin des instructions, sans les lignes qui y sont déjà : le modèle y redonnait parfois tout le texte) et `old_text` / `new_text` (un passage). `instructions` remplace tout le texte : il est refusé s'il perd plus de 30 % des lignes du skill (et au moins 3), sauf avec `rewrite`. À « ajoute une règle » dans un skill de 33 lignes, le vrai modèle n'en renvoyait que 13 à 18, et annonçait la règle ajoutée.
+- **Accord avec aperçu** : `update_skill` calcule d'abord la modification sans rien écrire (`plan_update` : nom normalisé, description, instructions, fichiers, mêmes refus qu'avant), puis son aperçu (`change_preview` : lignes `same` / `del` / `add` / `gap` par `difflib`, deux lignes de contexte, 80 lignes au plus et le nombre des autres). Il demande l'accord avec cet aperçu (`confirm.request` « update_skill », champ `preview` à part des arguments que la fenêtre raccourcit ; `_host_approval` avec `preview` sur la carte de la conversation Code), sans « toujours ». Refusé, le modèle reçoit `REFUSED_UPDATE` et répond tout de suite : après un refus (modification, suppression, script), l'orchestrateur ne lui offre plus d'outil. Avec la relance habituelle (« s'il reste une action, appelle un outil »), le vrai modèle (my_ai) continuait 2 refus sur 6 : une recherche web sur la façon de modifier le skill, deux nouvelles tentatives de modification. Sans outil après le refus : 6 sur 6 répondent tout de suite (en 22 à 31 s au lieu de 100 à 295 s), disent que vous avez refusé et demandent quoi changer. Accepté : 6 sur 6 (ajout d'une règle, remplacement d'une règle), skill modifié comme demandé et version d'avant gardée. Une demande qui ne change rien ne demande rien. Accepté, la modification est écrite seulement si le skill n'a pas changé entre-temps (panneau, autre conversation) ; sinon le modèle doit le relire.
+- **Version gardée** : juste avant d'écrire, `SkillLibrary.keep_previous` copie le skill (SKILL.md et fichiers) dans `data/skills/.history/<identifiant>/`, avec `<identifiant>.json` (nom, date, `chat` ou `code`) : un dossier caché, que la liste ignore, une seule version par skill. `restore_previous` (route `POST /api/skills/{id}/restore`, bouton du volet) échange les deux dossiers par renommages : la version remplacée est gardée à son tour (`restore`), l'identifiant, l'état et la date de création restent. Supprimer le skill supprime sa version gardée.
 - **Rien d'enregistré** : une demande qui change un skill (`asks_skill_change`) relance le modèle une fois s'il conclut sans avoir appelé `create_skill`, `update_skill` ou `delete_skill` : après avoir seulement lu le skill, il répondait parfois « l'ajout a bien été enregistré ».
 - **Après un skill lu** : quand `use_skill` est le seul outil du tour, la dernière consigne demande d'écrire ce que la demande veut en suivant ses instructions. Les consignes habituelles (« résumer ce qui a été fait ») faisaient décrire le mail au lieu de l'écrire.
 - **`/nom` et skill nommé** : « /nom demande » devient « Avec le skill nom : demande » : ses instructions viennent comme pour tout skill nommé, et la boucle d'outils ne fait pas son plan interne quand un skill est appliqué (`applies_skill`). Avec les instructions collées dans le message, le plan écrivait « Créer le fichier email_paul.txt », et le modèle mettait le mail dans un fichier ou un document au lieu de l'écrire (8 fois sur 8, puis 2 sur 3) ; nommé, il lit le skill et répond (12 sur 12).
@@ -235,8 +239,11 @@ Ses instructions et ses fichiers, oui : références, modèles, documents. Ses s
 **Où voir les fichiers d'un skill ?**
 Dans son volet (panneau Skills) : un clic sur un fichier ouvre son aperçu. Le dossier lui-même est `data/skills/<nom>/`.
 
-**My_AI peut-il supprimer un skill sans me demander ?**
-Non : chaque suppression demandée par le modèle attend votre accord, dans la fenêtre, sur le téléphone ou sur la carte de la conversation Code. Sans personne pour répondre, rien n'est supprimé.
+**My_AI peut-il supprimer ou modifier un skill sans me demander ?**
+Non : chaque suppression et chaque modification demandées par le modèle attendent votre accord, dans la fenêtre, sur le téléphone ou sur la carte de la conversation Code. Pour une modification, vous voyez d'abord ce qui change. Sans personne pour répondre, rien n'est écrit.
+
+**J'ai accepté une modification par erreur : comment revenir en arrière ?**
+Dans le panneau Skills, ouvrez le skill : « Revenir à cette version » remet la version d'avant la dernière modification de My_AI, fichiers compris. La version remplacée est gardée à son tour : un second clic revient où vous étiez.
 
 ---
 

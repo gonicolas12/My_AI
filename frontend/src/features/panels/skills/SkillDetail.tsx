@@ -3,10 +3,11 @@
  * carte d'une réponse qui l'a créé ou modifié) : sa description, ses
  * instructions rendues, les autres champs de son SKILL.md et ses fichiers. Un
  * clic sur un fichier l'ouvre dans la fenêtre d'aperçu, au-dessus du panneau,
- * ses voisins à côté (‹ k/n ›).
+ * ses voisins à côté (‹ k/n ›). Après une modification du modèle, la version
+ * d'avant se remet d'un clic (celle qu'elle remplace est gardée à son tour).
  */
 
-import { LoaderCircle, Pencil, Puzzle, Trash2, X } from 'lucide-react';
+import { History, LoaderCircle, Pencil, Puzzle, Trash2, X } from 'lucide-react';
 import { createElement } from 'react';
 
 import { Button, IconButton } from '../../../components/ui/Button';
@@ -35,9 +36,21 @@ interface SkillDetailProps {
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  /** Remet la version gardée avant la dernière modification */
+  onRestore: () => void;
+  /** La version gardée est en train d'être remise */
+  restoring?: boolean;
 }
 
-export function SkillDetail({ skill, error, onClose, onEdit, onDelete }: SkillDetailProps) {
+export function SkillDetail({
+  skill,
+  error,
+  onClose,
+  onEdit,
+  onDelete,
+  onRestore,
+  restoring = false,
+}: SkillDetailProps) {
   const t = useT();
   let body: React.ReactNode;
   if (error) {
@@ -64,6 +77,26 @@ export function SkillDetail({ skill, error, onClose, onEdit, onDelete }: SkillDe
             .join(' · ')}
         </p>
         <p className="mt-2 text-xs text-fg-2">{t('skills.use', { name: skill.name })}</p>
+
+        {skill.previous ? (
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-line bg-bg px-3 py-2">
+            <History size={14} className="shrink-0 text-fg-3" aria-hidden />
+            <p className="min-w-0 flex-1 text-xs text-fg-2">
+              {t(
+                skill.previous.by === 'restore'
+                  ? 'skills.previous.beforeRestore'
+                  : 'skills.previous.beforeModel',
+                {
+                  when: formatWhen(skill.previous.saved),
+                },
+              )}
+            </p>
+            <Button size="sm" variant="secondary" onClick={onRestore} disabled={restoring}>
+              {restoring ? <LoaderCircle size={14} className="spin" /> : null}
+              {t('skills.previous.restore')}
+            </Button>
+          </div>
+        ) : null}
 
         <h3 className="mt-4 mb-1.5 text-2xs font-semibold tracking-wide text-fg-3 uppercase">
           {t('skills.detail.instructions')}

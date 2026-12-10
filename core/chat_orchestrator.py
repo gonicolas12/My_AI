@@ -181,6 +181,10 @@ _DOCUMENT_NUDGE = (
 # d'enregistré : après use_skill, le vrai modèle concluait parfois « l'ajout a bien été
 # enregistré dans le skill » sans avoir appelé update_skill
 _SKILL_CHANGE_TOOLS = frozenset({"create_skill", "update_skill", "delete_skill"})
+# Outils skills qui attendent l'accord de l'utilisateur, et début de leur résultat quand
+# il a refusé (skill_tools.REFUSED, REFUSED_UPDATE, REFUSED_SCRIPT) : plus d'autre outil
+_SKILL_APPROVED_TOOLS = frozenset({"update_skill", "delete_skill", "run_skill_script"})
+_USER_REFUSED_STARTS = ("[Call refused by the user]", "[Appel refusé par l'utilisateur]")
 _PENDING_SKILL_NUDGE = (
     "[ORCHESTRATOR] Nothing is saved yet: no tool has created, modified or "
     "deleted a skill. Call create_skill, update_skill (« append » to "
@@ -1484,7 +1488,23 @@ class ChatOrchestrator:
                 and not _FOLLOW_UP_RE.search(user_input)
             )
 
-            if _document_delivered:
+            # Modification, suppression d'un skill ou script refusés par l'utilisateur :
+            # la réponse tout de suite, sans autre outil, comme le demande le message de
+            # refus. Avec la relance « appelle un nouvel outil » ci-dessous, le vrai modèle
+            # continuait 2 refus sur 6 (une recherche web sur la façon de modifier le
+            # skill, deux nouvelles tentatives) ; sans outil, 6 sur 6 répondent tout de suite
+            _skill_refused = (
+                _last_tool_name in _SKILL_APPROVED_TOOLS
+                and _last_result.startswith(_USER_REFUSED_STARTS)
+            )
+
+            if _skill_refused:
+                force_synthesis = True
+                print(
+                    f"   🧩 [ChatOrchestrator] {_last_tool_name} refusé par l'utilisateur "
+                    f"→ réponse sans autre outil (tour {tour + 1})"
+                )
+            elif _document_delivered:
                 force_synthesis = True
                 print(
                     f"   📄 [ChatOrchestrator] Document créé, rien d'autre de demandé "

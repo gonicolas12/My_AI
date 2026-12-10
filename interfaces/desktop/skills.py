@@ -4,7 +4,8 @@ Skills de la fenêtre (panneau Skills)
 Savoir-faire réutilisables au format SKILL.md (core/skills.py) : liste,
 détail, création à la main, modification, fichiers ajoutés ou retirés,
 activation, suppression, import (.md, .zip, .skill, dossier) et export (.zip,
-.skill, SKILL.md seul, ou tous d'un coup). La bibliothèque est celle du processus, que le chat et la
+.skill, SKILL.md seul, ou tous d'un coup), retour à la version d'avant la
+dernière modification du modèle. La bibliothèque est celle du processus, que le chat et la
 conversation Code modifient aussi : chaque changement, d'où qu'il vienne, est
 publié à la fenêtre (skills.changed), qui relit le panneau ouvert.
 """
@@ -14,7 +15,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from core import skills as skills_module
-from core.skills import SkillConflict, SkillError, SkillLibrary
+from core.skills import Skill, SkillConflict, SkillError, SkillLibrary
 from utils.logger import setup_logger
 
 logger = setup_logger("desktop_skills")
@@ -66,9 +67,17 @@ class SkillsService:
             views.append(view)
         return views
 
+    def _view(self, skill: Skill) -> Dict[str, Any]:
+        """Tout le skill (Skill.view), et la version gardée avant la dernière
+        modification du modèle (SkillLibrary.previous : None s'il n'en a pas)."""
+        view = skill.view()
+        view["previous"] = _run(self._library().previous, skill.id)
+        return view
+
     def get(self, skill_id: str) -> Dict[str, Any]:
-        """Un skill entier : instructions, autres champs de l'en-tête, fichiers."""
-        return _run(self._library().require, skill_id).view()
+        """Un skill entier : instructions, autres champs de l'en-tête, fichiers, version
+        précédente."""
+        return self._view(_run(self._library().require, skill_id))
 
     def create(self, fields: Dict[str, str]) -> Dict[str, Any]:
         """Nouveau skill saisi dans le panneau."""
@@ -82,20 +91,25 @@ class SkillsService:
         skill = _run(self._library().update, skill_id, name=fields.get("name"),
                      description=fields.get("description"),
                      instructions=fields.get("instructions"))
-        return skill.view()
+        return self._view(skill)
 
     def add_files(self, skill_id: str, paths: Sequence[str], folder: str = "") -> Dict[str, Any]:
         """Fichiers ou dossiers du PC ajoutés au skill (dialogue, glisser-déposer) ;
         un fichier du même chemin est remplacé."""
-        return _run(self._library().add_paths, skill_id, list(paths), folder).view()
+        return self._view(_run(self._library().add_paths, skill_id, list(paths), folder))
 
     def add_upload(self, skill_id: str, relative: str, data: bytes) -> Dict[str, Any]:
         """Fichier reçu sans chemin (navigateur) ajouté au skill, sous ce chemin."""
-        return _run(self._library().add_files, skill_id, {relative: data}).view()
+        return self._view(_run(self._library().add_files, skill_id, {relative: data}))
 
     def remove_files(self, skill_id: str, paths: Sequence[str]) -> Dict[str, Any]:
         """Fichiers retirés du skill (chemins relatifs à son dossier)."""
-        return _run(self._library().remove_files, skill_id, list(paths)).view()
+        return self._view(_run(self._library().remove_files, skill_id, list(paths)))
+
+    def restore_previous(self, skill_id: str) -> Dict[str, Any]:
+        """Remet la version gardée avant la dernière modification du modèle ; celle
+        qu'elle remplace est gardée à son tour."""
+        return self._view(_run(self._library().restore_previous, skill_id))
 
     def folder(self) -> str:
         """Dossier des skills (chemin complet) : la fenêtre en affiche les fichiers."""
