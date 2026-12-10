@@ -5,6 +5,19 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.4] — 2026-12-09
+
+See what a skill change does before it is written.
+
+### Changed
+- **Skill changes wait for your approval.** When the model wants to change a
+  skill (`update_skill`), its tool card now shows what changes: the lines
+  removed (red, −) and added (green, +) with two lines around them, the name
+  and description before and after, and the files added, replaced or
+  removed. Nothing is written until you click "Allow once"; "Deny" leaves the
+  skill as it is. The card keeps the change in its details afterwards. My_AI
+  keeps the version from before, and its Skills panel can bring it back.
+
 ## [1.8.3] — 2026-12-09
 
 Tool results in English, for the model.
