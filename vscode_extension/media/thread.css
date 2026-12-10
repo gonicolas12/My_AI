@@ -273,6 +273,42 @@
 .tool-approval-note { padding: 0 10px 9px 33px; font-size: 0.85em; color: var(--text-muted); }
 [dir="rtl"] .tool-approval-note { padding: 0 33px 9px 10px; }
 
+/* Modification d'un skill (update_skill) : ce qui change, montré avec l'accord */
+.skill-change { margin: 0 10px 8px 33px; font-size: 0.86em; }
+[dir="rtl"] .skill-change { margin: 0 33px 8px 10px; }
+.tool-details .skill-change, .confirm-card .skill-change { margin: 0 0 8px; }
+.skill-change-label { margin: 6px 0 3px; color: var(--text-muted); }
+.skill-change-label .minus, .skill-change-label .plus {
+  margin-inline-start: 6px;
+  font-family: var(--md-mono, ui-monospace, 'SF Mono', Consolas, monospace);
+}
+.skill-change-label .minus { color: #ef4444; }
+.skill-change-label .plus { color: #10b981; }
+.skill-change-lines, .skill-change-field {
+  background: var(--bg-primary);
+  border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 6px;
+  font-family: var(--md-mono, ui-monospace, 'SF Mono', Consolas, monospace);
+  font-size: 0.93em; line-height: 1.45;
+  overflow: hidden;
+}
+.skill-change-lines { max-height: 260px; overflow: auto; padding: 4px 0; }
+.skill-change-line { display: flex; gap: 6px; padding: 0 8px; white-space: pre-wrap; word-break: break-word; }
+.skill-change-line .mark { width: 10px; flex-shrink: 0; user-select: none; }
+.skill-change-line del, .skill-change-line ins { text-decoration: none; }
+.skill-change-line.del { background: rgba(239, 68, 68, 0.14); color: var(--text-primary); }
+.skill-change-line.del .mark { color: #ef4444; }
+.skill-change-line.add { background: rgba(16, 185, 129, 0.14); color: var(--text-primary); }
+.skill-change-line.add .mark { color: #10b981; }
+.skill-change-line.same { color: var(--text-muted); }
+.skill-change-field .skill-change-line { padding: 2px 8px; }
+.skill-change-gap { padding: 0 8px; color: var(--text-muted); user-select: none; }
+.skill-change-hidden { margin-top: 3px; color: var(--text-muted); }
+.skill-change-files {
+  margin: 0; padding: 0; list-style: none;
+  font-family: var(--md-mono, ui-monospace, 'SF Mono', Consolas, monospace);
+  color: var(--text-primary); word-break: break-all;
+}
+
 /* Bas de la réponse : attente, arrêt, erreur */
 .turn-tail { padding: 2px 0; }
 .turn-body:not(:empty) + .turn-tail { margin-top: 6px; }

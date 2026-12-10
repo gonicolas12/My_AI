@@ -5,6 +5,7 @@ import { Dialog } from '../../components/ui/Dialog';
 import { useT } from '../../i18n';
 import { answerConfirm } from '../../lib/actions';
 import { useChat } from '../../stores/chat';
+import { SkillChangeView } from './SkillChangeView';
 
 /**
  * Lancement d'un script d'un skill demandé par le modèle (outil run_skill_script,
@@ -67,6 +68,49 @@ export function ConfirmSkillScriptDialog() {
             </pre>
           </div>
         ) : null}
+        {confirm.source === 'mobile' ? (
+          <p className="text-xs text-fg-3">{t('chat.confirmTool.fromPhone')}</p>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * Modification d'un skill demandée par le modèle (outil update_skill,
+ * ChatService._confirm_tool) : ce qui change (SkillChangeView), calculé sur le skill
+ * tel qu'il est, avant que rien ne soit écrit. Chaque modification attend cet accord,
+ * sans « toujours » ; la version d'avant est gardée (panneau Skills). Échap ou
+ * fermeture valent un refus ; pour un message du téléphone, il peut aussi répondre,
+ * la première réponse l'emporte.
+ */
+export function ConfirmUpdateSkillDialog() {
+  const t = useT();
+  const confirm = useChat((state) => state.confirm);
+  if (!confirm || confirm.kind !== 'update_skill') return null;
+  const answer = (accepted: boolean) => void answerConfirm(confirm.confirm_id, accepted);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) answer(false);
+      }}
+      title={t('chat.confirmUpdate.title', { name: confirm.name })}
+      description={t('chat.confirmUpdate.description')}
+      width={640}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => answer(false)} autoFocus>
+            {t('chat.confirmTool.deny')}
+          </Button>
+          <Button variant="primary" onClick={() => answer(true)}>
+            {t('chat.confirmUpdate.apply')}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <SkillChangeView preview={confirm.preview} />
         {confirm.source === 'mobile' ? (
           <p className="text-xs text-fg-3">{t('chat.confirmTool.fromPhone')}</p>
         ) : null}

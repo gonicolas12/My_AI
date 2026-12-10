@@ -369,6 +369,7 @@
   "prompts.emptyContent": "내용은 비워 둘 수 없습니다.",
   "skills.created": "✅ 스킬을 만들었습니다",
   "skills.saved": "✅ 스킬을 저장했습니다",
+  "skills.restored": "✅ 이전 버전으로 되돌렸습니다",
   "skills.deleted": "🗑️ 스킬을 삭제했습니다",
   "skills.imported": {
     "other": "✅ 스킬 {count}개를 가져왔습니다"
@@ -386,6 +387,7 @@
   "skills.error.noInstructions": "스킬 '{name}'에 지침이 없습니다.",
   "skills.error.instructionsTooLong": "스킬 '{name}'의 지침이 {max}자를 넘습니다.",
   "skills.error.exists": "'{name}'(이)라는 스킬이 이미 있습니다.",
+  "skills.error.noPrevious": "스킬 '{name}'에는 이전 버전이 없습니다.",
   "skills.error.fileTooBig": "'{source}': {size}MB를 넘는 파일이 있습니다.",
   "skills.error.tooManyFiles": "'{source}'에 파일이 {limit}개보다 많습니다.",
   "skills.error.tooBig": "'{source}'이(가) {size}MB를 넘습니다.",

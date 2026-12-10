@@ -1567,11 +1567,12 @@ L'extension officielle **My_AI Relay** est publiée sur le **Marketplace VS Code
 | `run_command` | Commande shell exécutée dans le workspace, sortie capturée | **Modal** |
 | `search_memory` | Recherche dans la mémoire de My_AI (faits, documents du panneau Mémoire), exécutée sur le PC | Auto |
 | `use_skill` | Lit les instructions d'un skill, ou un de ses fichiers (en entier, par parties, ou les lignes qui contiennent un texte), sur le PC | Auto |
-| `create_skill` / `update_skill` | Crée ou modifie un skill (fichiers joints au message compris), sur le PC | Auto |
+| `create_skill` | Crée un skill (fichiers joints au message compris), sur le PC | Auto |
+| `update_skill` | Modifie un skill (fichiers joints au message compris), sur le PC, ce qui change montré sur la carte | **Carte** |
 | `delete_skill` | Supprime un skill, sur le PC | **Carte** |
 | `run_skill_script` | Lance un script d'un skill, sur le PC, dans le dossier de travail du skill (offert quand un skill activé a un script) | **Carte**, à chaque lancement |
 
-Les outils skills ne sont offerts au modèle que quand des skills existent ou que le message en parle ; une suppression attend l'accord sur la carte de l'outil (**Autoriser une fois** / **Refuser**), dans VS Code, sur le PC et sur le téléphone. Sur la page Code du PC, un skill créé ou modifié a sa carte cliquable sous la réponse ; dans VS Code et sur le téléphone, seulement la ligne de l'outil. Voir [SKILLS.md](SKILLS.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
+Les outils skills ne sont offerts au modèle que quand des skills existent ou que le message en parle ; une modification (ce qui change affiché au-dessus des boutons), une suppression ou un script attend l'accord sur la carte de l'outil (**Autoriser une fois** / **Refuser**), dans VS Code, sur le PC et sur le téléphone. Sur la page Code du PC, un skill créé ou modifié a sa carte cliquable sous la réponse ; dans VS Code et sur le téléphone, seulement la ligne de l'outil. Voir [SKILLS.md](SKILLS.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
 
 « Retiens que… », tapé dans la conversation Code, est enregistré pour le dossier ouvert dans VS Code (« retiens pour tous mes projets que… » : pour tous) et montré par une carte « Retenu » ; ces faits du code reviennent d'office dans la conversation Code, pas dans le chat. « Retiens-le », « garde ça en tête » retiennent ce qui précède : c'est le modèle qui lit quoi retenir. « Oublie que… » retire un fait (carte « Oublié »), « retiens plutôt que… » le remplace, et une préférence durable donnée sans « retiens » est retenue d'elle-même, montrée à la fin de la réponse. Voir [MEMORY.md](MEMORY.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
 
@@ -1638,7 +1639,7 @@ Quand l'IA utilise l'outil MCP `delete_local_file` pour supprimer un fichier :
 
 Un outil d'un **serveur MCP externe** qui peut modifier quelque chose (il n'est pas déclaré en lecture seule par son serveur) demande lui aussi votre accord : **Refuser**, **Toujours autoriser** ou **Autoriser**, dans la fenêtre et, pour un message du téléphone, sur le téléphone. Voir [MCP_INTEGRATION.md](MCP_INTEGRATION.md#-accord-avant-un-outil).
 
-La **suppression d'un skill** par le modèle (`delete_skill`) demande aussi votre accord : « Supprimer le skill « … » ? » dans la fenêtre et, pour un message du téléphone, sur le téléphone (la première réponse compte ; sans réponse, rien n'est supprimé). Voir [SKILLS.md](SKILLS.md).
+La **suppression d'un skill** par le modèle (`delete_skill`) demande aussi votre accord : « Supprimer le skill « … » ? » dans la fenêtre et, pour un message du téléphone, sur le téléphone (la première réponse compte ; sans réponse, rien n'est supprimé). Sa **modification** (`update_skill`) aussi : « Modifier le skill « … » ? », avec ce qui change (lignes retirées et ajoutées, nom, description, fichiers) ; la version d'avant reste dans le panneau Skills (« Revenir à cette version »). Voir [SKILLS.md](SKILLS.md).
 
 ### ⭐ Feedback RLHF — Notation 1-5 Étoiles
 

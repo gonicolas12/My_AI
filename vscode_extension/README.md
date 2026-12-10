@@ -154,14 +154,15 @@ answer.
 | `open_file` | Open a workspace file in the editor (and reveal an optional line). |
 | `search_memory` | Search My_AI's memory (remembered facts, documents of the Memory panel). Runs on the PC, not in the extension. |
 | `use_skill` | Read a skill's instructions (or one of its files). Runs on the PC. |
-| `create_skill` / `update_skill` | Create or update a skill. Runs on the PC. |
+| `create_skill` | Create a skill. Runs on the PC. |
+| `update_skill` | Update a skill; the tool card shows what changes (lines removed and added, name, description, files). Runs on the PC. ⚠ |
 | `delete_skill` | Delete a skill. Runs on the PC. ⚠ |
 | `run_skill_script` | Run one of a skill's scripts (`scripts/…`), in the skill's work folder on the PC, when its instructions call for it. Runs on the PC. ⚠ |
 
 ⚠ = requires explicit user approval (modal dialog, or buttons in the tool
-card for a message typed on the PC or the phone; for `delete_skill` and
-`run_skill_script`, buttons in the tool card wherever the message was typed,
-for every run of a script).
+card for a message typed on the PC or the phone; for `update_skill`,
+`delete_skill` and `run_skill_script`, buttons in the tool card wherever the
+message was typed, for every change and every run of a script).
 
 **Skills**: My_AI's skills (reusable know-how in the open SKILL.md format)
 work in this view too. The model applies a skill on its own when

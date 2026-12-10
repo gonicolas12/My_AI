@@ -408,11 +408,12 @@ class ConfirmRequest(_Payload):
     """Confirmation demandée à l'utilisateur : suppression d'un fichier (delete_file),
     appel d'un outil de serveur MCP qui peut modifier quelque chose (mcp_tool),
     suppression d'un skill par le modèle (delete_skill : name et description du skill),
-    ou lancement d'un script d'un skill (run_skill_script : name le skill, tool le
-    script, arguments ses args)."""
+    lancement d'un script d'un skill (run_skill_script : name le skill, tool le
+    script, arguments ses args), ou modification d'un skill (update_skill : name le
+    skill, preview ce qui change, core.skill_tools.change_preview)."""
 
     confirm_id: str
-    kind: Literal["delete_file", "mcp_tool", "delete_skill", "run_skill_script"]
+    kind: Literal["delete_file", "mcp_tool", "delete_skill", "run_skill_script", "update_skill"]
     path: Optional[str] = None
     name: Optional[str] = None
     # mcp_tool : serveur, outil (son titre, sa description), arguments de l'appel
@@ -424,6 +425,8 @@ class ConfirmRequest(_Payload):
     arguments: Dict[str, Any] = Field(default_factory=dict)
     # « mobile » : la demande vient du téléphone, qui peut aussi répondre
     source: Optional[str] = None
+    # update_skill : nom, description, lignes retirées et ajoutées, fichiers
+    preview: Optional[Dict[str, Any]] = None
 
 
 class ConfirmClosed(_Payload):

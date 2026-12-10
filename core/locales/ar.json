@@ -399,6 +399,7 @@
   "prompts.emptyContent": "لا يمكن أن يكون المحتوى فارغًا.",
   "skills.created": "✅ تم إنشاء المهارة",
   "skills.saved": "✅ تم حفظ المهارة",
+  "skills.restored": "✅ تمت استعادة النسخة السابقة",
   "skills.deleted": "🗑️ تم حذف المهارة",
   "skills.imported": {
     "zero": "✅ لم تُستورد أي مهارة",
@@ -426,6 +427,7 @@
   "skills.error.noInstructions": "المهارة «{name}» بلا تعليمات.",
   "skills.error.instructionsTooLong": "تعليمات المهارة «{name}» تتجاوز {max} حرف.",
   "skills.error.exists": "توجد مهارة باسم «{name}» بالفعل.",
+  "skills.error.noPrevious": "لا توجد نسخة سابقة للمهارة «{name}».",
   "skills.error.fileTooBig": "«{source}»: حجم أحد الملفات يتجاوز {size} ميغابايت.",
   "skills.error.tooManyFiles": "يحتوي «{source}» على أكثر من {limit} ملف.",
   "skills.error.tooBig": "حجم «{source}» يتجاوز {size} ميغابايت.",

@@ -61,8 +61,9 @@ from core.mcp_client import MCPPromptError
 from core.skill_tools import CODE_TOOLS as SKILL_TOOLS
 from core.skill_tools import REFUSED as SKILL_REFUSED
 from core.skill_tools import Attachments as SkillAttachments
-from core.skill_tools import (REFUSED_SCRIPT, SCRIPT_TOOL, SKILL_TOOL_NAMES, call_skill_tool,
-                              mentions_skills, named_block, named_skills, wants_script_tool,
+from core.skill_tools import (REFUSED_SCRIPT, REFUSED_UPDATE, SCRIPT_TOOL, SKILL_TOOL_NAMES,
+                              SkillCall, apply_skill_update, call_skill_tool, mentions_skills,
+                              named_block, named_skills, plan_skill_update, wants_script_tool,
                               wants_skill_tools)
 from core.skill_tools import expand_command as expand_skill_command
 from core.skill_tools import prompt_block as skills_prompt_block
@@ -526,10 +527,13 @@ class CodeHub:
         link.send({"type": "tool_approval", "call_id": call_id, "decision": decision})
         return True
 
-    async def _host_approval(self, run: _Run, call_id: str) -> bool:
-        """Accord demandé sur la carte d'un outil exécuté sur le PC (suppression d'un
-        skill) : boutons Autoriser / Refuser sur les trois surfaces, la première
-        réponse l'emporte. Sans réponse dans le délai, ou si la réponse s'arrête :
+    async def _host_approval(self, run: _Run, call_id: str,
+                             preview: Optional[Dict[str, Any]] = None) -> bool:
+        """Accord demandé sur la carte d'un outil exécuté sur le PC (modification ou
+        suppression d'un skill, lancement d'un de ses scripts) : boutons Autoriser /
+        Refuser sur les trois surfaces, la première réponse l'emporte. preview : ce que
+        change une modification (skill_tools.change_preview), montré sur la carte et
+        gardé avec elle. Sans réponse dans le délai, ou si la réponse s'arrête :
         refusé."""
         loop = asyncio.get_running_loop()
         future = loop.create_future()
@@ -541,6 +545,8 @@ class CodeHub:
             run.host_approvals[call_id] = (future, loop)
             part["status"] = "awaiting-approval"
             part["options"] = list(_SKILL_APPROVAL_OPTIONS)
+            if preview is not None:
+                part["preview"] = preview
             self._emit("tool", {"message_id": run.message_id, **self._tool_view(part)})
         try:
             decision = await asyncio.wait_for(future, timeout=_SKILL_APPROVAL_TIMEOUT)
@@ -1232,13 +1238,31 @@ class _HubTools:
         self._roots = list(roots)
         self._skills = skills
 
+    async def _update_skill(self, call_id: str, data: Dict[str, Any]) -> SkillCall:
+        """update_skill : la modification calculée sans rien écrire, son aperçu sur la
+        carte de l'outil avec Autoriser / Refuser (trois surfaces), puis écrite si
+        l'utilisateur l'accepte."""
+        hub, run = self._hub, self._run
+        loop = asyncio.get_running_loop()
+        plan = await loop.run_in_executor(None, plan_skill_update, self._skills, data,
+                                          SkillAttachments(list(run.attachments)))
+        if isinstance(plan, SkillCall):
+            return plan
+        # pylint: disable=protected-access
+        if not await hub._host_approval(run, call_id, preview=plan.preview):
+            return SkillCall(REFUSED_UPDATE.format(name=plan.skill.name), is_error=True)
+        return await loop.run_in_executor(None, apply_skill_update, self._skills, plan, "code")
+
     async def _skill(self, call_id: str, name: str, data: Dict[str, Any]) -> Dict[str, Any]:
-        """Outil skills, sur le PC : une suppression ou le lancement d'un script attend
-        l'accord de l'utilisateur sur la carte ; un skill créé ou modifié y laisse sa
-        carte (page Code)."""
+        """Outil skills, sur le PC : une modification (son aperçu affiché), une
+        suppression ou le lancement d'un script attend l'accord de l'utilisateur sur la
+        carte ; un skill créé ou modifié y laisse sa carte (page Code)."""
         hub, run = self._hub, self._run
         loop = asyncio.get_running_loop()
         approved = False
+        if name == "update_skill":
+            result = await self._update_skill(call_id, data)
+            return self._skill_result(call_id, name, result)
         if name in ("delete_skill", SCRIPT_TOOL):
             skill_name = str(data.get("name") or data.get("skill") or "")
             try:
@@ -1272,6 +1296,12 @@ class _HubTools:
                                    should_stop=stopped)
 
         result = await loop.run_in_executor(None, run_tool)
+        return self._skill_result(call_id, name, result)
+
+    def _skill_result(self, call_id: str, name: str, result: SkillCall) -> Dict[str, Any]:
+        """Résultat d'un outil skills pour la boucle ; skill lu retenu pour la réponse,
+        skill créé ou modifié : sa carte."""
+        run = self._run
         if name == "use_skill" and result.skill and result.skill.get("name") \
                 and result.skill["name"] not in run.skills_in_turn:
             run.skills_in_turn.append(str(result.skill["name"]))
@@ -1280,7 +1310,7 @@ class _HubTools:
                     "name": str(result.skill.get("name") or ""),
                     "description": str(result.skill.get("description") or ""),
                     "action": result.action}
-            hub._tool_skill(run, call_id, card)  # pylint: disable=protected-access
+            self._hub._tool_skill(run, call_id, card)  # pylint: disable=protected-access
         return {"content": result.text, "is_error": result.is_error}
 
     def _skill_file(self, input_data: Any) -> Optional[str]:

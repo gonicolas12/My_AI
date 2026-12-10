@@ -61,7 +61,7 @@ temp/demo_server/PORT/prompt_templates.json. Les Skills sont la vraie
 bibliothèque (core/skills.py), vide au lancement, dans
 temp/demo_server/PORT/data/skills/ (dossier de travail du serveur) : le mot
 « skill » dans le chat en crée un, avec sa carte sous la réponse (« modifie le
-skill », « supprime le skill » : le premier, la suppression après accord ;
+skill », « supprime le skill » : le premier, après accord, ce qui change montré ;
 « script du skill » : le script d'un skill de vérification de numéros CAS,
 lancé pour de vrai après accord, son fichier écrit en carte).
 
@@ -98,7 +98,8 @@ fichiers que citent les réponses s'ouvrent dans le volet d'aperçu de la page.
 Le mot « aperçu » donne une réponse qui cite des fichiers du workspace, nomme
 les pièces jointes et montre une page HTML (bouton « Aperçu »). Le mot
 « skill » crée un skill par l'outil du PC (carte sous la réponse) ;
-« supprime le skill » supprime le premier, après accord sur la carte.
+« modifie le skill » et « supprime le skill » changent le premier, après accord
+sur la carte (ce qui change au-dessus des boutons).
 """
 
 import argparse
@@ -1062,9 +1063,12 @@ class DemoEngine(FakeEngine):  # pylint: disable=too-many-instance-attributes
                 return stream(f"D'accord, je garde le skill « {names[0]} ».")
             return stream(f"Le skill « {names[0]} » est supprimé.")
         if "modifie" in text and names:
-            run("update_skill", {"name": names[0],
-                                 "description": DEMO_SKILL[1] + " Ton chaleureux.",
-                                 "instructions": DEMO_SKILL[2] + "\n- Reste chaleureux"})
+            # Ce qui change (description, ligne ajoutée) montré avant l'accord
+            result = run("update_skill", {"name": names[0],
+                                          "description": DEMO_SKILL[1] + " Ton chaleureux.",
+                                          "instructions": DEMO_SKILL[2] + "\n- Reste chaleureux"})
+            if result.startswith(("[Call refused", "[Appel refusé")):
+                return stream(f"D'accord, je n'ai pas modifié le skill « {names[0]} ».")
             return stream(f"J'ai modifié le skill **{names[0]}** : il garde un ton chaleureux.")
         name = DEMO_SKILL[0] if DEMO_SKILL[0] not in names else f"{DEMO_SKILL[0]}-{len(names) + 1}"
         run("create_skill", {"name": name, "description": DEMO_SKILL[1],
@@ -1562,12 +1566,20 @@ class DemoCodeExecutor:
             return final
         if "skill" in message:
             # Outils skills, exécutés sur le PC par le hub : carte sur la page Code,
-            # accord sur la carte avant une suppression
+            # accord sur la carte avant une modification (ce qui change au-dessus des
+            # boutons) ou une suppression
             names = [skill.name for skill in skill_library().list()]
             if "supprime" in message and names:
                 result = await self._tool(run, "delete_skill", {"name": names[0]})
                 final = (f"D'accord, je garde le skill « {names[0]} »."
                          if result.get("is_error") else f"Le skill « {names[0]} » est supprimé.")
+            elif "modifie" in message and names:
+                result = await self._tool(run, "update_skill", {
+                    "name": names[0], "old_text": "- Salue la personne par son nom",
+                    "new_text": "- Salue la personne par son prénom, si tu le connais"})
+                final = (f"D'accord, je n'ai pas modifié le skill « {names[0]} »."
+                         if result.get("is_error") else
+                         f"J'ai modifié le skill **{names[0]}** : il salue par le prénom.")
             else:
                 name = DEMO_SKILL[0] if DEMO_SKILL[0] not in names else f"{DEMO_SKILL[0]}-code"
                 await self._tool(run, "create_skill", {"name": name, "description": DEMO_SKILL[1],

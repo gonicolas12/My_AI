@@ -6,6 +6,7 @@ import { type MessageKey, useT } from '../../i18n';
 import { cn } from '../../lib/cn';
 import type { ApprovalDecision, CodeToolCall, CodeToolStatus } from '../../lib/events';
 import { approveCode } from '../../stores/code';
+import { SkillChangeView } from '../chat/SkillChangeView';
 import { codeToolIcon, codeToolInput, codeToolLabel } from './codeTools';
 
 const DECISIONS: Record<ApprovalDecision, MessageKey> = {
@@ -61,7 +62,8 @@ function Detail({ label, text }: { label: string; text: string }) {
  * commande demandée pour un message du PC ou du téléphone attend l'accord de
  * l'utilisateur : ses boutons sont ici, dans VS Code et sur le téléphone, la
  * première réponse comptant. Pour un message tapé dans VS Code, c'est VS Code
- * qui demande.
+ * qui demande. Une modification de skill montre ce qu'elle change au-dessus
+ * des boutons, puis dans le détail de l'appel.
  */
 export function CodeToolRow({ tool }: { tool: CodeToolCall }) {
   const t = useT();
@@ -92,6 +94,12 @@ export function CodeToolRow({ tool }: { tool: CodeToolCall }) {
           )}
         />
       </button>
+      {waiting && tool.preview ? (
+        // Modification d'un skill : ce qui change, avant l'accord (ici ou ailleurs)
+        <div className="ms-[23px] mt-1.5 rounded-md border border-line bg-bg-2 px-3 py-2.5">
+          <SkillChangeView preview={tool.preview} />
+        </div>
+      ) : null}
       {waiting && options.length ? (
         <div className="ms-[23px] mt-1.5 rounded-md border border-warning/40 bg-warning-soft px-3 py-2.5">
           <p className="text-sm text-fg">{t('code.approval.prompt')}</p>
@@ -118,6 +126,7 @@ export function CodeToolRow({ tool }: { tool: CodeToolCall }) {
       ) : null}
       {open ? (
         <div className="ms-[23px] mt-1 space-y-2 border-s-2 border-line ps-3">
+          {tool.preview && !waiting ? <SkillChangeView preview={tool.preview} /> : null}
           <Detail label={t('code.tool.input')} text={codeToolInput(tool)} />
           {tool.output !== undefined ? (
             <Detail label={t('code.tool.output')} text={tool.output || t('code.tool.empty')} />

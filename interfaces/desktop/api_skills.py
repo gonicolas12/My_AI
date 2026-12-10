@@ -168,3 +168,9 @@ def register(api: FastAPI, app: "DesktopApp") -> None:
     @api.post("/api/skills/{skill_id}/files/remove")
     async def remove_skill_files(skill_id: str, body: FilesBody):
         return await _run(app.skills.remove_files, skill_id, body.paths)
+
+    @api.post("/api/skills/{skill_id}/restore")
+    async def restore_skill(skill_id: str):
+        skill = await _run(app.skills.restore_previous, skill_id)
+        app.notify("success", tr("skills.restored"))
+        return skill

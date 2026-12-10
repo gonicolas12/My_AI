@@ -28,6 +28,11 @@ Le modèle ne voit que le nom et la description des skills activés ; il en lit
 les instructions quand une demande y correspond (core/skill_tools.py) : la
 divulgation progressive.
 
+Avant chaque modification du modèle (update_skill, après l'accord de
+l'utilisateur), le skill tel qu'il était est gardé dans
+data/skills/.history/<identifiant>/ (keep_previous) : le panneau le remet
+(restore_previous), et garde à son tour la version qu'il remplace.
+
 Thread-safe : la fenêtre, le Relay et la conversation Code s'en servent depuis
 leurs fils.
 """
@@ -61,6 +66,10 @@ SKILLS_DIR = Path("data") / "skills"
 # Ce que SKILL.md ne dit pas : identifiants, activé, dates, origine
 STATE_FILE = ".skills.json"
 SKILL_FILE = "SKILL.md"
+# Version d'un skill d'avant la dernière modification du modèle : son dossier copié dans
+# .history/<identifiant>/ (dossier caché, que la liste ignore), et <identifiant>.json
+# (son nom d'alors, la date, d'où venait la modification)
+HISTORY_DIR = ".history"
 # Export sans dialogue du système (navigateur) : à côté des exports de conversation
 EXPORT_DIR = Path("outputs") / "exports" / "skills"
 
@@ -981,6 +990,25 @@ class SkillLibrary:
         self._changed("created", skill)
         return skill
 
+    def check_update(self, ref: str, *, name: Optional[str] = None,
+                     description: Optional[str] = None,
+                     instructions: Optional[str] = None) -> Tuple[str, str, str]:
+        """(nom, description, instructions) qu'écrirait update avec ces champs (None :
+        inchangé), sans rien écrire ; lève SkillError comme lui (nom pris, trop long…)."""
+        with self._lock:
+            return self._checked(self.require(ref), name, description, instructions)
+
+    def _checked(self, skill: Skill, name: Optional[str], description: Optional[str],
+                 instructions: Optional[str]) -> Tuple[str, str, str]:
+        new_name, new_description, new_instructions = self._validated(
+            skill.name if name is None or not str(name).strip() else name,
+            skill.description if description is None else description,
+            skill.instructions if instructions is None else instructions)
+        if new_name != skill.name and (self.get(new_name) is not None
+                                       or (self._dir / new_name).exists()):
+            raise SkillError("skills.error.exists", name=new_name)
+        return new_name, new_description, new_instructions
+
     def update(self, ref: str, *, name: Optional[str] = None, description: Optional[str] = None,
                instructions: Optional[str] = None,
                meta: Optional[Dict[str, Any]] = None) -> Skill:
@@ -988,13 +1016,8 @@ class SkillLibrary:
         son état et ses autres fichiers restent."""
         with self._lock:
             skill = self.require(ref)
-            new_name, new_description, new_instructions = self._validated(
-                skill.name if name is None or not str(name).strip() else name,
-                skill.description if description is None else description,
-                skill.instructions if instructions is None else instructions)
-            if new_name != skill.name and (self.get(new_name) is not None
-                                           or (self._dir / new_name).exists()):
-                raise SkillError("skills.error.exists", name=new_name)
+            new_name, new_description, new_instructions = self._checked(
+                skill, name, description, instructions)
             new_meta = dict(skill.meta) if meta is None else dict(meta)
             unchanged = (new_name == skill.name and new_description == skill.description
                          and new_instructions == skill.instructions and new_meta == skill.meta)
@@ -1146,13 +1169,132 @@ class SkillLibrary:
         self._changed("updated", updated)
         return updated
 
+    # ── Version précédente ───────────────────────────────────────────────────
+
+    def _history(self, skill_id: str) -> Tuple[Path, Path]:
+        """Dossier de la version gardée d'un skill, et ce qu'on en sait (JSON)."""
+        root = self._dir / HISTORY_DIR
+        return root / skill_id, root / f"{skill_id}.json"
+
+    @staticmethod
+    def _copy_skill(skill: Skill, target: Path) -> None:
+        """Copie SKILL.md et les fichiers du skill dans target, qui n'existe pas encore
+        (ceux de Skill.files : jamais un lien qui sort de son dossier)."""
+        target.mkdir(parents=True)
+        skill_md = _skill_file_in(skill.folder)
+        if skill_md is not None:
+            shutil.copy2(skill_md, target / skill_md.name)
+        for relative, _size in skill.files():
+            source = skill._inside(relative)  # pylint: disable=protected-access
+            if source is None:
+                continue
+            destination = target / PurePosixPath(relative)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+
+    @staticmethod
+    def _read_info(path: Path) -> Dict[str, Any]:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    @staticmethod
+    def _write_info(path: Path, data: Dict[str, Any]) -> None:
+        tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+
+    def keep_previous(self, ref: str, by: str = "chat") -> None:
+        """Garde le skill tel qu'il est (SKILL.md et fichiers) avant que le modèle le
+        modifie ; cette copie remplace la version qu'il gardait. by : d'où vient la
+        modification (chat, code)."""
+        with self._lock:
+            skill = self.require(ref)
+            folder, info = self._history(skill.id)
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            staging = folder.parent / f".tmp-{uuid.uuid4().hex[:10]}"
+            try:
+                self._copy_skill(skill, staging)
+                if folder.exists():
+                    old = folder.parent / f".old-{uuid.uuid4().hex[:10]}"
+                    os.replace(folder, old)
+                    shutil.rmtree(old, ignore_errors=True)
+                os.replace(staging, folder)
+            except BaseException:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+            self._parsed.pop(str(folder), None)
+            self._write_info(info, {"name": skill.name, "saved": _now(), "by": by})
+
+    def previous(self, ref: str) -> Optional[Dict[str, Any]]:
+        """Version gardée d'un skill : {name, description, saved, by} (by : chat ou code,
+        la modification du modèle qu'elle précède ; restore, un retour en arrière) ;
+        None s'il n'en a pas."""
+        with self._lock:
+            skill = self.require(ref)
+            folder, info = self._history(skill.id)
+            fields = self._read(folder) if folder.is_dir() else None
+            if fields is None:
+                return None
+            data = self._read_info(info)
+            return {"name": str(data.get("name") or skill.name), "description": fields[1],
+                    "saved": str(data.get("saved") or ""), "by": str(data.get("by") or "")}
+
+    def restore_previous(self, ref: str) -> Skill:
+        """Remet la version gardée d'un skill ; celle qu'elle remplace est gardée à son
+        tour (restaurer encore revient où l'on était). Son identifiant, son état et sa
+        date de création restent."""
+        with self._lock:
+            skill = self.require(ref)
+            folder, info = self._history(skill.id)
+            if not folder.is_dir() or self._read(folder) is None:
+                raise SkillError("skills.error.noPrevious", name=skill.name)
+            name = slugify(self._read_info(info).get("name") or "") or skill.name
+            target = self._dir / name
+            if name != skill.name and (self.get(name) is not None or target.exists()):
+                raise SkillError("skills.error.exists", name=name)
+            # Trois renommages : la version gardée de côté, l'actuelle gardée à sa place,
+            # puis la gardée à celle du skill (chaque échec remet ce qui avait bougé)
+            aside = folder.parent / f".tmp-{uuid.uuid4().hex[:10]}"
+            os.replace(folder, aside)
+            try:
+                os.replace(skill.folder, folder)
+            except BaseException:
+                os.replace(aside, folder)
+                raise
+            try:
+                os.replace(aside, target)
+            except BaseException:
+                os.replace(folder, skill.folder)
+                os.replace(aside, folder)
+                raise
+            for path in (folder, skill.folder, target):
+                self._parsed.pop(str(path), None)
+            self._write_info(info, {"name": skill.name, "saved": _now(), "by": "restore"})
+            state = self._load_state()
+            entry = state.pop(skill.name, None) or {"id": skill.id, "enabled": skill.enabled,
+                                                     "created": skill.created,
+                                                     "origin": skill.origin}
+            entry["updated"] = _now()
+            state[name] = entry
+            self._save_state(state)
+            restored = self.require(name)
+        self._changed("updated", restored)
+        return restored
+
     def delete(self, ref: str) -> Skill:
-        """Supprime un skill et ses fichiers ; renvoie ce qu'il était."""
+        """Supprime un skill et ses fichiers (et la version qu'il gardait) ; renvoie ce
+        qu'il était."""
         with self._lock:
             skill = self.require(ref)
             trash = self._dir / f".old-{uuid.uuid4().hex[:10]}"
             os.replace(skill.folder, trash)
             shutil.rmtree(trash, ignore_errors=True)
+            history, info = self._history(skill.id)
+            shutil.rmtree(history, ignore_errors=True)
+            info.unlink(missing_ok=True)
             state = self._load_state()
             state.pop(skill.name, None)
             self._save_state(state)

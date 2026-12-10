@@ -246,6 +246,57 @@ describe('réponse de la page Code', () => {
     expect(useSkills.getState().focus).toEqual({ id: 's1', name: 'commits' });
   });
 
+  it('montre ce que change un skill au-dessus des boutons, puis dans le détail', async () => {
+    const user = userEvent.setup();
+    const preview = {
+      skill: 'commits',
+      name: null,
+      description: null,
+      lines: [
+        { op: 'same' as const, text: '- Salue' },
+        { op: 'del' as const, text: '- Va droit au but' },
+        { op: 'add' as const, text: '- Fais court' },
+        { op: 'gap' as const, text: '' },
+      ],
+      hidden: 0,
+      removed: 1,
+      added: 1,
+      files_added: ['tarifs.csv'],
+      files_replaced: [],
+      files_removed: [],
+    };
+    const tool = {
+      kind: 'tool' as const,
+      call_id: 'u1',
+      name: 'update_skill',
+      input: { name: 'commits', old_text: '- Va droit au but', new_text: '- Fais court' },
+      status: 'awaiting-approval' as const,
+      options: ['allow-once' as const, 'deny' as const],
+      host: true,
+      preview,
+    };
+    const waiting: CodeAssistantMessage = { ...REPLY, status: 'streaming', parts: [tool] };
+    const { rerender } = renderUi(<CodeReply message={waiting} isLast />);
+    expect(screen.getByText('- Va droit au but').tagName).toBe('DEL');
+    expect(screen.getByText('- Fais court').tagName).toBe('INS');
+    expect(screen.getByText('tarifs.csv')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Autoriser une fois' })).toBeInTheDocument();
+
+    // Refusé : l'aperçu reste, dans le détail de l'appel
+    const denied: CodeAssistantMessage = {
+      ...REPLY,
+      parts: [{ ...tool, status: 'denied', options: undefined, output: '[Call refused]' }],
+    };
+    rerender(
+      <TooltipProvider>
+        <CodeReply message={denied} isLast />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByText('- Fais court')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /Modification du skill commits/ }));
+    expect(screen.getByText('- Fais court')).toBeInTheDocument();
+  });
+
   it('en cours : ni liens ni bouton « Aperçu »', () => {
     renderUi(<CodeReply message={{ ...REPLY, status: 'streaming', paths: undefined }} isLast />);
     expect(screen.queryByRole('link', { name: 'src/app.ts' })).toBeNull();

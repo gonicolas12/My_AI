@@ -186,8 +186,49 @@ export interface SkillScriptConfirmView {
   source: string | null;
 }
 
+/** Ligne de l'aperçu d'une modification de skill : inchangée, retirée, ajoutée, ou
+ * lignes inchangées sautées (gap) */
+export interface SkillChangeLine {
+  op: 'same' | 'del' | 'add' | 'gap';
+  text: string;
+}
+
+/** Ce que change une modification d'un skill par le modèle (skill_tools.change_preview) */
+export interface SkillChangePreview {
+  skill: string;
+  name: { before: string; after: string } | null;
+  description: { before: string; after: string } | null;
+  /** Lignes changées des instructions, avec deux lignes de contexte autour */
+  lines: SkillChangeLine[];
+  /** Lignes de l'aperçu qui ne sont pas montrées (au-delà de 80) */
+  hidden: number;
+  /** Lignes des instructions retirées et ajoutées */
+  removed: number;
+  added: number;
+  files_added: string[];
+  /** Fichiers ajoutés qui remplacent un fichier du même chemin */
+  files_replaced: string[];
+  files_removed: string[];
+}
+
+/** Modification d'un skill demandée par le modèle (outil update_skill) */
+export interface SkillUpdateConfirmView {
+  confirm_id: string;
+  kind: 'update_skill';
+  /** Nom du skill */
+  name: string;
+  description: string | null;
+  preview: SkillChangePreview;
+  /** « mobile » : demandé depuis le téléphone, qui peut aussi répondre */
+  source: string | null;
+}
+
 export type ConfirmView =
-  DeleteConfirmView | ToolConfirmView | SkillDeleteConfirmView | SkillScriptConfirmView;
+  | DeleteConfirmView
+  | ToolConfirmView
+  | SkillDeleteConfirmView
+  | SkillScriptConfirmView
+  | SkillUpdateConfirmView;
 
 export interface ConversationSnapshot {
   conversation_id: string | null;
@@ -303,6 +344,8 @@ export interface CodeToolCall {
   host?: boolean;
   /** Skill créé ou modifié par cet appel : sa carte sous la réponse */
   skill?: SkillCardView;
+  /** Modification d'un skill (update_skill) : ce qu'elle change, montré avec l'accord */
+  preview?: SkillChangePreview;
 }
 
 export type CodePart =

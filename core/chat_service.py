@@ -110,7 +110,7 @@ _FAILED_TOOL_STARTS = ("❌", "⚠️", "Error", "[Error", "[Deletion cancelled"
 _CONFIRM_TIMEOUT = 300.0
 # Demandes d'accord des outils skills (ChatService._confirm_tool) : suppression d'un
 # skill, lancement d'un de ses scripts ; les autres sont celles des outils MCP
-_SKILL_CONFIRMS = ("delete_skill", "run_skill_script")
+_SKILL_CONFIRMS = ("delete_skill", "run_skill_script", "update_skill")
 _URL_RE = re.compile(r"https?://[^\s)\]]+")
 
 # Un texte sans aucune de ces marques ne cite aucun chemin (cf. utils/path_links)
@@ -1392,8 +1392,10 @@ class ChatService:
                       arguments: Dict[str, Any]) -> str:
         """Accord avant un outil de serveur MCP qui peut modifier quelque chose, avant
         la suppression d'un skill (info["kind"] « delete_skill » : title est le nom du
-        skill, description la sienne), ou avant le lancement d'un script d'un skill
-        (« run_skill_script » : title le skill, tool le script, arguments ses args).
+        skill, description la sienne), avant le lancement d'un script d'un skill
+        (« run_skill_script » : title le skill, tool le script, arguments ses args), ou
+        avant la modification d'un skill (« update_skill » : title le skill, preview ce
+        qui change, skill_tools.change_preview, transmis tel quel).
 
         Demandé à la fenêtre et, pour un message du téléphone, au téléphone : la
         première réponse l'emporte. Renvoie « once », « always » (outil toujours
@@ -1416,6 +1418,8 @@ class ChatService:
             "arguments": _short_args(arguments),
             "source": "mobile" if mobile else None,
         }
+        if kind == "update_skill" and isinstance(info.get("preview"), dict):
+            view["preview"] = info["preview"]
         with self._lock:
             self._confirm = {"id": confirm_id, "event": done, "accepted": False,
                              "remember": False, "view": view}

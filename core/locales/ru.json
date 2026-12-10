@@ -387,6 +387,7 @@
   "prompts.emptyContent": "Содержимое не может быть пустым.",
   "skills.created": "✅ Навык создан",
   "skills.saved": "✅ Навык сохранён",
+  "skills.restored": "✅ Предыдущая версия восстановлена",
   "skills.deleted": "🗑️ Навык удалён",
   "skills.imported": {
     "one": "✅ Импортирован {count} навык",
@@ -408,6 +409,7 @@
   "skills.error.noInstructions": "У навыка «{name}» нет инструкций.",
   "skills.error.instructionsTooLong": "Инструкции навыка «{name}» длиннее {max} символов.",
   "skills.error.exists": "Навык «{name}» уже существует.",
+  "skills.error.noPrevious": "У навыка «{name}» нет предыдущей версии.",
   "skills.error.fileTooBig": "«{source}»: файл больше {size} МБ.",
   "skills.error.tooManyFiles": "В «{source}» больше {limit} файлов.",
   "skills.error.tooBig": "«{source}» больше {size} МБ.",
