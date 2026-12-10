@@ -63,8 +63,8 @@ from core.skill_tools import REFUSED as SKILL_REFUSED
 from core.skill_tools import Attachments as SkillAttachments
 from core.skill_tools import (REFUSED_SCRIPT, REFUSED_UPDATE, SCRIPT_TOOL, SKILL_TOOL_NAMES,
                               SkillCall, apply_skill_update, call_skill_tool, mentions_skills,
-                              named_block, named_skills, plan_skill_update, wants_script_tool,
-                              wants_skill_tools)
+                              named_block, named_skills, plan_skill_update, script_review_view,
+                              wants_script_tool, wants_skill_tools)
 from core.skill_tools import expand_command as expand_skill_command
 from core.skill_tools import prompt_block as skills_prompt_block
 from core.skill_tools import topic_block as skills_topic_block
@@ -531,13 +531,15 @@ class CodeHub:
         return True
 
     async def _host_approval(self, run: _Run, call_id: str,
-                             preview: Optional[Dict[str, Any]] = None) -> bool:
+                             preview: Optional[Dict[str, Any]] = None,
+                             review: Optional[Dict[str, Any]] = None) -> bool:
         """Accord demandé sur la carte d'un outil exécuté sur le PC (modification ou
         suppression d'un skill, lancement d'un de ses scripts) : boutons Autoriser /
         Refuser sur les trois surfaces, la première réponse l'emporte. preview : ce que
-        change une modification (skill_tools.change_preview), montré sur la carte et
-        gardé avec elle. Sans réponse dans le délai, ou si la réponse s'arrête :
-        refusé."""
+        change une modification (skill_tools.change_preview) ; review : les fichiers du
+        skill d'un script comparés à ceux que l'utilisateur a validés
+        (skill_tools.script_review_view) ; montrés sur la carte et gardés avec elle.
+        Sans réponse dans le délai, ou si la réponse s'arrête : refusé."""
         loop = asyncio.get_running_loop()
         future = loop.create_future()
         with self._lock:
@@ -550,6 +552,8 @@ class CodeHub:
             part["options"] = list(_SKILL_APPROVAL_OPTIONS)
             if preview is not None:
                 part["preview"] = preview
+            if review is not None:
+                part["review"] = review
             self._emit("tool", {"message_id": run.message_id, **self._tool_view(part)})
         try:
             decision = await asyncio.wait_for(future, timeout=_SKILL_APPROVAL_TIMEOUT)
@@ -1263,23 +1267,30 @@ class _HubTools:
         hub, run = self._hub, self._run
         loop = asyncio.get_running_loop()
         approved = False
+        checked = None
         if name == "update_skill":
             result = await self._update_skill(call_id, data)
             return self._skill_result(call_id, name, result)
         if name in ("delete_skill", SCRIPT_TOOL):
             skill_name = str(data.get("name") or data.get("skill") or "")
+            review = None
             try:
                 if name == SCRIPT_TOOL:
-                    # Un script qui ne peut pas tourner ne demande rien à l'utilisateur
+                    # Un script qui ne peut pas tourner ne demande rien à l'utilisateur ;
+                    # les fichiers du skill, comparés à ceux qu'il a validés, sont montrés
+                    # avec l'accord, et c'est cette revue qui est validée s'il accepte
                     skill, script, _command = await loop.run_in_executor(
                         None, skill_scripts.resolve, self._skills, skill_name,
                         str(data.get("script") or data.get("file") or data.get("path") or ""))
+                    checked = await loop.run_in_executor(
+                        None, skill_scripts.review, self._skills, skill)
+                    review = script_review_view(checked, script)
                 else:
                     skill = await loop.run_in_executor(None, self._skills.require, skill_name)
             except SkillError as exc:
                 return {"content": f"Error: {exc.for_model()}", "is_error": True}
             # pylint: disable=protected-access
-            approved = await hub._host_approval(run, call_id)
+            approved = await hub._host_approval(run, call_id, review=review)
             if not approved:
                 refused = (SKILL_REFUSED.format(name=skill.name) if name == "delete_skill" else
                            REFUSED_SCRIPT.format(script=script, name=skill.name))
@@ -1296,7 +1307,7 @@ class _HubTools:
                                    confirm_delete=(lambda _skill: True) if approved else None,
                                    attachments=SkillAttachments(list(run.attachments)),
                                    confirm_script=(lambda *_args: True) if approved else None,
-                                   should_stop=stopped)
+                                   should_stop=stopped, script_review=checked)
 
         result = await loop.run_in_executor(None, run_tool)
         return self._skill_result(call_id, name, result)

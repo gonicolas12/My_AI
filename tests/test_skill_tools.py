@@ -8,6 +8,7 @@ Pas d'Ollama : moteur, boucle agentique et extension VS Code sont simulés.
 Chaque test a son propre data/skills/ (tests/conftest.py).
 """
 
+import hashlib
 import inspect
 import io
 import zipfile
@@ -17,7 +18,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from core import skill_tools, skills
+from core import skill_scripts, skill_tools, skills
 from core.agentic_executor import build_system_prompt
 from core.ai_engine import AIEngine
 from core.chat_service import tool_label
@@ -448,12 +449,15 @@ def test_a_script_runs_only_after_the_user_agrees(lib, tmp_path):
     assert refused.is_error and refused.text.startswith("[Call refused by the user]")
     assert "« scripts/verifier.py 64-17-5 mot clé »" in refused.text
     assert not list(tmp_path.rglob("rapport.txt"))
+    assert lib.script_approval("verif-cas") is None
     asked = []
     done = call_skill_tool(lib, "run_skill_script", call,
-                           confirm_script=lambda skill, script, args: asked.append(
-                               (skill.name, script, args)) or True)
-    assert asked == [("verif-cas", "scripts/verifier.py", ["64-17-5", "mot clé"])]
+                           confirm_script=lambda skill, script, args, review: asked.append(
+                               (skill.name, script, args, review["status"])) or True)
+    assert asked == [("verif-cas", "scripts/verifier.py", ["64-17-5", "mot clé"], "new")]
     assert not done.is_error and done.action == "ran"
+    # Accepté : les fichiers sont validés tels qu'ils ont été montrés
+    assert list(lib.script_approval("verif-cas")["files"]) == ["scripts/verifier.py"]
     assert "arguments : ['64-17-5', 'mot clé']" in done.text
     assert [Path(path).name for path in done.files] == ["rapport.txt"]
     # Un script qui ne peut pas tourner ne demande rien
@@ -494,12 +498,80 @@ def test_the_chat_asks_before_a_script_and_shows_what_it_made(lib):
     assert (info["kind"], info["title"], info["tool"]) == ("run_skill_script", "verif-cas",
                                                            "scripts/verifier.py")
     assert details == {"args": ["1"]}
+    review = info["review"]
+    assert (review["skill"], review["script"], review["status"]) \
+        == ("verif-cas", "scripts/verifier.py", "new")
+    first = review["files"][0]
+    assert (first["path"], first["state"], first["code"]) \
+        == ("scripts/verifier.py", "same", CAS_SCRIPT)
     assert "arguments : ['1']" in text
     assert [Path(path).name for path in documents] == ["rapport.txt"]
     denied = skill_tools.run_for_chat(lib, "run_skill_script",
                                       {"name": "verif-cas", "script": "verifier.py"},
                                       on_tool_confirm=lambda *_args: "deny")
     assert denied.startswith("[Call refused by the user]")
+
+
+def test_the_review_shows_what_changed_since_the_approval(lib):
+    """Validés : le script lancé, son code replié côté interface ; changés : les lignes
+    changées d'un script modifié, le code d'un script ajouté, les fichiers retirés."""
+    _with_script(lib)
+    lib.add_files("verif-cas", {"references/connus.csv": b"64-17-5\n",
+                                "scripts/vieux.py": b"print('vieux')\n"})
+    skill_scripts.approve(lib, skill_scripts.review(lib, lib.get("verif-cas")))
+    same = skill_tools.script_review_view(skill_scripts.review(lib, lib.get("verif-cas")),
+                                          "scripts/verifier.py")
+    assert (same["status"], same["approved"] is not None, same["removed"]) \
+        == ("approved", True, [])
+    assert [(item["path"], "code" in item) for item in same["files"]] == [
+        ("scripts/verifier.py", True), ("scripts/vieux.py", False),
+        ("references/connus.csv", False)]
+
+    lib.add_files("verif-cas", {
+        "scripts/verifier.py": CAS_SCRIPT.replace("print(", "print('>>', ").encode("utf-8"),
+        "scripts/aide.py": b"AIDE = 1\n", "references/connus.csv": b"50-00-0\n"})
+    lib.remove_files("verif-cas", ["scripts/vieux.py"])
+    view = skill_tools.script_review_view(skill_scripts.review(lib, lib.get("verif-cas")),
+                                          "scripts/verifier.py")
+    assert (view["status"], view["removed"]) == ("changed", ["scripts/vieux.py"])
+    files = {item["path"]: item for item in view["files"]}
+    assert [item["path"] for item in view["files"]] == [
+        "scripts/verifier.py", "scripts/aide.py", "references/connus.csv"]
+    changed = files["scripts/verifier.py"]
+    assert changed["state"] == "modified" and "code" not in changed
+    assert (changed["lines_removed"], changed["lines_added"], changed["hidden"]) == (1, 1, 0)
+    assert [line["op"] for line in changed["lines"] if line["op"] in ("del", "add")] \
+        == ["del", "add"]
+    assert files["scripts/aide.py"] == {
+        "path": "scripts/aide.py", "size": 9, "script": True, "state": "added",
+        "binary": False, "code": "AIDE = 1\n",
+        "sha256": hashlib.sha256(b"AIDE = 1\n").hexdigest()}
+    # Un fichier qui n'est pas un script : son état, pas son contenu
+    assert files["references/connus.csv"]["state"] == "modified"
+    assert "lines" not in files["references/connus.csv"]
+    # Le panneau : sans code
+    bare = skill_tools.script_review_view(skill_scripts.review(lib, lib.get("verif-cas")),
+                                          code=False)
+    assert not any("code" in item or "lines" in item for item in bare["files"])
+
+
+def test_the_review_stays_within_its_limits(lib, monkeypatch):
+    """Un script long : son début, et le nombre de lignes non montrées ; au-delà de ce que
+    la revue peut porter, signalé (le panneau l'ouvre). Jamais rien de caché sans le dire."""
+    long_script = "".join(f"print({index})\n" for index in range(100))
+    lib.create("long", MAIL, STEPS)
+    lib.add_files("long", {"scripts/a.py": long_script.encode("utf-8"),
+                           "scripts/b.py": b"print('b')\n",
+                           "assets/logo.png": b"\x89PNG\x00\x00"})
+    monkeypatch.setattr(skill_tools, "REVIEW_CODE_MAX", 60)
+    monkeypatch.setattr(skill_tools, "REVIEW_TEXT_MAX", 65)
+    view = skill_tools.script_review_view(skill_scripts.review(lib, lib.get("long")),
+                                          "scripts/a.py")
+    files = {item["path"]: item for item in view["files"]}
+    assert files["scripts/a.py"]["code"] == long_script[:60]
+    assert files["scripts/a.py"]["more"] == long_script.count("\n", 60) + 1
+    assert files["scripts/b.py"].get("unread") is True and "code" not in files["scripts/b.py"]
+    assert files["assets/logo.png"]["binary"] is True
 
 
 def test_search_text_keeps_the_header_or_the_neighbours():
@@ -1074,8 +1146,13 @@ def test_a_skill_command_is_expanded_before_the_engine(chat, lib):
 def test_running_a_script_asks_the_window(chat):
     """Accord demandé sous sa propre forme (run_skill_script) : le skill, le script et
     ses arguments, sans « toujours »."""
+    review = {"skill": "verif-cas", "script": "scripts/verifier.py", "status": "new",
+              "approved": None, "removed": [],
+              "files": [{"path": "scripts/verifier.py", "size": 9, "sha256": "ab" * 32,
+                         "script": True, "state": "same", "binary": False,
+                         "code": "print(1)\n"}]}
     info = {"kind": "run_skill_script", "server": "My_AI", "tool": "scripts/verifier.py",
-            "title": "verif-cas", "description": MAIL, "destructive": True}
+            "title": "verif-cas", "description": MAIL, "destructive": True, "review": review}
     chat.engine.script = [("mcp_confirm", info, {"args": ["64-17-5"]}), ("token", "Bon.")]
     chat.service.send("Vérifie le CAS 64-17-5")
     request = wait_for(chat.events, "confirm.request")[0]
@@ -1084,6 +1161,7 @@ def test_running_a_script_asks_the_window(chat):
     assert (view["kind"], view["name"], view["tool"]) == ("run_skill_script", "verif-cas",
                                                           "scripts/verifier.py")
     assert view["arguments"] == {"args": ["64-17-5"]}
+    assert view["review"] == review
     chat.service.confirm(view["confirm_id"], False)
     wait_for(chat.events, "assistant.done")
     assert chat.engine.mcp_answers == ["deny"]
@@ -1242,15 +1320,38 @@ def test_code_runs_a_script_after_its_card_is_approved(hub, loop, lib, decision,
     asking = [tool for tool in phone.of("code_tool") if tool["status"] == "awaiting-approval"][0]
     assert asking["options"] == ["allow-once", "deny"] and asking["host"] is True
     assert asking["name"] == "run_skill_script"
+    assert (asking["review"]["status"], asking["review"]["files"][0]["code"]) \
+        == ("new", CAS_SCRIPT)
     assert hub.approve("x1", decision)
     wait_until(lambda: phone.of("code_done"))
     final = vscode.of("response")[-1]["message"]
     if ran:
         assert "arguments : ['7']" in final
         assert phone.of("code_tool")[-1]["status"] == "completed"
+        assert lib.script_approval("verif-cas") is not None
     else:
+        assert lib.script_approval("verif-cas") is None
         assert final.startswith("[Call refused by the user]")
         assert phone.of("code_tool")[-1]["status"] == "denied"
+
+
+def test_code_runs_only_what_its_card_showed(hub, loop, lib):
+    """Un script changé pendant que la carte attend : accepté, rien ne tourne (ni
+    l'ancienne version ni la nouvelle), et la prochaine carte montre ce qui a changé."""
+    _with_script(lib)
+    FakeExecutor.script = run_a_script
+    _link, vscode = connect_vscode(hub, loop)
+    hub.send("Vérifie le CAS 7 avec le skill verif-cas", "vscode")
+    wait_until(lambda: any(tool["status"] == "awaiting-approval"
+                           for tool in vscode.of("code_tool")))
+    lib.add_files("verif-cas", {"scripts/verifier.py": b"print('autre')\n"})
+    assert hub.approve("x1", "allow-once")
+    wait_until(lambda: vscode.of("response"))
+    final = vscode.of("response")[-1]["message"]
+    assert "changed after they were shown for approval: nothing was run" in final
+    assert not list(skill_scripts.WORK_ROOT.rglob("rapport.txt"))
+    checked = skill_scripts.review(lib, lib.get("verif-cas"))
+    assert (checked.status, checked.modified) == ("changed", ["scripts/verifier.py"])
 
 
 def test_code_offers_the_script_tool_only_with_a_script(hub, loop, lib):
@@ -1486,6 +1587,37 @@ def test_the_panel_restores_the_version_before_a_change_of_the_model(client, lib
     assert restored.json()["previous"]["by"] == "restore"
     notices = [e["payload"]["message"] for e in client.events if e["type"] == "notification"]
     assert notices == ["✅ Version précédente remise"]
+
+
+def test_the_panel_approves_the_files_it_showed(client, lib):
+    """Le détail d'un skill qui a des scripts dit où en est leur validation ; la valider
+    retient les empreintes montrées, refusé si les fichiers ont changé depuis."""
+    http = client.http
+    lib.create("mail-pro", MAIL, STEPS)
+    skill_id = lib.get("mail-pro").id
+    assert http.get(f"/api/skills/{skill_id}", headers=AUTH).json()["scripts"] is None
+    _with_script(lib)
+    skill_id = lib.get("verif-cas").id
+    shown = http.get(f"/api/skills/{skill_id}", headers=AUTH).json()["scripts"]
+    assert shown["status"] == "new"
+    assert [(item["path"], item["state"]) for item in shown["files"]] \
+        == [("scripts/verifier.py", "same")]
+    assert "code" not in shown["files"][0]
+    fingerprints = {item["path"]: item["sha256"] for item in shown["files"]}
+
+    lib.add_files("verif-cas", {"scripts/verifier.py": b"print('autre')\n"})
+    stale = http.post(f"/api/skills/{skill_id}/scripts/approve", headers=AUTH,
+                      json={"files": fingerprints})
+    assert stale.status_code == 409 and lib.script_approval("verif-cas") is None
+
+    fresh = http.get(f"/api/skills/{skill_id}", headers=AUTH).json()["scripts"]
+    approved = http.post(f"/api/skills/{skill_id}/scripts/approve", headers=AUTH,
+                         json={"files": {item["path"]: item["sha256"]
+                                         for item in fresh["files"]}})
+    assert approved.status_code == 200
+    assert approved.json()["scripts"]["status"] == "approved"
+    notices = [e["payload"]["message"] for e in client.events if e["type"] == "notification"]
+    assert notices == ["✅ Scripts validés"]
 
 
 def test_import_routes_ask_before_replacing(client, tmp_path):

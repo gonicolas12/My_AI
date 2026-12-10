@@ -718,8 +718,12 @@ Rôle:
 │    pythonw.exe), node, bash (Git, jamais celui de WSL), PowerShell, cmd
 ├─ resolve : skill, script (Skill.find_file) et commande ; SkillError avant
 │    tout accord (script inconnu, pas un script, interpréteur absent)
+├─ review / approve : empreinte SHA-256 de chaque fichier du skill comparée à
+│    la dernière validation (data/skills/.approved/<id>.json, avec le texte
+│    des scripts lus) ; l'accord valide la revue montrée
 └─ run : dans outputs/skills/<nom>/ (copie du skill sans SKILL.md, refaite pour
-   ce qui a changé ; fichiers joints ; fichiers texte du modèle), sans console,
+   ce qui a changé, comparée par le contenu, et rien ne tourne si elle n'est
+   pas exactement les fichiers validés ; fichiers joints ; fichiers texte du modèle), sans console,
    au plus RUN_TIMEOUT (300 s), arrêt de l'arbre de processus (taskkill /T,
    killpg) sur délai ou arrêt de la réponse ; ScriptRun.for_model : sortie et
    erreurs (12 000 caractères), code de sortie, module Python manquant,
@@ -929,7 +933,8 @@ Un hub par processus (get_code_hub), qui survit aux redémarrages du Relay :
 │   la réponse (_HubTools._skill_file) ; un skill créé ou modifié laisse sa carte
 │   (champ skill de l'appel : page Code de la fenêtre) ; update_skill (son
 │   aperçu dans le champ preview de l'appel), delete_skill et
-│   run_skill_script (vérifié avant : skill_scripts.resolve) attendent
+│   run_skill_script (vérifié avant : skill_scripts.resolve ; ses fichiers
+│   comparés à ceux validés dans le champ review de l'appel) attendent
 │   l'accord sur leur carte (_host_approval : allow-once / deny, depuis les
 │   trois surfaces, refus sans réponse en 5 min) ; un script s'arrête avec la
 │   réponse
@@ -1500,7 +1505,7 @@ Chaque événement : type, conversation_id, message_id, seq (croissant), payload
 ├─ Chat : message.user (source desktop ou mobile), assistant.start / token /
 │  thinking / thinking_done / done / error / interrupted
 ├─ Outils et fichiers : tool.call, tool.result, confirm.request (delete_file,
-│  mcp_tool, delete_skill, run_skill_script, update_skill et son preview), document.created, skill.saved (cartes des skills
+│  mcp_tool, delete_skill, run_skill_script et sa review, update_skill et son preview), document.created, skill.saved (cartes des skills
 │  créés ou modifiés par la réponse), image.progress, image.created. tool.call porte « at », sa
 │  place dans le texte en caractères (len() de Python), que la page convertit
 │  en indice JavaScript, un emoji y comptant pour deux (parts.ts, textIndex)

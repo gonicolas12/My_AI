@@ -21,10 +21,21 @@ Code) :
 
 Pas de bac à sable : le script a les droits de l'utilisateur sur ce PC. D'où
 l'accord demandé avant chaque lancement, avec le script et ses arguments.
+
+Empreintes : l'accord ne montrait que le nom du script, et à la dixième demande on
+ne relit plus rien. Chaque fichier du skill (SKILL.md excepté) a son empreinte
+SHA-256 ; celles que l'utilisateur a validées sont gardées, avec le texte des
+scripts qu'il a lus (SkillLibrary.approve_scripts). Avant un lancement, review dit
+si rien n'a changé depuis, ou ce qui a été ajouté, modifié ou retiré, d'où que
+vienne le changement (import, synchronisation du dossier, modification, autre
+programme) : l'accord le montre, avec le code des scripts nouveaux et les lignes
+changées des autres. Accepté, il valide ce qui a été montré (approve) ; run ne
+lance rien si la copie qui va tourner n'est pas exactement celle-là.
 """
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -36,7 +47,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from core.skills import SKILL_FILE, Skill, SkillError, SkillLibrary, _safe_relative
+from core.skills import SKILL_FILE, Skill, SkillError, SkillLibrary, _is_binary, _safe_relative
+from core.skills import _decode as _decode_text
 from utils.logger import setup_logger
 
 logger = setup_logger("skill_scripts")
@@ -51,6 +63,9 @@ PRODUCED_LISTED_MAX = 30
 # Fichiers texte que le modèle écrit dans le dossier avant le lancement (files)
 INPUT_FILES_MAX = 10
 INPUT_FILE_MAX = 1024 * 1024
+# Texte d'un fichier lu pour l'accord (et gardé avec la validation, pour un script),
+# au plus (caractères) : au-delà, il s'ouvre dans le panneau Skills
+TEXT_KEPT_MAX = 200_000
 
 RUNNABLE_SUFFIXES = frozenset({".py", ".js", ".mjs", ".cjs", ".sh", ".bash", ".ps1",
                                ".bat", ".cmd"})
@@ -132,31 +147,132 @@ def work_dir(skill: Skill) -> Path:
     return (WORK_ROOT / skill.name).resolve()
 
 
+# ── Empreintes et validation ─────────────────────────────────────────────────
+
+
+def _digest(data: bytes) -> str:
+    """Empreinte d'un contenu : SHA-256, en hexadécimal."""
+    return hashlib.sha256(data).hexdigest()
+
+
+@dataclass
+class ScriptReview:
+    """Les fichiers d'un skill comparés à ce que l'utilisateur a validé (review), pour
+    l'accord avant un de ses scripts (core/skill_tools.script_review_view).
+
+    status : « new » (rien de validé), « approved » (rien n'a changé depuis la
+    validation), « changed » (fichiers ajoutés, modifiés ou retirés depuis)."""
+
+    skill: Skill
+    status: str
+    # Date de la validation à laquelle les fichiers sont comparés (None : aucune)
+    approved: Optional[str]
+    # Chaque fichier du skill tel qu'il est : empreinte, taille, texte (fichiers texte
+    # de TEXT_KEPT_MAX caractères au plus) ; fichiers binaires
+    files: Dict[str, str]
+    sizes: Dict[str, int]
+    texts: Dict[str, str]
+    binary: List[str]
+    added: List[str] = field(default_factory=list)
+    modified: List[str] = field(default_factory=list)
+    removed: List[str] = field(default_factory=list)
+    # Texte validé des fichiers modifiés, quand la validation l'a gardé (les scripts)
+    before: Dict[str, str] = field(default_factory=dict)
+
+
+def review(library: SkillLibrary, skill: Skill) -> ScriptReview:
+    """Les fichiers du skill (SKILL.md excepté) tels qu'ils sont, comparés à ceux que
+    l'utilisateur a validés (SkillLibrary.script_approval)."""
+    files: Dict[str, str] = {}
+    sizes: Dict[str, int] = {}
+    texts: Dict[str, str] = {}
+    binary: List[str] = []
+    for relative, _size in skill.files():
+        source = skill._inside(relative)  # pylint: disable=protected-access
+        if source is None:
+            continue
+        try:
+            data = source.read_bytes()
+        except OSError as exc:
+            raise SkillError("skills.error.scriptFailed", name=skill.name, file=relative,
+                             error=exc) from exc
+        files[relative] = _digest(data)
+        sizes[relative] = len(data)
+        if _is_binary(data):
+            binary.append(relative)
+            continue
+        text = _decode_text(data)
+        if len(text) <= TEXT_KEPT_MAX:
+            texts[relative] = text
+    checked = ScriptReview(skill=skill, status="new", approved=None, files=files,
+                           sizes=sizes, texts=texts, binary=binary)
+    approval = library.script_approval(skill.id)
+    if approval is None:
+        return checked
+    known = approval["files"]
+    checked.approved = approval["approved"]
+    checked.added = [path for path in files if path not in known]
+    checked.modified = [path for path in files if path in known and known[path] != files[path]]
+    checked.removed = sorted(path for path in known if path not in files)
+    checked.before = {path: approval["texts"][path] for path in checked.modified
+                      if path in approval["texts"]}
+    changed = checked.added or checked.modified or checked.removed
+    checked.status = "changed" if changed else "approved"
+    return checked
+
+
+def approve(library: SkillLibrary, checked: ScriptReview) -> None:
+    """L'utilisateur a accepté les fichiers tels que review les lui a montrés : leurs
+    empreintes sont retenues, avec le texte des scripts (ce qui en change ensuite lui
+    sera montré). Une validation dont rien n'a changé reste telle quelle (sa date)."""
+    if checked.status == "approved":
+        return
+    texts = {path: text for path, text in checked.texts.items() if is_runnable(path)}
+    library.approve_scripts(checked.skill.id, checked.files, texts)
+
+
 # ── Préparation du dossier de travail ────────────────────────────────────────
 
 
+def _holds(target: Path, data: bytes, digest: str) -> bool:
+    """La copie de travail a déjà exactement ce contenu."""
+    try:
+        if target.is_symlink() or target.stat().st_size != len(data):
+            return False
+        return _digest(target.read_bytes()) == digest
+    except OSError:
+        return False
+
+
+def _sync(skill: Skill, folder: Path) -> Dict[str, str]:
+    """Copie les fichiers du skill (sans SKILL.md) dans son dossier de travail, ceux dont
+    le contenu diffère : une copie modifiée depuis, même à taille et date égales, est
+    remise comme dans le skill. Renvoie l'empreinte de chaque copie, celle de ce qui y
+    est écrit (pas un second regard sur le skill, qui a pu changer entre-temps)."""
+    copies: Dict[str, str] = {}
+    for relative, _size in skill.files():
+        source = skill._inside(relative)  # pylint: disable=protected-access
+        if source is None:
+            continue
+        data = source.read_bytes()
+        digest = _digest(data)
+        target = folder / PurePosixPath(relative)
+        if not _holds(target, data, digest):
+            if target.is_symlink():  # jamais écrire au travers d'un lien
+                target.unlink()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        copies[relative] = digest
+    return copies
+
+
 def _same(source: Path, target: Path) -> bool:
+    """Pièce jointe déjà copiée : même taille, même date."""
     try:
         one, two = source.stat(), target.stat()
     except OSError:
         return False
     return one.st_size == two.st_size and int(one.st_mtime) == int(two.st_mtime)
-
-
-def _sync(skill: Skill, folder: Path) -> List[str]:
-    """Copie les fichiers du skill (sans SKILL.md) dans son dossier de travail, ceux qui
-    ont changé seulement (copie modifiée par un script : remise comme dans le skill)."""
-    copied = []
-    for relative, _size in skill.files():
-        source = skill.folder / PurePosixPath(relative)
-        target = folder / PurePosixPath(relative)
-        if _same(source, target):
-            copied.append(relative)
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-        copied.append(relative)
-    return copied
 
 
 def _place_attachments(folder: Path, attachments: Sequence[Tuple[str, str]],
@@ -354,19 +470,31 @@ def resolve(library: SkillLibrary, ref: str, script: str) -> Tuple[Skill, str, L
 
 def run(library: SkillLibrary, ref: str, script: str, args: Sequence[str] = (), *,
         attachments: Sequence[Tuple[str, str]] = (), inputs: Optional[Dict[str, str]] = None,
-        timeout: Optional[float] = None,
-        should_stop: Optional[Callable[[], bool]] = None) -> ScriptRun:
+        timeout: Optional[float] = None, should_stop: Optional[Callable[[], bool]] = None,
+        expected: Optional[Dict[str, str]] = None) -> ScriptRun:
     """
     Lance un script du skill dans son dossier de travail (l'accord de l'utilisateur
     est déjà donné). attachments : fichiers joints, (chemin, nom), copiés dans le
     dossier ; inputs : fichiers texte écrits par le modèle (nom → contenu) ;
-    timeout : RUN_TIMEOUT par défaut.
+    timeout : RUN_TIMEOUT par défaut ; expected : empreintes des fichiers que
+    l'utilisateur vient d'accepter (ScriptReview.files), sinon celles de sa dernière
+    validation. Si la copie qui va tourner n'est pas exactement celle-là (ou que rien
+    n'est validé), rien n'est lancé.
     """
     limit = float(RUN_TIMEOUT if timeout is None else timeout)
     skill, found, command = resolve(library, ref, script)
+    if expected is None:
+        approval = library.script_approval(skill.id)
+        if approval is None:
+            raise SkillError("skills.error.scriptsNotApproved", name=skill.name)
+        expected = approval["files"]
     folder = work_dir(skill)
     folder.mkdir(parents=True, exist_ok=True)
-    skill_files = _sync(skill, folder)
+    copies = _sync(skill, folder)
+    if copies != dict(expected):
+        logger.warning("Script de skill refusé : %s a changé depuis l'accord", skill.name)
+        raise SkillError("skills.error.scriptsChanged", name=skill.name)
+    skill_files = list(copies)
     written = _write_inputs(folder, dict(inputs or {}), skill_files)
     placed = _place_attachments(folder, attachments, [*skill_files, *written])
     before = _snapshot(folder)

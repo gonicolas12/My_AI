@@ -370,6 +370,7 @@
   "skills.created": "✅ 技能已创建",
   "skills.saved": "✅ 技能已保存",
   "skills.restored": "✅ 已恢复以前的版本",
+  "skills.scriptsApproved": "✅ 脚本已确认",
   "skills.deleted": "🗑️ 技能已删除",
   "skills.imported": {
     "other": "✅ 已导入 {count} 个技能"
@@ -405,6 +406,9 @@
   "skills.error.notAScript": "“{file}”（技能“{name}”）不是 My_AI 能运行的脚本（.py、.js、.sh、.ps1、.bat）。",
   "skills.error.noInterpreter": "运行“{file}”（技能“{name}”）需要 {needs}，但这台电脑上没有。",
   "skills.error.scriptFailed": "无法启动“{file}”（技能“{name}”）：{error}",
+  "skills.error.scriptsNotApproved": "技能“{name}”的文件尚未确认：未运行任何内容。",
+  "skills.error.scriptsChanged": "技能“{name}”的文件在显示以供确认后已更改：未运行任何内容。请重新运行以查看更改。",
+  "skills.error.scriptsChangedSince": "技能“{name}”的文件自显示后已更改：请在确认前重新阅读。",
   "skills.error.tooManyInputs": "运行脚本前最多只能写入 {limit} 个文件。",
   "skills.error.inputIsSkillFile": "“{file}”已是技能的文件：运行脚本前写入的文件不会替换它。",
   "skills.error.unknownFormat": "未知的导出格式：{format}",

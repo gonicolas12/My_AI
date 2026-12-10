@@ -370,6 +370,7 @@
   "skills.created": "✅ 스킬을 만들었습니다",
   "skills.saved": "✅ 스킬을 저장했습니다",
   "skills.restored": "✅ 이전 버전으로 되돌렸습니다",
+  "skills.scriptsApproved": "✅ 스크립트를 승인했습니다",
   "skills.deleted": "🗑️ 스킬을 삭제했습니다",
   "skills.imported": {
     "other": "✅ 스킬 {count}개를 가져왔습니다"
@@ -405,6 +406,9 @@
   "skills.error.notAScript": "'{file}'(스킬 '{name}')은(는) My_AI가 실행할 수 있는 스크립트가 아닙니다(.py, .js, .sh, .ps1, .bat).",
   "skills.error.noInterpreter": "'{file}'(스킬 '{name}')을(를) 실행하려면 {needs}이(가) 필요하지만 이 PC에 없습니다.",
   "skills.error.scriptFailed": "'{file}'(스킬 '{name}')을(를) 실행하지 못했습니다: {error}",
+  "skills.error.scriptsNotApproved": "스킬 '{name}'의 파일이 승인되지 않았습니다. 아무것도 실행하지 않았습니다.",
+  "skills.error.scriptsChanged": "스킬 '{name}'의 파일이 승인을 위해 표시된 뒤 변경되었습니다. 아무것도 실행하지 않았습니다. 변경 내용을 보려면 다시 실행하세요.",
+  "skills.error.scriptsChangedSince": "스킬 '{name}'의 파일이 표시된 뒤 변경되었습니다. 승인하기 전에 다시 읽어 보세요.",
   "skills.error.tooManyInputs": "스크립트 전에 쓸 수 있는 파일은 {limit}개까지입니다.",
   "skills.error.inputIsSkillFile": "'{file}'은(는) 이미 스킬의 파일입니다. 스크립트 전에 쓰는 파일로 대체할 수 없습니다.",
   "skills.error.unknownFormat": "알 수 없는 내보내기 형식: {format}",

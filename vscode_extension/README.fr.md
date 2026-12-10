@@ -177,7 +177,9 @@ au modèle jusqu'à ce qu'il produise une réponse finale.
 dans la carte de l'outil pour un message tapé sur le PC ou le téléphone ;
 pour `update_skill`, `delete_skill` et `run_skill_script`, boutons dans la
 carte de l'outil, d'où que vienne le message, à chaque modification et à
-chaque lancement d'un script).
+chaque lancement d'un script ; pour un script, la carte montre les fichiers
+du skill comparés à ceux que vous avez validés : leur code la première fois,
+ce qui a changé ensuite).
 
 **Skills** : les skills de My_AI (savoir-faire réutilisables au format
 ouvert SKILL.md) marchent aussi dans cette vue. Le modèle

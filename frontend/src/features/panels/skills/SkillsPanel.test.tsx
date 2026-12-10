@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '../../../components/ui/Tooltip';
 import type { SkillSummary, SkillView } from '../../../lib/api';
+import type { ScriptReview } from '../../../lib/events';
 import { closeAttachmentPreview, useAttachmentPreview } from '../../../stores/attachmentPreview';
 import { usePanels } from '../../../stores/panels';
 import { applySkillsChanged, showSkill, useSkills } from '../../../stores/skills';
@@ -25,6 +26,7 @@ const api = vi.hoisted(() => ({
   uploadSkillFile: vi.fn(),
   removeSkillFiles: vi.fn(),
   restoreSkill: vi.fn(),
+  approveSkillScripts: vi.fn(),
 }));
 vi.mock('../../../lib/api', () => ({
   api,
@@ -73,6 +75,41 @@ const view = (skill: SkillSummary, extra: Partial<SkillView> = {}): SkillView =>
   folder: `C:\\My_AI\\data\\skills\\${skill.name}`,
   ...extra,
 });
+
+// Skill qui a un script : ses fichiers comparés à ceux que l'utilisateur a validés
+const scripts = (status: ScriptReview['status'], approved: string | null = null): ScriptReview => ({
+  skill: MAIL.name,
+  script: null,
+  status,
+  approved,
+  removed: status === 'changed' ? ['scripts/vieux.py'] : [],
+  files: [
+    {
+      path: 'scripts/envoyer.py',
+      size: 900,
+      sha256: 'e'.repeat(64),
+      script: true,
+      state: status === 'changed' ? 'modified' : 'same',
+      binary: false,
+    },
+    {
+      path: 'tarifs.csv',
+      size: 512,
+      sha256: 'f'.repeat(64),
+      script: false,
+      state: 'same',
+      binary: false,
+    },
+  ],
+});
+const withScript = (status: ScriptReview['status'], approved: string | null = null) =>
+  view(MAIL, {
+    files: [
+      { path: 'scripts/envoyer.py', size: 900 },
+      { path: 'tarifs.csv', size: 512 },
+    ],
+    scripts: scripts(status, approved),
+  });
 
 function renderPanel() {
   usePanels.setState({ open: 'skills' });
@@ -161,6 +198,85 @@ describe('panneau Skills', () => {
     expect(api.restoreSkill).toHaveBeenCalledWith('id-mail');
     expect(await within(pane).findByText('Avant')).toBeInTheDocument();
     expect(within(pane).getByText(/Version d'avant votre retour en arrière/)).toBeInTheDocument();
+  });
+
+  it('dit où en est la validation des scripts, et les valide tels qu’ils sont montrés', async () => {
+    const user = userEvent.setup();
+    const saved = new Date(Date.now() - 5 * 60_000).toISOString();
+    api.skill.mockResolvedValue(withScript('changed', saved));
+    api.approveSkillScripts.mockImplementation(() => {
+      const approved = withScript('approved', new Date().toISOString());
+      api.skill.mockResolvedValue(approved);
+      return Promise.resolve(approved);
+    });
+    renderPanel();
+    await user.click(await screen.findByText('Rédige des e-mails professionnels.'));
+    const pane = await screen.findByRole('region', { name: 'redaction-mail' });
+    expect(
+      within(pane).getByText(
+        /Des fichiers ont changé depuis votre validation \(il y a 5 minutes\)/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(pane).getByText('scripts/vieux.py')).toBeInTheDocument();
+    expect(within(pane).getByText('modifié')).toBeInTheDocument();
+    expect(within(pane).getByTitle(`Empreinte SHA-256 : ${'e'.repeat(64)}`)).toBeInTheDocument();
+    await user.click(within(pane).getByRole('button', { name: 'Valider ces fichiers' }));
+    expect(api.approveSkillScripts).toHaveBeenCalledWith('id-mail', {
+      'scripts/envoyer.py': 'e'.repeat(64),
+      'tarifs.csv': 'f'.repeat(64),
+    });
+    expect(
+      await within(pane).findByText(/Fichiers validés \(.+\) et inchangés/),
+    ).toBeInTheDocument();
+    expect(within(pane).queryByRole('button', { name: 'Valider ces fichiers' })).toBeNull();
+  });
+
+  it('montre les scripts d’un skill importé, avec leurs empreintes, avant tout lancement', async () => {
+    const user = userEvent.setup();
+    shell.canPickFiles.mockReturnValue(true);
+    shell.pickFiles.mockResolvedValue(['C:/Users/moi/mail.skill']);
+    api.skill.mockResolvedValue(withScript('new'));
+    api.approveSkillScripts.mockResolvedValue(withScript('approved', new Date().toISOString()));
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /Importer/ }));
+    const screenOfScripts = await screen.findByRole('dialog', {
+      name: 'Scripts du skill « redaction-mail »',
+    });
+    expect(
+      within(screenOfScripts).getByText(/Ce skill apporte des scripts, que My_AI lance/),
+    ).toBeInTheDocument();
+    expect(within(screenOfScripts).queryByText(/Rien n'est encore validé/)).toBeNull();
+    // Un clic sur un script l'ouvre dans la fenêtre d'aperçu
+    await user.click(within(screenOfScripts).getByText('scripts/envoyer.py'));
+    const preview = useAttachmentPreview.getState();
+    expect(preview.open).toBe(true);
+    expect(preview.items[preview.index]).toMatchObject({
+      kind: 'document',
+      title: 'scripts/envoyer.py',
+    });
+    act(() => closeAttachmentPreview());
+    await user.click(within(screenOfScripts).getByRole('button', { name: 'Valider ces fichiers' }));
+    expect(api.approveSkillScripts).toHaveBeenCalledWith('id-mail', {
+      'scripts/envoyer.py': 'e'.repeat(64),
+      'tarifs.csv': 'f'.repeat(64),
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /Scripts du skill/ })).toBeNull(),
+    );
+    shell.canPickFiles.mockReturnValue(false);
+  });
+
+  it('« Plus tard » referme l’écran des scripts sans rien valider', async () => {
+    const user = userEvent.setup();
+    shell.canPickFiles.mockReturnValue(true);
+    shell.pickFiles.mockResolvedValue(['C:/Users/moi/mail.skill']);
+    api.skill.mockResolvedValue(withScript('new'));
+    renderPanel();
+    await user.click(await screen.findByRole('button', { name: /Importer/ }));
+    await user.click(await screen.findByRole('button', { name: 'Plus tard' }));
+    expect(screen.queryByRole('dialog', { name: /Scripts du skill/ })).toBeNull();
+    expect(api.approveSkillScripts).not.toHaveBeenCalled();
+    shell.canPickFiles.mockReturnValue(false);
   });
 
   it('ouvre l’aperçu d’un fichier du skill au clic, ses voisins à côté', async () => {

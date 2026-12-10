@@ -9,6 +9,10 @@
  * la carte d'une réponse qui a créé ou modifié un skill ouvre le panneau sur
  * lui (stores/skills.ts). Ce que le chat ou la conversation Code y changent
  * paraît aussitôt (skills.changed).
+ *
+ * Un skill importé qui apporte des scripts ouvre l'écran de leurs fichiers, chacun
+ * avec son empreinte : les valider ici retient ces empreintes ; un fichier modifié
+ * ensuite sera remontré avant de tourner (core/skill_scripts.py).
  */
 
 import {
@@ -18,6 +22,7 @@ import {
   Plus,
   Puzzle,
   RefreshCw,
+  ShieldCheck,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -32,12 +37,15 @@ import { api, type SkillConflictChoice, type SkillSummary, type SkillView } from
 import { cn } from '../../../lib/cn';
 import { shell } from '../../../lib/shell';
 import { notify } from '../../../stores/app';
+import { openAttachmentPreview } from '../../../stores/attachmentPreview';
 import { closePanel } from '../../../stores/panels';
 import { motionMs, PANE_MS } from '../../../stores/preview';
 import { clearSkillFocus, type SkillFocus, useSkills } from '../../../stores/skills';
+import { ScriptFileList, ScriptReviewStatus } from '../../chat/ScriptReviewView';
 import { type DropTarget, useFileDrop } from '../../chat/useFileDrop';
 import { PanelDialog } from '../PanelDialog';
 import { SkillDetail } from './SkillDetail';
+import { skillFiles } from './skillFiles';
 import { SkillForm } from './SkillForm';
 import {
   errorText,
@@ -156,6 +164,9 @@ export default function SkillsPanel() {
   const [deleting, setDeleting] = useState<SkillSummary | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [importing, setImporting] = useState(false);
+  // Skills importés dont les scripts attendent d'être validés : un écran chacun
+  const [reviews, setReviews] = useState<SkillView[]>([]);
+  const [approving, setApproving] = useState(false);
   const [glow, setGlow] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -263,6 +274,15 @@ export default function SkillsPanel() {
         reload();
         const first = result.imported[0];
         if (first) open(first.id);
+        // Des scripts arrivés avec l'import : leur écran, avant tout lancement
+        const views = await Promise.all(
+          result.imported.map((skill) => api.skill(skill.id).catch(() => null)),
+        );
+        setReviews(
+          views.filter(
+            (view): view is SkillView => !!view?.scripts && view.scripts.status !== 'approved',
+          ),
+        );
       } catch (error) {
         notify('error', errorText(error));
       } finally {
@@ -342,6 +362,38 @@ export default function SkillsPanel() {
     }
   };
 
+  // Fichiers d'un skill validés tels qu'ils sont montrés (volet, écran d'import) :
+  // changés depuis, le serveur refuse et le skill est relu
+  const approveScripts = async (skill: SkillView): Promise<boolean> => {
+    if (!skill.scripts) return false;
+    setApproving(true);
+    try {
+      const files = Object.fromEntries(skill.scripts.files.map((file) => [file.path, file.sha256]));
+      const view = await api.approveSkillScripts(skill.id, files);
+      if (selected === skill.id) setDetail(view);
+      return true;
+    } catch (error) {
+      notify('error', errorText(error));
+      reload();
+      return false;
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const reviewing = reviews[0] ?? null;
+  const nextReview = () => setReviews((list) => list.slice(1));
+  const approveReviewed = async () => {
+    if (!reviewing) return;
+    if (await approveScripts(reviewing)) {
+      nextReview();
+      return;
+    }
+    // Changés pendant la lecture : l'écran montre les fichiers tels qu'ils sont
+    const fresh = await api.skill(reviewing.id).catch(() => null);
+    setReviews((list) => (fresh?.scripts ? [fresh, ...list.slice(1)] : list.slice(1)));
+  };
+
   const remove = async (skill: SkillSummary) => {
     try {
       await api.deleteSkill(skill.id);
@@ -418,6 +470,8 @@ export default function SkillsPanel() {
             onDelete={() => (shown ? setDeleting(shown) : undefined)}
             onRestore={() => (detail ? void restore(detail) : undefined)}
             restoring={restoring}
+            onApproveScripts={() => (detail ? void approveScripts(detail) : undefined)}
+            approving={approving}
           />
         ) : undefined
       }
@@ -536,6 +590,44 @@ export default function SkillsPanel() {
           </>
         }
       />
+
+      <Dialog
+        open={reviewing !== null}
+        onOpenChange={(value) => {
+          if (!value) nextReview();
+        }}
+        title={reviewing ? t('skills.scripts.importTitle', { name: reviewing.name }) : ''}
+        description={t('skills.scripts.importText')}
+        width={620}
+        footer={
+          <>
+            <Button variant="secondary" onClick={nextReview}>
+              {t('skills.scripts.later')}
+            </Button>
+            <Button variant="primary" onClick={() => void approveReviewed()} disabled={approving}>
+              {approving ? <LoaderCircle size={15} className="spin" /> : <ShieldCheck size={15} />}
+              {t('skills.scripts.approve')}
+            </Button>
+          </>
+        }
+      >
+        {reviewing?.scripts ? (
+          <div className="space-y-2">
+            {/* Rien de validé : l'explication au-dessus suffit ; un skill déjà validé
+                remplacé par l'import : ce qui a changé depuis */}
+            {reviewing.scripts.status === 'changed' ? (
+              <ScriptReviewStatus review={reviewing.scripts} panel />
+            ) : null}
+            <ScriptFileList
+              files={reviewing.scripts.files}
+              onOpen={(path) => {
+                const index = reviewing.files.findIndex((file) => file.path === path);
+                if (index >= 0) openAttachmentPreview(skillFiles(reviewing), index);
+              }}
+            />
+          </div>
+        ) : null}
+      </Dialog>
     </PanelDialog>
   );
 }

@@ -5,16 +5,20 @@ Savoir-faire réutilisables au format SKILL.md (core/skills.py) : liste,
 détail, création à la main, modification, fichiers ajoutés ou retirés,
 activation, suppression, import (.md, .zip, .skill, dossier) et export (.zip,
 .skill, SKILL.md seul, ou tous d'un coup), retour à la version d'avant la
-dernière modification du modèle. La bibliothèque est celle du processus, que le chat et la
-conversation Code modifient aussi : chaque changement, d'où qu'il vienne, est
-publié à la fenêtre (skills.changed), qui relit le panneau ouvert.
+dernière modification du modèle, validation des fichiers d'un skill qui a des
+scripts (leurs empreintes, core/skill_scripts.py). La bibliothèque est celle du
+processus, que le chat et la conversation Code modifient aussi : chaque changement,
+d'où qu'il vienne, est publié à la fenêtre (skills.changed), qui relit le panneau
+ouvert.
 """
 
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from core import skill_scripts
 from core import skills as skills_module
+from core.skill_tools import script_review_view
 from core.skills import Skill, SkillConflict, SkillError, SkillLibrary
 from utils.logger import setup_logger
 
@@ -68,16 +72,36 @@ class SkillsService:
         return views
 
     def _view(self, skill: Skill) -> Dict[str, Any]:
-        """Tout le skill (Skill.view), et la version gardée avant la dernière
-        modification du modèle (SkillLibrary.previous : None s'il n'en a pas)."""
+        """Tout le skill (Skill.view), la version gardée avant la dernière modification
+        du modèle (SkillLibrary.previous : None s'il n'en a pas) et, s'il a des
+        scripts, ses fichiers comparés à ceux que l'utilisateur a validés (scripts :
+        skill_tools.script_review_view, sans le code : un clic ouvre le fichier)."""
+        library = self._library()
         view = skill.view()
-        view["previous"] = _run(self._library().previous, skill.id)
+        view["previous"] = _run(library.previous, skill.id)
+        view["scripts"] = None
+        if skill_scripts.runnable_files(skill):
+            checked = _run(skill_scripts.review, library, skill)
+            view["scripts"] = script_review_view(checked, code=False)
         return view
 
     def get(self, skill_id: str) -> Dict[str, Any]:
         """Un skill entier : instructions, autres champs de l'en-tête, fichiers, version
-        précédente."""
+        précédente, validation de ses scripts."""
         return self._view(_run(self._library().require, skill_id))
+
+    def approve_scripts(self, skill_id: str, files: Dict[str, str]) -> Dict[str, Any]:
+        """Valide les fichiers du skill tels que le panneau les a montrés (files : chemin
+        → empreinte). S'ils ont changé depuis, rien n'est validé : l'utilisateur les
+        relit d'abord."""
+        library = self._library()
+        skill = _run(library.require, skill_id)
+        checked = _run(skill_scripts.review, library, skill)
+        if checked.files != dict(files):
+            raise SkillsError(str(SkillError("skills.error.scriptsChangedSince",
+                                             name=skill.name)))
+        _run(skill_scripts.approve, library, checked)
+        return self._view(_run(library.require, skill.id))
 
     def create(self, fields: Dict[str, str]) -> Dict[str, Any]:
         """Nouveau skill saisi dans le panneau."""

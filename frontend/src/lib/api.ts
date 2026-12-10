@@ -26,6 +26,7 @@ import type {
   RunAttachment,
   RunSummary,
   RunView,
+  ScriptReview,
   SessionSummary,
   VoiceInputState,
   VoiceOutputState,
@@ -473,6 +474,9 @@ export interface SkillView extends SkillSummary {
   folder: string;
   /** Version gardée avant la dernière modification du modèle ; null s'il n'en a pas */
   previous?: SkillPrevious | null;
+  /** Skill qui a des scripts : ses fichiers comparés à ceux que l'utilisateur a
+   * validés (sans le code) ; null sans script */
+  scripts?: ScriptReview | null;
 }
 
 /** Version gardée d'un skill (SkillLibrary.previous) : by « chat » ou « code », celle
@@ -877,6 +881,10 @@ export const api = {
   removeSkillFiles: (id: string, paths: string[]) =>
     post<SkillView>(`/api/skills/${enc(id)}/files/remove`, { paths }),
   restoreSkill: (id: string) => post<SkillView>(`/api/skills/${enc(id)}/restore`, {}),
+  /** Valide les fichiers du skill tels qu'ils ont été montrés (chemin → empreinte) ;
+   * refusé s'ils ont changé depuis */
+  approveSkillScripts: (id: string, files: Record<string, string>) =>
+    post<SkillView>(`/api/skills/${enc(id)}/scripts/approve`, { files }),
 
   mcp: () => request<McpListing>('GET', '/api/mcp'),
   setMcpEnabled: (name: string, enabled: boolean) =>

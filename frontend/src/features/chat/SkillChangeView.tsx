@@ -46,7 +46,9 @@ function Before({
   );
 }
 
-function Line({ line }: { line: SkillChangeLine }) {
+/** Ligne d'un aperçu : retirée (rouge, −), ajoutée (vert, +), inchangée, ou lignes
+ * sautées (⋯). Aussi celles d'un script modifié (ScriptReviewView) */
+export function ChangeLine({ line }: { line: SkillChangeLine }) {
   if (line.op === 'gap') {
     return (
       <div className="px-2.5 text-fg-3 select-none" aria-hidden>
@@ -153,7 +155,7 @@ export function SkillChangeView({ preview }: { preview: SkillChangePreview }) {
           </p>
           <div className="max-h-72 overflow-auto rounded-md border border-line bg-bg py-1 font-mono text-xs leading-relaxed">
             {preview.lines.map((line, index) => (
-              <Line key={index} line={line} />
+              <ChangeLine key={index} line={line} />
             ))}
           </div>
           {preview.hidden ? (

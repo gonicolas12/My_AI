@@ -139,7 +139,7 @@
     if (part.kind === 'text') return (cursor ? '1' : '0') + part.text;
     return [part.status, part.name, typeof part.output === 'string' ? part.output : '-',
       (part.options || []).join(','), JSON.stringify(part.input || {}),
-      part.preview ? 'p' : ''].join('\u0001');
+      part.preview ? 'p' : '', part.review ? 'r' : ''].join('\u0001');
   }
 
   // Durée « 8 s », « 1 min 5 s », dans la langue de la page
@@ -158,6 +158,37 @@
     return unit('minute', Math.floor(seconds / 60)) + ' ' + unit('second', seconds % 60);
   }
 
+  // Ligne d'un aperçu : retirée (−), ajoutée (+) ou inchangée
+  function changeLine(op, value) {
+    var row = element('div', 'skill-change-line ' + op);
+    var mark = element('span', 'mark');
+    mark.textContent = op === 'del' ? '−' : op === 'add' ? '+' : '';
+    mark.setAttribute('aria-hidden', 'true');
+    var text = element(op === 'del' ? 'del' : op === 'add' ? 'ins' : 'span');
+    text.dir = 'auto';
+    text.textContent = String(value || '') || ' ';
+    row.appendChild(mark);
+    row.appendChild(text);
+    return row;
+  }
+
+  // Lignes changées (op « del », « add », « same », « gap ») dans leur bloc
+  function changeLines(lines) {
+    var block = element('div', 'skill-change-lines');
+    lines.forEach(function (item) {
+      if (item.op === 'gap') {
+        var gap = element('div', 'skill-change-gap');
+        gap.textContent = '⋯';
+        gap.setAttribute('aria-hidden', 'true');
+        block.appendChild(gap);
+        return;
+      }
+      var op = item.op === 'del' || item.op === 'add' ? item.op : 'same';
+      block.appendChild(changeLine(op, item.text));
+    });
+    return block;
+  }
+
   // Modification d'un skill (update_skill) : ce qui change, montré avec l'accord (carte
   // de l'outil, carte d'accord du chat du téléphone) : nom et description avant/après,
   // lignes retirées (−) et ajoutées (+) des instructions avec deux lignes autour,
@@ -170,18 +201,7 @@
       box.appendChild(node);
       return node;
     }
-    function line(op, value) {
-      var row = element('div', 'skill-change-line ' + op);
-      var mark = element('span', 'mark');
-      mark.textContent = op === 'del' ? '−' : op === 'add' ? '+' : '';
-      mark.setAttribute('aria-hidden', 'true');
-      var text = element(op === 'del' ? 'del' : op === 'add' ? 'ins' : 'span');
-      text.dir = 'auto';
-      text.textContent = String(value || '') || ' ';
-      row.appendChild(mark);
-      row.appendChild(text);
-      return row;
-    }
+    var line = changeLine;
     function field(key, change) {
       if (!change) return;
       label(t(key));
@@ -214,19 +234,7 @@
       plus.textContent = '+' + (preview.added || 0);
       head.appendChild(minus);
       head.appendChild(plus);
-      var block = element('div', 'skill-change-lines');
-      lines.forEach(function (item) {
-        if (item.op === 'gap') {
-          var gap = element('div', 'skill-change-gap');
-          gap.textContent = '⋯';
-          gap.setAttribute('aria-hidden', 'true');
-          block.appendChild(gap);
-          return;
-        }
-        var op = item.op === 'del' || item.op === 'add' ? item.op : 'same';
-        block.appendChild(line(op, item.text));
-      });
-      box.appendChild(block);
+      box.appendChild(changeLines(lines));
       if (preview.hidden) {
         var hidden = element('div', 'skill-change-hidden');
         hidden.textContent = t('skillChange.hidden', { count: preview.hidden });
@@ -236,6 +244,134 @@
     files('skillChange.filesAdded', preview.files_added);
     files('skillChange.filesReplaced', preview.files_replaced);
     files('skillChange.filesRemoved', preview.files_removed);
+    return box;
+  }
+
+  // Date d'une validation, dans la langue de la page (« 10 déc., 14:05 »)
+  function dateText(iso, locale) {
+    var date = new Date(iso);
+    if (isNaN(date.getTime())) return '';
+    try {
+      return date.toLocaleString(locale, { day: 'numeric', month: 'short', hour: '2-digit',
+        minute: '2-digit' });
+    } catch (e) {
+      return date.toLocaleString();
+    }
+  }
+
+  // Script d'un skill (run_skill_script) : ses fichiers comparés à ceux que l'utilisateur
+  // a validés (empreintes SHA-256), montrés avec l'accord (carte de l'outil, carte
+  // d'accord du chat du téléphone). Rien de validé : le code des scripts ; validés et
+  // inchangés : le code du script lancé, replié ; modifiés depuis : les lignes changées
+  // d'un script modifié, le code d'un script ajouté, les fichiers retirés ; puis tous les
+  // fichiers avec leur empreinte, repliés. t(clé, paramètres) : textes de la page
+  function scriptReview(review, t, locale) {
+    review = review || {};
+    var box = element('div', 'script-review');
+    var when = review.approved ? dateText(review.approved, locale) : '';
+    var status = element('div', 'script-review-status ' +
+      (review.status === 'approved' ? 'ok' : 'warn'));
+    status.dir = 'auto';
+    status.textContent = review.status === 'approved' ? t('scriptReview.approved', { when: when })
+      : review.status === 'changed' ? t('scriptReview.changed', { when: when })
+        : t('scriptReview.new');
+    if (review.status === 'changed') status.setAttribute('role', 'alert');
+    box.appendChild(status);
+    function badge(state) {
+      if (state !== 'added' && state !== 'modified') return null;
+      var node = element('span', 'script-review-badge ' + state);
+      node.textContent = t('scriptReview.state.' + state);
+      return node;
+    }
+    function note(text) {
+      var node = element('div', 'script-review-note');
+      node.dir = 'auto';
+      node.textContent = text;
+      return node;
+    }
+    var files = Array.isArray(review.files) ? review.files : [];
+    var folded = review.status === 'approved';
+    files.forEach(function (file) {
+      var lines = Array.isArray(file.lines) ? file.lines : null;
+      var code = typeof file.code === 'string' ? file.code : null;
+      if (!lines && code === null && !file.unread) return;
+      var body = element('div');
+      if (lines) {
+        body.appendChild(changeLines(lines));
+      } else if (code !== null) {
+        var pre = element('pre', 'script-review-code');
+        pre.dir = 'ltr';
+        pre.textContent = code;
+        body.appendChild(pre);
+      }
+      if (file.hidden) body.appendChild(note(t('skillChange.hidden', { count: file.hidden })));
+      if (file.more) body.appendChild(note(t('scriptReview.more', { count: file.more })));
+      if (file.unread) body.appendChild(note(t('scriptReview.unread')));
+      var block = element('div', 'script-review-file');
+      if (folded) {
+        var details = element('details', 'script-review-fold');
+        var summary = element('summary');
+        summary.textContent = t('scriptReview.showCode', { path: file.path });
+        details.appendChild(summary);
+        details.appendChild(body);
+        block.appendChild(details);
+      } else {
+        var head = element('div', 'skill-change-label script-review-head');
+        var path = element('span', 'script-review-path');
+        path.dir = 'ltr';
+        path.textContent = file.path;
+        head.appendChild(path);
+        var mark = badge(file.state);
+        if (mark) head.appendChild(mark);
+        if (lines) {
+          var minus = element('span', 'minus');
+          minus.textContent = '−' + (file.lines_removed || 0);
+          var plus = element('span', 'plus');
+          plus.textContent = '+' + (file.lines_added || 0);
+          head.appendChild(minus);
+          head.appendChild(plus);
+        }
+        block.appendChild(head);
+        block.appendChild(body);
+      }
+      box.appendChild(block);
+    });
+    var removed = Array.isArray(review.removed) ? review.removed : [];
+    if (removed.length) {
+      var label = element('div', 'skill-change-label');
+      label.textContent = t('skillChange.filesRemoved');
+      box.appendChild(label);
+      var gone = element('ul', 'skill-change-files');
+      removed.forEach(function (item) {
+        var entry = element('li');
+        entry.dir = 'ltr';
+        entry.textContent = item;
+        gone.appendChild(entry);
+      });
+      box.appendChild(gone);
+    }
+    var all = element('details', 'script-review-fold');
+    var title = element('summary');
+    title.textContent = t('scriptReview.files', { count: files.length });
+    all.appendChild(title);
+    var list = element('ul', 'script-review-files');
+    files.forEach(function (file) {
+      var entry = element('li');
+      var path = element('span', 'script-review-path');
+      path.dir = 'ltr';
+      path.textContent = file.path;
+      entry.appendChild(path);
+      var mark = badge(file.state);
+      if (mark) entry.appendChild(mark);
+      var hash = element('span', 'script-review-hash');
+      hash.dir = 'ltr';
+      hash.textContent = String(file.sha256 || '').slice(0, 12);
+      hash.title = t('scriptReview.fingerprint', { value: file.sha256 || '' });
+      entry.appendChild(hash);
+      list.appendChild(entry);
+    });
+    all.appendChild(list);
+    box.appendChild(all);
     return box;
   }
 
@@ -417,15 +553,19 @@
     this.fillLabel(head.querySelector('.tool-label'), part, known);
     if (state) head.querySelector('.tool-state').textContent = state;
     row.appendChild(head);
-    // Modification d'un skill : ce qui change, au-dessus des boutons, puis dans le détail
+    // Modification d'un skill : ce qui change ; script d'un skill : ses fichiers comparés
+    // à ceux qui ont été validés ; au-dessus des boutons, puis dans le détail
     var waiting = status === 'awaiting-approval';
     var text = this.t.bind(this);
     if (part.preview && waiting) row.appendChild(skillChange(part.preview, text));
+    var locale = this.options.locale;
+    if (part.review && waiting) row.appendChild(scriptReview(part.review, text, locale));
     if (approval) row.appendChild(approval);
 
     var details = element('div', 'tool-details');
     details.style.display = node.open ? '' : 'none';
     if (part.preview && !waiting) details.appendChild(skillChange(part.preview, text));
+    if (part.review && !waiting) details.appendChild(scriptReview(part.review, text, locale));
     details.appendChild(detailBlock(this.t('code.tool.input'), inputText(part)));
     if (typeof part.output === 'string') {
       details.appendChild(detailBlock(this.t('code.tool.output'), part.output || this.t('code.tool.empty')));
@@ -495,5 +635,6 @@
     create: function (reply, options) { return new Turn(reply, options); },
     formatDuration: formatDuration,
     skillChange: skillChange,
+    scriptReview: scriptReview,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -184,6 +184,49 @@ export interface SkillScriptConfirmView {
   arguments: Record<string, unknown>;
   /** « mobile » : demandé depuis le téléphone, qui peut aussi répondre */
   source: string | null;
+  /** Fichiers du skill comparés à ceux que l'utilisateur a validés */
+  review?: ScriptReview;
+}
+
+/** Fichier d'un skill dans la revue d'un script (skill_tools.script_review_view) */
+export interface ScriptReviewFile {
+  /** Chemin relatif au dossier du skill (« / ») */
+  path: string;
+  size: number;
+  /** Empreinte SHA-256, en hexadécimal */
+  sha256: string;
+  /** Un script que My_AI sait lancer */
+  script: boolean;
+  /** Depuis la validation : inchangé, ajouté, modifié */
+  state: 'same' | 'added' | 'modified';
+  binary: boolean;
+  /** Texte du script (celui qui va tourner, un script ajouté, tous s'il n'y a pas de
+   * validation), et lignes qui suivent, non montrées */
+  code?: string;
+  more?: number;
+  /** Script modifié : ses lignes changées, comme l'aperçu d'une modification */
+  lines?: SkillChangeLine[];
+  hidden?: number;
+  lines_removed?: number;
+  lines_added?: number;
+  /** Trop long pour la revue : il s'ouvre dans le panneau Skills */
+  unread?: boolean;
+}
+
+/** Fichiers d'un skill comparés à ce que l'utilisateur a validé : accord avant un de
+ * ses scripts (avec le code) et panneau Skills (sans) */
+export interface ScriptReview {
+  skill: string;
+  /** Script qui va tourner (accord) ; null dans le panneau */
+  script: string | null;
+  /** new : rien de validé ; approved : rien n'a changé depuis ; changed : des fichiers
+   * ajoutés, modifiés ou retirés depuis */
+  status: 'new' | 'approved' | 'changed';
+  /** Date de la validation, null s'il n'y en a pas */
+  approved: string | null;
+  files: ScriptReviewFile[];
+  /** Fichiers retirés depuis la validation */
+  removed: string[];
 }
 
 /** Ligne de l'aperçu d'une modification de skill : inchangée, retirée, ajoutée, ou
@@ -346,6 +389,9 @@ export interface CodeToolCall {
   skill?: SkillCardView;
   /** Modification d'un skill (update_skill) : ce qu'elle change, montré avec l'accord */
   preview?: SkillChangePreview;
+  /** Script d'un skill (run_skill_script) : ses fichiers comparés à ceux que
+   * l'utilisateur a validés, montrés avec l'accord */
+  review?: ScriptReview;
 }
 
 export type CodePart =

@@ -1393,9 +1393,11 @@ class ChatService:
         """Accord avant un outil de serveur MCP qui peut modifier quelque chose, avant
         la suppression d'un skill (info["kind"] « delete_skill » : title est le nom du
         skill, description la sienne), avant le lancement d'un script d'un skill
-        (« run_skill_script » : title le skill, tool le script, arguments ses args), ou
-        avant la modification d'un skill (« update_skill » : title le skill, preview ce
-        qui change, skill_tools.change_preview, transmis tel quel).
+        (« run_skill_script » : title le skill, tool le script, arguments ses args,
+        review ses fichiers comparés à ceux que l'utilisateur a validés,
+        skill_tools.script_review_view), ou avant la modification d'un skill
+        (« update_skill » : title le skill, preview ce qui change,
+        skill_tools.change_preview). Aperçu et revue sont transmis tels quels.
 
         Demandé à la fenêtre et, pour un message du téléphone, au téléphone : la
         première réponse l'emporte. Renvoie « once », « always » (outil toujours
@@ -1420,6 +1422,8 @@ class ChatService:
         }
         if kind == "update_skill" and isinstance(info.get("preview"), dict):
             view["preview"] = info["preview"]
+        if kind == "run_skill_script" and isinstance(info.get("review"), dict):
+            view["review"] = info["review"]
         with self._lock:
             self._confirm = {"id": confirm_id, "event": done, "accepted": False,
                              "remember": False, "view": view}

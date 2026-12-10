@@ -376,6 +376,7 @@
   "skills.created": "✅ Skill creado",
   "skills.saved": "✅ Skill guardado",
   "skills.restored": "✅ Versión anterior restaurada",
+  "skills.scriptsApproved": "✅ Scripts validados",
   "skills.deleted": "🗑️ Skill eliminado",
   "skills.imported": {
     "one": "✅ {count} skill importado",
@@ -413,6 +414,9 @@
   "skills.error.notAScript": "«{file}» (skill «{name}») no es un script que My_AI sepa ejecutar (.py, .js, .sh, .ps1, .bat).",
   "skills.error.noInterpreter": "Para ejecutar «{file}» (skill «{name}») hace falta {needs}, que no está en este PC.",
   "skills.error.scriptFailed": "No se pudo ejecutar «{file}» (skill «{name}»): {error}",
+  "skills.error.scriptsNotApproved": "Los archivos del skill «{name}» no se han validado: no se ejecutó nada.",
+  "skills.error.scriptsChanged": "Los archivos del skill «{name}» cambiaron después de mostrarse para tu aprobación: no se ejecutó nada. Vuelve a lanzarlo para ver qué cambió.",
+  "skills.error.scriptsChangedSince": "Los archivos del skill «{name}» cambiaron desde que se mostraron: vuelve a leerlos antes de validarlos.",
   "skills.error.tooManyInputs": "No se pueden escribir más de {limit} archivos antes de un script.",
   "skills.error.inputIsSkillFile": "«{file}» ya es un archivo del skill: un archivo escrito antes del script no lo reemplaza.",
   "skills.error.unknownFormat": "Formato de exportación desconocido: {format}",

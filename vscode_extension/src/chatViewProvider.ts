@@ -781,6 +781,22 @@ function getWebviewStrings(): Record<string, string> {
     'skillChange.filesAdded': t('Files added'),
     'skillChange.filesReplaced': t('Files replaced'),
     'skillChange.filesRemoved': t('Files removed'),
+    // A skill's script (run_skill_script): its files compared with the ones the user
+    // approved (SHA-256 fingerprints), shown with its approval
+    'scriptReview.new': t(
+      'Nothing is approved yet for this skill: read its scripts. Your approval covers these files as they are: if one of them changes, you will see it before it runs.',
+    ),
+    'scriptReview.changed': t('Files changed since you approved them ({when}): here is what changed.'),
+    'scriptReview.approved': t('Files approved ({when}) and unchanged since: fingerprints checked.'),
+    'scriptReview.state.added': t('new'),
+    'scriptReview.state.modified': t('changed'),
+    'scriptReview.showCode': t('Show the code of {path}'),
+    'scriptReview.more': t(
+      'Following lines not shown: {count}. The whole file opens in the Skills panel of My_AI, on the PC.',
+    ),
+    'scriptReview.unread': t('Too long to show here: the file opens in the Skills panel of My_AI, on the PC.'),
+    'scriptReview.files': t('Skill files and their fingerprints ({count})'),
+    'scriptReview.fingerprint': t('SHA-256 fingerprint: {value}'),
     'code.stopped': t('Reply interrupted'),
   };
 }

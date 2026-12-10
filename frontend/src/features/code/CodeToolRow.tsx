@@ -6,6 +6,7 @@ import { type MessageKey, useT } from '../../i18n';
 import { cn } from '../../lib/cn';
 import type { ApprovalDecision, CodeToolCall, CodeToolStatus } from '../../lib/events';
 import { approveCode } from '../../stores/code';
+import { ScriptReviewView } from '../chat/ScriptReviewView';
 import { SkillChangeView } from '../chat/SkillChangeView';
 import { codeToolIcon, codeToolInput, codeToolLabel } from './codeTools';
 
@@ -63,7 +64,8 @@ function Detail({ label, text }: { label: string; text: string }) {
  * l'utilisateur : ses boutons sont ici, dans VS Code et sur le téléphone, la
  * première réponse comptant. Pour un message tapé dans VS Code, c'est VS Code
  * qui demande. Une modification de skill montre ce qu'elle change au-dessus
- * des boutons, puis dans le détail de l'appel.
+ * des boutons, puis dans le détail de l'appel ; un script de skill, ses
+ * fichiers comparés à ceux que l'utilisateur a validés (ScriptReviewView).
  */
 export function CodeToolRow({ tool }: { tool: CodeToolCall }) {
   const t = useT();
@@ -100,6 +102,12 @@ export function CodeToolRow({ tool }: { tool: CodeToolCall }) {
           <SkillChangeView preview={tool.preview} />
         </div>
       ) : null}
+      {waiting && tool.review ? (
+        // Script d'un skill : ses fichiers (code à lire, ce qui a changé), avant l'accord
+        <div className="ms-[23px] mt-1.5 rounded-md border border-line bg-bg-2 px-3 py-2.5">
+          <ScriptReviewView review={tool.review} />
+        </div>
+      ) : null}
       {waiting && options.length ? (
         <div className="ms-[23px] mt-1.5 rounded-md border border-warning/40 bg-warning-soft px-3 py-2.5">
           <p className="text-sm text-fg">{t('code.approval.prompt')}</p>
@@ -127,6 +135,7 @@ export function CodeToolRow({ tool }: { tool: CodeToolCall }) {
       {open ? (
         <div className="ms-[23px] mt-1 space-y-2 border-s-2 border-line ps-3">
           {tool.preview && !waiting ? <SkillChangeView preview={tool.preview} /> : null}
+          {tool.review && !waiting ? <ScriptReviewView review={tool.review} /> : null}
           <Detail label={t('code.tool.input')} text={codeToolInput(tool)} />
           {tool.output !== undefined ? (
             <Detail label={t('code.tool.output')} text={tool.output || t('code.tool.empty')} />
