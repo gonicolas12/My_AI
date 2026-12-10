@@ -26,7 +26,13 @@ from core.knowledge_base_manager import (
     only_asks_to_remember,
     remember_block,
 )
-from core.memory_languages import is_request, message_parts, request_languages, word_count
+from core.memory_languages import (
+    is_request,
+    message_parts,
+    request_languages,
+    says_lasting,
+    word_count,
+)
 
 # ── Retenir ──────────────────────────────────────────────────────────────────
 
@@ -332,6 +338,54 @@ def test_what_asks_for_something_rather_than_tells(said, asks):
     """Un renvoi (« 记住这个 ») dont le modèle n'a rien tiré reprend la dernière information
     de l'utilisateur : pas une question ni une autre demande."""
     assert is_request(said) is asks
+
+
+@pytest.mark.parametrize(
+    ("said", "asks"),
+    [
+        ("Fasse in zwei Sätzen auf Französisch zusammen, was eine Datenbank ist.", True),
+        ("Beschreibe den Eiffelturm auf Französisch.", True),
+        ("Descreva em inglês, em três frases, o que é um buraco negro.", True),
+        ("Descríbeme la torre Eiffel en francés.", True),
+        ("Descrivimi la Torre Eiffel in francese.", True),
+        ("Опиши Эйфелеву башню по-французски.", True),
+        ("描述一下埃菲尔铁塔。", True),
+        ("Mi hermana describe paisajes en sus novelas.", False),
+    ],
+)
+def test_requests_to_describe_or_to_sum_up(said, asks):
+    """« Fasse… zusammen », « Descreva… » n'étaient pas reconnus comme des demandes : la
+    lecture sans demande retenait « Descreva em inglês, em três frases, o que é um buraco
+    negro » en entier (core/chat_memory.py)."""
+    assert is_request(said) is asks
+
+
+@pytest.mark.parametrize(
+    ("said", "lasting"),
+    [
+        ("Respóndeme siempre en español, ¿vale?", True),
+        ("A partir de ahora, contéstame en inglés.", True),
+        ("Antworte mir ab jetzt auf Deutsch.", True),
+        ("Rispondimi sempre in italiano.", True),
+        ("Responde-me sempre em português.", True),
+        ("Antwoord voortaan in het Nederlands.", True),
+        ("Отвечай мне всегда по-русски.", True),
+        ("以后用英语回答我。", True),
+        ("これからは英語で答えて。", True),
+        ("앞으로 영어로 대답해 줘.", True),
+        ("أجبني دائمًا بالإنجليزية.", True),
+        ("Explícame en inglés, en tres frases, qué es una base de datos vectorial.", False),
+        ("Erkläre mir auf Englisch in drei Sätzen, was eine Vektordatenbank ist.", False),
+        ("Spiegami in inglese, in tre frasi, che cos'è un database vettoriale.", False),
+        ("用英语解释一下什么是向量数据库。", False),
+        ("英語でベクトルデータベースを説明して。", False),
+    ],
+)
+def test_what_says_that_an_instruction_lasts(said, lasting):
+    """Sans demande, une consigne tirée d'une demande du moment est cette demande, sauf si
+    le message la dit durable (core/chat_memory.py) : « Explícame en inglés… » ne dit pas
+    de répondre en anglais à tout."""
+    assert says_lasting(said) is lasting
 
 
 @pytest.mark.parametrize(

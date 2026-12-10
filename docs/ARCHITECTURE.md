@@ -502,9 +502,14 @@ conversation Code (ChatMemoryReader, le modèle du chat, ses propres consignes) 
 │   la liste des faits connus. Un fait que le modèle écrit à la deuxième
 │   personne (« tu travailles de nuit ») quand le message le dit à la première
 │   est repris des mots du message (_in_own_words) : sinon, il passait pour une
-│   consigne pour l'IA. S'il n'a tiré d'une question que la demande du moment
-│   (« tu dois me donner des conseils pour dormir »), le message est relu sans
-│   sa question (_said_of_himself). Un message qui parle d'un skill (« crée
+│   consigne pour l'IA. Une consigne tirée d'une demande du moment (une
+│   question, ou une tâche : « présente-moi Victor Hugo en anglais »), que le
+│   message ne dit pas durable (« toujours », « désormais »…), n'est pas
+│   retenue (_for_now) ; dans les dix autres langues, une consigne écrite comme
+│   telle (« tu dois… »), avec leurs mots durables (says_lasting). S'il n'a
+│   tiré d'une question que la demande du moment (« tu dois me donner des
+│   conseils pour dormir »), le message est relu sans sa question
+│   (_said_of_himself). Un message qui parle d'un skill (« crée
 │   un skill qui m'aide à… ») n'est pas lu (names_a_skill) : ce qu'il demande
 │   va dans le skill. Ce qui vient de ce
 │   qu'il cherche (« je cherche un roman en espagnol pour ma sœur ») n'est
