@@ -719,6 +719,11 @@
     if (typeof data.output === 'string') part.output = data.output;
     if (Array.isArray(data.options)) part.options = data.options;
     else delete part.options;
+    // What the card shows with its approval (turn.js): what a skill change changes
+    // (preview), a script's files compared with the approved ones (review). Without
+    // them, the card only had its buttons until the view was reloaded
+    if (data.preview) part.preview = data.preview;
+    if (data.review) part.review = data.review;
     showReply(reply);
     scrollToBottomStream();
   }

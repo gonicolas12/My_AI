@@ -5,6 +5,17 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.6] — 2026-12-10
+
+What a skill change or a skill script shows, now while it waits.
+
+### Fixed
+- **Skill cards show what you approve.** The tool card of a skill change
+  (`update_skill`) and of a skill script (`run_skill_script`) only showed its
+  buttons while it waited for your approval: what changes, and the script's
+  files compared with the ones you approved, appeared only after reloading
+  the view. They now show above the buttons as soon as the card asks.
+
 ## [1.8.5] — 2026-12-10
 
 Read a skill's scripts once, then only what changes.
