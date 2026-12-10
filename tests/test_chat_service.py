@@ -260,6 +260,7 @@ class FakeBridge:
         self.documents = []
         self.memory_notes = []
         self.interrupt = False
+        self.answered = threading.Event()
 
     def on_gui_message(self, callback):
         self.callbacks.append(callback)
@@ -283,6 +284,15 @@ class FakeBridge:
         self.responses.append((message_id, text))
         self.links.append(links)
         self.memory_notes.append(memory_notes)
+        self.answered.set()
+
+    def wait_answered(self, timeout=5.0):
+        """Attend la réponse envoyée au téléphone. ChatService._finish_turn l'envoie
+        après avoir annoncé la fin du tour à la fenêtre (assistant.done,
+        assistant.interrupted), hors de son verrou : un test qui lisait responses, links
+        ou memory_notes juste après l'événement les trouvait parfois encore vides, sous
+        la charge de toute la suite."""
+        assert self.answered.wait(timeout), "aucune réponse envoyée au téléphone"
 
     def submit_ai_document(self, path, message_id=None):
         self.documents.append((message_id, path))
@@ -1301,6 +1311,7 @@ def test_mobile_message_is_answered_without_a_window(chat):
     done = wait_for(chat.events, "assistant.done")[0]["payload"]
     user = wait_for(chat.events, "message.user")[0]["payload"]
     assert user["source"] == "mobile" and user["text"] == "Salut du téléphone"
+    bridge.wait_answered()
     assert bridge.responses == [("relay_1", done["text"])]
     assert bridge.chunks and all(mid == "relay_1" for mid, _text in bridge.chunks)
     assert chat.service.snapshot()["messages"][0]["source"] == "mobile"
@@ -1335,6 +1346,7 @@ def test_mobile_answer_carries_the_files_it_names(chat):
                                 file_paths=[str(document)]))
 
     wait_for(chat.events, "assistant.done")
+    bridge.wait_answered()
     assert bridge.links == [[{"text": "budget.xlsx", "path": str(document),
                               "dir": False, "name": True}]]
 
@@ -1351,6 +1363,7 @@ def test_mobile_answer_shows_what_it_remembered_or_forgot(chat):
     bridge.deliver(RelayMessage(text="J'ai déménagé à Nantes", is_user=True, message_id="relay_8"))
 
     wait_for(chat.events, "assistant.done")
+    bridge.wait_answered()
     assert bridge.memory_notes == [[tr("tool.forget_fact", fact="j'habite à Lyon"),
                                     tr("tool.remember_fact", fact="j'habite à Nantes")]]
 
@@ -1373,6 +1386,7 @@ def test_mobile_stop_interrupts_its_own_answer(chat):
 
     bridge.interrupt = True
     wait_for(chat.events, "assistant.interrupted")
+    bridge.wait_answered()
     assert bridge.responses == [("relay_3", "Réponse partielle\n\n⚠️ *Réponse interrompue.*")]
 
 
@@ -1386,9 +1400,7 @@ def test_mobile_stop_withdraws_its_queued_message_first(chat):
     bridge.deliver(RelayMessage(text="Question mobile", is_user=True, message_id="relay_4"))
 
     bridge.interrupt = True
-    deadline = time.time() + 5
-    while not bridge.responses and time.time() < deadline:
-        time.sleep(0.02)
+    bridge.wait_answered()
     assert bridge.responses == [("relay_4", "⚠️ Réponse interrompue.")]
     assert chat.service.busy  # la réponse du PC continue
     gate.set()
