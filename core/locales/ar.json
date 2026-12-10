@@ -400,6 +400,7 @@
   "skills.created": "✅ تم إنشاء المهارة",
   "skills.saved": "✅ تم حفظ المهارة",
   "skills.restored": "✅ تمت استعادة النسخة السابقة",
+  "skills.scriptsApproved": "✅ تمت الموافقة على السكربتات",
   "skills.deleted": "🗑️ تم حذف المهارة",
   "skills.imported": {
     "zero": "✅ لم تُستورد أي مهارة",
@@ -445,6 +446,9 @@
   "skills.error.notAScript": "«{file}» (مهارة «{name}») ليس سكربتًا يستطيع My_AI تشغيله (.py و.js و.sh و.ps1 و.bat).",
   "skills.error.noInterpreter": "لتشغيل «{file}» (مهارة «{name}») يلزم {needs}، وهو غير موجود على هذا الحاسوب.",
   "skills.error.scriptFailed": "تعذر تشغيل «{file}» (مهارة «{name}»): {error}",
+  "skills.error.scriptsNotApproved": "لم تتم الموافقة على ملفات المهارة «{name}»: لم يُشغَّل شيء.",
+  "skills.error.scriptsChanged": "تغيّرت ملفات المهارة «{name}» بعد عرضها للموافقة: لم يُشغَّل شيء. شغّلها من جديد لترى ما تغيّر.",
+  "skills.error.scriptsChangedSince": "تغيّرت ملفات المهارة «{name}» منذ عرضها: أعد قراءتها قبل الموافقة عليها.",
   "skills.error.tooManyInputs": "لا يمكن كتابة أكثر من {limit} ملفات قبل السكربت.",
   "skills.error.inputIsSkillFile": "«{file}» ملف من ملفات المهارة بالفعل: لا يحل محله ملف يُكتب قبل السكربت.",
   "skills.error.unknownFormat": "تنسيق تصدير غير معروف: {format}",

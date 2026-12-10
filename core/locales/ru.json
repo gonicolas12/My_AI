@@ -388,6 +388,7 @@
   "skills.created": "✅ Навык создан",
   "skills.saved": "✅ Навык сохранён",
   "skills.restored": "✅ Предыдущая версия восстановлена",
+  "skills.scriptsApproved": "✅ Скрипты подтверждены",
   "skills.deleted": "🗑️ Навык удалён",
   "skills.imported": {
     "one": "✅ Импортирован {count} навык",
@@ -427,6 +428,9 @@
   "skills.error.notAScript": "«{file}» (навык «{name}») — не скрипт, который My_AI умеет запускать (.py, .js, .sh, .ps1, .bat).",
   "skills.error.noInterpreter": "Для запуска «{file}» (навык «{name}») нужен {needs}, а его нет на этом ПК.",
   "skills.error.scriptFailed": "Не удалось запустить «{file}» (навык «{name}»): {error}",
+  "skills.error.scriptsNotApproved": "Файлы навыка «{name}» не подтверждены: ничего не запущено.",
+  "skills.error.scriptsChanged": "Файлы навыка «{name}» изменились после того, как были показаны для подтверждения: ничего не запущено. Запустите снова, чтобы увидеть, что изменилось.",
+  "skills.error.scriptsChangedSince": "Файлы навыка «{name}» изменились с момента показа: перечитайте их, прежде чем подтвердить.",
   "skills.error.tooManyInputs": "Перед скриптом можно записать не больше {limit} файлов.",
   "skills.error.inputIsSkillFile": "«{file}» уже есть среди файлов навыка: файл, записанный перед скриптом, его не заменяет.",
   "skills.error.unknownFormat": "Неизвестный формат экспорта: {format}",

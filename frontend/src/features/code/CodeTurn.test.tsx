@@ -297,6 +297,57 @@ describe('réponse de la page Code', () => {
     expect(screen.getByText('- Fais court')).toBeInTheDocument();
   });
 
+  it('montre les fichiers du script d’un skill au-dessus des boutons, puis dans le détail', async () => {
+    const user = userEvent.setup();
+    const review = {
+      skill: 'verif-cas',
+      script: 'scripts/verifier.py',
+      status: 'new' as const,
+      approved: null,
+      removed: [],
+      files: [
+        {
+          path: 'scripts/verifier.py',
+          size: 18,
+          sha256: 'c'.repeat(64),
+          script: true,
+          state: 'same' as const,
+          binary: false,
+          code: 'print("vérifié")\n',
+        },
+      ],
+    };
+    const tool = {
+      kind: 'tool' as const,
+      call_id: 'r1',
+      name: 'run_skill_script',
+      input: { name: 'verif-cas', script: 'scripts/verifier.py' },
+      status: 'awaiting-approval' as const,
+      options: ['allow-once' as const, 'deny' as const],
+      host: true,
+      review,
+    };
+    const waiting: CodeAssistantMessage = { ...REPLY, status: 'streaming', parts: [tool] };
+    const { rerender } = renderUi(<CodeReply message={waiting} isLast />);
+    expect(screen.getByText(/Rien n'est encore validé pour ce skill/)).toBeInTheDocument();
+    expect(screen.getByText('print("vérifié")')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Autoriser une fois' })).toBeInTheDocument();
+
+    // Lancé : la revue reste, dans le détail de l'appel
+    const done: CodeAssistantMessage = {
+      ...REPLY,
+      parts: [{ ...tool, status: 'completed', options: undefined, output: 'ok' }],
+    };
+    rerender(
+      <TooltipProvider>
+        <CodeReply message={done} isLast />
+      </TooltipProvider>,
+    );
+    expect(screen.queryByText('print("vérifié")')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /scripts\/verifier\.py/ }));
+    expect(screen.getByText('print("vérifié")')).toBeInTheDocument();
+  });
+
   it('en cours : ni liens ni bouton « Aperçu »', () => {
     renderUi(<CodeReply message={{ ...REPLY, status: 'streaming', paths: undefined }} isLast />);
     expect(screen.queryByRole('link', { name: 'src/app.ts' })).toBeNull();

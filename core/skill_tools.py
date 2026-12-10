@@ -17,7 +17,10 @@ Cinq outils, exécutés sur le PC (core/skills.py, core/skill_scripts.py) :
   de la conversation Code) ;
 - run_skill_script(name, script, args?, files?) : lance un script du skill, après
   l'accord de l'utilisateur à chaque fois, dans le dossier de travail du skill
-  (core/skill_scripts.py). Offert seulement quand un skill activé a un script.
+  (core/skill_scripts.py). L'accord montre les fichiers du skill comparés à ceux que
+  l'utilisateur a validés (script_review_view : leur empreinte, le code des scripts
+  nouveaux, les lignes changées des autres) ; seuls ceux qu'il a acceptés tournent.
+  Offert seulement quand un skill activé a un script.
 
 Les fichiers d'un skill (files_block) : listés au modèle avec les instructions,
 ceux qu'elles citent joints en entier s'ils sont courts ; les autres se lisent
@@ -64,6 +67,9 @@ SKILL_TOOL_NAMES = ("use_skill", "create_skill", "update_skill", "delete_skill",
                     "run_skill_script")
 # Lance un script d'un skill : offert seulement quand un skill activé en a un
 SCRIPT_TOOL = "run_skill_script"
+# Accord avant un script : (skill, script, arguments, revue de ses fichiers montrée
+# avec, script_review_view) → l'utilisateur accepte ?
+ScriptConfirm = Callable[[Skill, str, List[str], Dict[str, Any]], bool]
 # Outils qui changent un skill : la réponse montre sa carte dans la fenêtre
 SAVING_TOOLS = ("create_skill", "update_skill")
 
@@ -1049,16 +1055,18 @@ PREVIEW_LINES_MAX = 80
 PREVIEW_LINE_CHARS = 400
 
 
-def _preview_line(op: str, text: str) -> Dict[str, str]:
-    if len(text) > PREVIEW_LINE_CHARS:
-        text = text[:PREVIEW_LINE_CHARS] + "…"
+def _preview_line(op: str, text: str, limit: int = PREVIEW_LINE_CHARS) -> Dict[str, str]:
+    if len(text) > limit:
+        text = text[:limit] + "…"
     return {"op": op, "text": text}
 
 
-def _diff_lines(before: str, after: str) -> Tuple[List[Dict[str, str]], int, int]:
-    """Instructions avant et après, ligne à ligne : les lignes changées (op « del » ou
-    « add ») avec PREVIEW_CONTEXT lignes inchangées (« same ») autour, et « gap » là où
-    des lignes inchangées sont sautées ; puis le nombre de lignes retirées et ajoutées."""
+def _diff_lines(before: str, after: str,
+                line_chars: int = PREVIEW_LINE_CHARS) -> Tuple[List[Dict[str, str]], int, int]:
+    """Instructions (ou script) avant et après, ligne à ligne : les lignes changées (op
+    « del » ou « add ») avec PREVIEW_CONTEXT lignes inchangées (« same ») autour, et
+    « gap » là où des lignes inchangées sont sautées ; puis le nombre de lignes retirées
+    et ajoutées. Une ligne plus longue que line_chars est coupée (« … »)."""
     old, new = before.splitlines(), after.splitlines()
     matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
     lines: List[Dict[str, str]] = []
@@ -1069,13 +1077,13 @@ def _diff_lines(before: str, after: str) -> Tuple[List[Dict[str, str]], int, int
             lines.append({"op": "gap", "text": ""})
         for tag, i1, i2, j1, j2 in group:
             if tag == "equal":
-                lines.extend(_preview_line("same", line) for line in old[i1:i2])
+                lines.extend(_preview_line("same", line, line_chars) for line in old[i1:i2])
                 continue
             if tag in ("replace", "delete"):
-                lines.extend(_preview_line("del", line) for line in old[i1:i2])
+                lines.extend(_preview_line("del", line, line_chars) for line in old[i1:i2])
                 removed += i2 - i1
             if tag in ("replace", "insert"):
-                lines.extend(_preview_line("add", line) for line in new[j1:j2])
+                lines.extend(_preview_line("add", line, line_chars) for line in new[j1:j2])
                 added += j2 - j1
     if groups and (groups[-1][-1][2] < len(old) or groups[-1][-1][4] < len(new)):
         lines.append({"op": "gap", "text": ""})
@@ -1103,6 +1111,74 @@ def change_preview(skill: Skill, name: str, description: str, instructions: str,
         "files_replaced": [path for path in added if path.lower() in existing],
         "files_removed": sorted(set(removed)),
     }
+
+
+# Revue des fichiers d'un skill avant un de ses scripts (script_review_view) : texte
+# montré d'un script, lignes montrées des changements d'un script modifié (une ligne
+# coupée au-delà de REVIEW_LINE_CHARS caractères), texte de toute la revue, au plus ;
+# au-delà, le fichier s'ouvre dans le panneau Skills
+REVIEW_CODE_MAX = 40_000
+REVIEW_LINES_MAX = 400
+REVIEW_LINE_CHARS = 2_000
+REVIEW_TEXT_MAX = 160_000
+
+
+def script_review_view(checked: skill_scripts.ScriptReview, script: Optional[str] = None,
+                       code: bool = True) -> Dict[str, Any]:
+    """
+    Ce que montrent l'accord avant un script (fenêtre, téléphone, carte de la
+    conversation Code) et le panneau Skills : où en est la validation des fichiers du
+    skill (status « new », « approved » ou « changed », date de la validation), chaque
+    fichier avec son empreinte SHA-256 et ce qu'il est devenu depuis (state « same »,
+    « added » ou « modified »), les fichiers retirés.
+
+    code : le texte du script lancé et des scripts ajoutés (code ; more : lignes non
+    montrées), les lignes changées des scripts modifiés (lines, comme change_preview,
+    avec lines_removed et lines_added) ; tout le code des scripts quand rien n'est
+    encore validé. Un texte trop long pour la revue est signalé (unread : le fichier
+    s'ouvre dans le panneau). Le panneau s'en passe (code=False) : un clic sur un
+    fichier l'ouvre.
+    """
+    budget = REVIEW_TEXT_MAX
+    first = (script or "").lower()
+
+    def order(path: str) -> Tuple[bool, bool, str]:
+        return (path.lower() != first, not skill_scripts.is_runnable(path), path.lower())
+
+    files: List[Dict[str, Any]] = []
+    for path in sorted(checked.files, key=order):
+        state = ("added" if path in checked.added else
+                 "modified" if path in checked.modified else "same")
+        item: Dict[str, Any] = {"path": path, "size": checked.sizes.get(path, 0),
+                                "sha256": checked.files[path],
+                                "script": skill_scripts.is_runnable(path), "state": state,
+                                "binary": path in checked.binary}
+        files.append(item)
+        if not (code and item["script"] and not item["binary"]
+                and (state != "same" or checked.status == "new" or path.lower() == first)):
+            continue
+        text = checked.texts.get(path)
+        before = checked.before.get(path) if state == "modified" else None
+        if text is not None and before is not None:
+            lines, minus, plus = _diff_lines(before, text, REVIEW_LINE_CHARS)
+            shown = lines[:REVIEW_LINES_MAX]
+            size = sum(len(line["text"]) + 1 for line in shown)
+            if size <= budget:
+                budget -= size
+                item.update(lines=shown, hidden=len(lines) - len(shown),
+                            lines_removed=minus, lines_added=plus)
+                continue
+        elif text is not None:
+            part = text[:REVIEW_CODE_MAX]
+            if len(part) <= budget:
+                budget -= len(part)
+                item["code"] = part
+                if len(part) < len(text):
+                    item["more"] = text.count("\n", len(part)) + 1
+                continue
+        item["unread"] = True
+    return {"skill": checked.skill.name, "script": script or None, "status": checked.status,
+            "approved": checked.approved, "files": files, "removed": list(checked.removed)}
 
 
 @dataclass
@@ -1262,21 +1338,29 @@ def _script_inputs(value: Any) -> Dict[str, str]:
 
 
 def _run_script(library: SkillLibrary, arguments: Dict[str, Any],
-                confirm: Optional[Callable[[Skill, str, List[str]], bool]],
-                attachments: Optional[Attachments],
-                should_stop: Optional[Callable[[], bool]]) -> SkillCall:
-    """run_skill_script : le script est vérifié (il existe, il se lance ici), l'accord de
-    l'utilisateur demandé, puis il tourne dans le dossier de travail du skill."""
+                confirm: Optional[ScriptConfirm], attachments: Optional[Attachments],
+                should_stop: Optional[Callable[[], bool]],
+                checked: Optional[skill_scripts.ScriptReview] = None) -> SkillCall:
+    """run_skill_script : le script est vérifié (il existe, il se lance ici), ses
+    fichiers comparés à ceux que l'utilisateur a validés (skill_scripts.review), son
+    accord demandé avec ce qu'ils sont devenus, puis il tourne dans le dossier de
+    travail du skill : les fichiers qu'il a acceptés, pas d'autres."""
     skill, script, _command = skill_scripts.resolve(
         library, _arg(arguments, "name", "skill"), _arg(arguments, "script", "file", "path"))
     args = _script_args(arguments.get("args", arguments.get("arguments")))
-    if confirm is None or not confirm(skill, script, args):
+    if checked is None:
+        checked = skill_scripts.review(library, skill)
+    elif checked.skill.id != skill.id:
+        # Revue acceptée sur la carte Code, mais le nom désigne un autre skill depuis
+        raise SkillError("skills.error.scriptsChanged", name=skill.name)
+    if confirm is None or not confirm(skill, script, args, script_review_view(checked, script)):
         return SkillCall(REFUSED_SCRIPT.format(script=" ".join([script, *args]),
                                                name=skill.name), is_error=True)
+    skill_scripts.approve(library, checked)
     joined = [*attachments.message, *attachments.conversation] if attachments else []
     done = skill_scripts.run(library, skill.name, script, args, attachments=joined,
                              inputs=_script_inputs(arguments.get("files")),
-                             should_stop=should_stop)
+                             should_stop=should_stop, expected=checked.files)
     # « ⚠️ » : un lancement qui n'a pas abouti est un appel en échec (ligne de l'outil)
     text = done.for_model() if done.ok else f"⚠️ {done.for_model()}"
     return SkillCall(text, is_error=not done.ok, action="ran", skill=skill.summary(),
@@ -1322,9 +1406,10 @@ def call_skill_tool(library: Optional[SkillLibrary], name: str, arguments: Any,
                     origin: str = "chat",
                     confirm_delete: Optional[Callable[[Skill], bool]] = None,
                     attachments: Optional[Attachments] = None,
-                    confirm_script: Optional[Callable[[Skill, str, List[str]], bool]] = None,
+                    confirm_script: Optional[ScriptConfirm] = None,
                     should_stop: Optional[Callable[[], bool]] = None,
                     confirm_update: Optional[Callable[[Skill, Dict[str, Any]], bool]] = None,
+                    script_review: Optional[skill_scripts.ScriptReview] = None,
                     ) -> SkillCall:
     """Exécute un outil skills ; une erreur devient un résultat lisible par le modèle.
 
@@ -1333,9 +1418,12 @@ def call_skill_tool(library: Optional[SkillLibrary], name: str, arguments: Any,
     chaque modification, l'aperçu disant ce qui change (change_preview ; sans elle,
     aucune modification). attachments : fichiers joints au message et à la
     conversation, que create_skill et update_skill rangent dans le skill, et qu'un
-    script trouve dans son dossier de travail. confirm_script(skill, script, args) :
-    l'accord avant chaque lancement d'un script (sans elle, aucun) ; should_stop : vrai
-    quand l'utilisateur arrête la réponse, le script s'arrête aussi.
+    script trouve dans son dossier de travail. confirm_script(skill, script, args,
+    revue) : l'accord avant chaque lancement d'un script, la revue de ses fichiers
+    montrée avec (script_review_view ; sans elle, aucun lancement) ; script_review :
+    la revue déjà montrée et acceptée ailleurs (carte de la conversation Code), c'est
+    elle qui est validée ; should_stop : vrai quand l'utilisateur arrête la réponse,
+    le script s'arrête aussi.
     """
     if library is None:
         return SkillCall("Skills are not available.", is_error=True)
@@ -1351,7 +1439,8 @@ def call_skill_tool(library: Optional[SkillLibrary], name: str, arguments: Any,
         if name == "delete_skill":
             return _delete(library, data, confirm_delete)
         if name == SCRIPT_TOOL:
-            return _run_script(library, data, confirm_script, attachments, should_stop)
+            return _run_script(library, data, confirm_script, attachments, should_stop,
+                               script_review)
         return SkillCall(f"Unknown tool: {name}", is_error=True)
 
     return _safely(name, run)
@@ -1392,10 +1481,12 @@ def run_for_chat(library: Optional[SkillLibrary], tool_name: str, arguments: Dic
                 "title": skill.name, "description": skill.description, "destructive": True}
         return ask(info, {"name": skill.name}, "supprimer un skill")
 
-    def confirm_script(skill: Skill, script: str, args: List[str]) -> bool:
-        # Pas de « toujours » : chaque lancement attend son accord
+    def confirm_script(skill: Skill, script: str, args: List[str],
+                       review: Dict[str, Any]) -> bool:
+        # Pas de « toujours » : chaque lancement attend son accord, la revue des fichiers
+        # du skill (script_review_view) à part des arguments (que la fenêtre raccourcit)
         info = {"kind": SCRIPT_TOOL, "server": "My_AI", "tool": script, "title": skill.name,
-                "description": skill.description, "destructive": True}
+                "description": skill.description, "destructive": True, "review": review}
         return ask(info, {"args": list(args)}, "lancer un script")
 
     def confirm_update(skill: Skill, preview: Dict[str, Any]) -> bool:

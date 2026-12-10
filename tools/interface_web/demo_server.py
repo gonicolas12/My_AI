@@ -63,7 +63,9 @@ temp/demo_server/PORT/data/skills/ (dossier de travail du serveur) : le mot
 « skill » dans le chat en crée un, avec sa carte sous la réponse (« modifie le
 skill », « supprime le skill » : le premier, après accord, ce qui change montré ;
 « script du skill » : le script d'un skill de vérification de numéros CAS,
-lancé pour de vrai après accord, son fichier écrit en carte).
+lancé pour de vrai après accord, son fichier écrit en carte ; l'accord montre
+ses fichiers comparés à ceux qui ont été validés : leur code la première fois,
+ce qui a changé si un fichier du skill est modifié depuis).
 
 Page Agents : le vrai AgentRelayService (plan d'exécution, événements, une
 exécution à la fois), avec un orchestrateur et un modèle scénarisés, qui ne
@@ -99,7 +101,9 @@ Le mot « aperçu » donne une réponse qui cite des fichiers du workspace, nomm
 les pièces jointes et montre une page HTML (bouton « Aperçu »). Le mot
 « skill » crée un skill par l'outil du PC (carte sous la réponse) ;
 « modifie le skill » et « supprime le skill » changent le premier, après accord
-sur la carte (ce qui change au-dessus des boutons).
+sur la carte (ce qui change au-dessus des boutons) ; « script du skill » lance
+celui du skill de vérification de numéros CAS, après accord sur la carte (ses
+fichiers comparés à ceux qui ont été validés au-dessus des boutons).
 """
 
 import argparse
@@ -1569,7 +1573,20 @@ class DemoCodeExecutor:
             # accord sur la carte avant une modification (ce qui change au-dessus des
             # boutons) ou une suppression
             names = [skill.name for skill in skill_library().list()]
-            if "supprime" in message and names:
+            if "script" in message:
+                # Script d'un skill : ses fichiers comparés à ceux qui ont été validés,
+                # au-dessus des boutons ; lancé pour de vrai après accord
+                if SCRIPT_SKILL[0] not in names:
+                    skill_library().create(*SCRIPT_SKILL[:3])
+                    skill_library().add_files(SCRIPT_SKILL[0], {
+                        "scripts/verifier.py": SCRIPT_SKILL[3].encode("utf-8")})
+                result = await self._tool(run, "run_skill_script", {
+                    "name": SCRIPT_SKILL[0], "script": "scripts/verifier.py",
+                    "args": ["64-17-5"]})
+                final = ("D'accord, je n'ai pas lancé le script." if result.get("is_error")
+                         else "Le script du skill **verif-cas** dit que le numéro CAS "
+                              "**64-17-5** est valide.")
+            elif "supprime" in message and names:
                 result = await self._tool(run, "delete_skill", {"name": names[0]})
                 final = (f"D'accord, je garde le skill « {names[0]} »."
                          if result.get("is_error") else f"Le skill « {names[0]} » est supprimé.")

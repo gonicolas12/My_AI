@@ -272,7 +272,10 @@ description qui dit quand s'en servir, des instructions en Markdown, et parfois 
 - **Fichiers d'un skill** (références, modèles, documents, scripts) : joints dans le formulaire
   (bouton **Joindre des fichiers**, ou glissés dessus), retirés d'un clic ; dans le volet d'un
   skill, un clic sur un fichier ouvre son aperçu. My_AI les lit (PDF, Word, Excel compris), et
-  lance les scripts quand les instructions le demandent, avec votre accord à chaque fois.
+  lance les scripts quand les instructions le demandent, avec votre accord à chaque fois :
+  l'accord montre leur code la première fois, puis ce qui a changé depuis votre validation
+  (empreinte SHA-256 de chaque fichier). Un skill importé avec des scripts ouvre l'écran
+  de leurs fichiers, à valider.
 - **En parlant à My_AI**, dans le chat comme dans la conversation Code : « crée un skill qui… »
   (les fichiers joints au message vont dans le skill), « dans le skill revue-code, ajoute… »,
   « supprime le skill pdf-outils » (il demande votre accord avant).
@@ -1572,7 +1575,7 @@ L'extension officielle **My_AI Relay** est publiée sur le **Marketplace VS Code
 | `delete_skill` | Supprime un skill, sur le PC | **Carte** |
 | `run_skill_script` | Lance un script d'un skill, sur le PC, dans le dossier de travail du skill (offert quand un skill activé a un script) | **Carte**, à chaque lancement |
 
-Les outils skills ne sont offerts au modèle que quand des skills existent ou que le message en parle ; une modification (ce qui change affiché au-dessus des boutons), une suppression ou un script attend l'accord sur la carte de l'outil (**Autoriser une fois** / **Refuser**), dans VS Code, sur le PC et sur le téléphone. Sur la page Code du PC, un skill créé ou modifié a sa carte cliquable sous la réponse ; dans VS Code et sur le téléphone, seulement la ligne de l'outil. Voir [SKILLS.md](SKILLS.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
+Les outils skills ne sont offerts au modèle que quand des skills existent ou que le message en parle ; une modification (ce qui change affiché au-dessus des boutons), une suppression ou un script (les fichiers du skill comparés à ceux que vous avez validés, au-dessus des boutons) attend l'accord sur la carte de l'outil (**Autoriser une fois** / **Refuser**), dans VS Code, sur le PC et sur le téléphone. Sur la page Code du PC, un skill créé ou modifié a sa carte cliquable sous la réponse ; dans VS Code et sur le téléphone, seulement la ligne de l'outil. Voir [SKILLS.md](SKILLS.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
 
 « Retiens que… », tapé dans la conversation Code, est enregistré pour le dossier ouvert dans VS Code (« retiens pour tous mes projets que… » : pour tous) et montré par une carte « Retenu » ; ces faits du code reviennent d'office dans la conversation Code, pas dans le chat. « Retiens-le », « garde ça en tête » retiennent ce qui précède : c'est le modèle qui lit quoi retenir. « Oublie que… » retire un fait (carte « Oublié »), « retiens plutôt que… » le remplace, et une préférence durable donnée sans « retiens » est retenue d'elle-même, montrée à la fin de la réponse. Voir [MEMORY.md](MEMORY.md#-dans-la-conversation-code-vs-code-page-code-téléphone).
 

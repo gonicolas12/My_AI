@@ -67,7 +67,7 @@ Contenu principal
 - `prompt_library.py` — Bibliothèque de prompts réutilisables et de commandes `/`, avec leurs champs `{nom}` (`data/prompt_templates.json`).
 - `skills.py` — Skills : savoir-faire au format ouvert SKILL.md des Agent Skills, un dossier par skill dans `data/skills/` ; création, modification, fichiers joints ou retirés (documents lus), activation, suppression, import (`.md`, `.zip`, `.skill`, dossiers ; conflits de noms) et export (`.zip`, `.skill`, SKILL.md seul).
 - `skill_tools.py` — Outils skills du modèle (`use_skill`, `create_skill`, `update_skill`, `delete_skill`, `run_skill_script`), pour le chat et la conversation Code : quand les offrir, liste des skills activés, instructions et fichiers d'un skill nommé dans le message, recherche dans un fichier, fichiers joints rangés dans le skill, commande `/nom-du-skill`, accord avant une modification (avec ce qu'elle change), une suppression ou le lancement d'un script.
-- `skill_scripts.py` — Scripts des skills : lancés (après l'accord de l'utilisateur) dans le dossier de travail du skill, `outputs/skills/<nom>/`, avec l'interpréteur de leur extension, un délai maximal, la sortie rendue au modèle et les fichiers produits listés.
+- `skill_scripts.py` — Scripts des skills : lancés (après l'accord de l'utilisateur) dans le dossier de travail du skill, `outputs/skills/<nom>/`, avec l'interpréteur de leur extension, un délai maximal, la sortie rendue au modèle et les fichiers produits listés. Empreinte SHA-256 de chaque fichier du skill, comparée à la dernière validation (`review`) : l'accord montre le code à lire ou ce qui a changé, et rien ne tourne qui ne soit exactement ce qui a été validé.
 
 ### Tâches planifiées
 

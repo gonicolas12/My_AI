@@ -233,7 +233,7 @@ Le champ `confirm` de chaque serveur règle ce comportement (menu MCP, Modifier,
 | `always` | avant chaque outil du serveur |
 | `never` | jamais : à réserver aux serveurs de confiance, d'autant que le téléphone, par le Relay, a accès aux mêmes outils |
 
-Les outils intégrés de My_AI ne passent pas par là ; `delete_local_file` a sa propre confirmation. `update_skill` (modifier un skill), `delete_skill` (supprimer un skill) et `run_skill_script` (lancer un script d'un skill) empruntent la même demande d'accord que les outils MCP, sous leur propre forme : « Modifier le skill « … » ? » (avec les lignes retirées et ajoutées), « Supprimer le skill « … » ? », « Lancer le script « … » ? » (avec le skill et les arguments), sans « Toujours autoriser », dans la fenêtre et sur le téléphone.
+Les outils intégrés de My_AI ne passent pas par là ; `delete_local_file` a sa propre confirmation. `update_skill` (modifier un skill), `delete_skill` (supprimer un skill) et `run_skill_script` (lancer un script d'un skill) empruntent la même demande d'accord que les outils MCP, sous leur propre forme : « Modifier le skill « … » ? » (avec les lignes retirées et ajoutées), « Supprimer le skill « … » ? », « Lancer le script « … » ? » (avec le skill, les arguments et les fichiers du skill comparés à ceux que vous avez validés : leur code la première fois, ce qui a changé ensuite), sans « Toujours autoriser », dans la fenêtre et sur le téléphone.
 
 ## ⚠️ Confirmation de Suppression
 

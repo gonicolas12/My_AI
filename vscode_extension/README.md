@@ -162,7 +162,9 @@ answer.
 ⚠ = requires explicit user approval (modal dialog, or buttons in the tool
 card for a message typed on the PC or the phone; for `update_skill`,
 `delete_skill` and `run_skill_script`, buttons in the tool card wherever the
-message was typed, for every change and every run of a script).
+message was typed, for every change and every run of a script; for a script,
+the card shows the skill's files compared with the ones you approved: their
+code the first time, what changed afterwards).
 
 **Skills**: My_AI's skills (reusable know-how in the open SKILL.md format)
 work in this view too. The model applies a skill on its own when

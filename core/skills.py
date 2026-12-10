@@ -70,6 +70,10 @@ SKILL_FILE = "SKILL.md"
 # .history/<identifiant>/ (dossier caché, que la liste ignore), et <identifiant>.json
 # (son nom d'alors, la date, d'où venait la modification)
 HISTORY_DIR = ".history"
+# Fichiers d'un skill que l'utilisateur a validés avant d'en lancer un script
+# (core/skill_scripts.py) : .approved/<identifiant>.json, leurs empreintes SHA-256 et
+# le texte des scripts tels qu'il les a vus
+APPROVALS_DIR = ".approved"
 # Export sans dialogue du système (navigateur) : à côté des exports de conversation
 EXPORT_DIR = Path("outputs") / "exports" / "skills"
 
@@ -1284,9 +1288,46 @@ class SkillLibrary:
         self._changed("updated", restored)
         return restored
 
+    # ── Scripts validés ──────────────────────────────────────────────────────
+
+    def _approval_path(self, skill_id: str) -> Path:
+        return self._dir / APPROVALS_DIR / f"{skill_id}.json"
+
+    def script_approval(self, ref: str) -> Optional[Dict[str, Any]]:
+        """Fichiers du skill que l'utilisateur a validés avant d'en lancer un script
+        (core/skill_scripts.py) : {"approved": date, "files": {chemin: empreinte
+        SHA-256}, "texts": {chemin: texte des scripts qu'il a lus}} ; None s'il n'a
+        rien validé. Gardé sous l'identifiant du skill : un renommage ne change rien."""
+        with self._lock:
+            skill = self.require(ref)
+            data = self._read_info(self._approval_path(skill.id))
+        files, texts = data.get("files"), data.get("texts")
+        if not isinstance(files, dict) or not data.get("approved"):
+            return None
+        return {"approved": str(data["approved"]),
+                "files": {str(path): str(digest) for path, digest in files.items()},
+                "texts": ({str(path): text for path, text in texts.items()
+                           if isinstance(text, str)} if isinstance(texts, dict) else {})}
+
+    def approve_scripts(self, ref: str, files: Dict[str, str], texts: Dict[str, str]) -> Skill:
+        """Retient ce que l'utilisateur vient de valider : l'empreinte de chaque fichier
+        du skill, et le texte des scripts qu'il a lus (ce qui en change ensuite lui est
+        montré). Remplace la validation d'avant."""
+        with self._lock:
+            skill = self.require(ref)
+            path = self._approval_path(skill.id)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            self._write_info(path, {
+                "skill": skill.name, "approved": _now(),
+                "files": {relative: str(files[relative]) for relative in sorted(files)},
+                "texts": {relative: texts[relative] for relative in sorted(texts)
+                          if relative in files}})
+        self._changed("updated", skill)
+        return skill
+
     def delete(self, ref: str) -> Skill:
-        """Supprime un skill et ses fichiers (et la version qu'il gardait) ; renvoie ce
-        qu'il était."""
+        """Supprime un skill et ses fichiers (et la version qu'il gardait, ses scripts
+        validés) ; renvoie ce qu'il était."""
         with self._lock:
             skill = self.require(ref)
             trash = self._dir / f".old-{uuid.uuid4().hex[:10]}"
@@ -1295,6 +1336,7 @@ class SkillLibrary:
             history, info = self._history(skill.id)
             shutil.rmtree(history, ignore_errors=True)
             info.unlink(missing_ok=True)
+            self._approval_path(skill.id).unlink(missing_ok=True)
             state = self._load_state()
             state.pop(skill.name, None)
             self._save_state(state)

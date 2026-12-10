@@ -309,6 +309,41 @@
   color: var(--text-primary); word-break: break-all;
 }
 
+/* Script d'un skill (run_skill_script) : ses fichiers comparés à ceux qui ont été
+   validés (empreintes), montrés avec l'accord */
+.script-review { margin: 0 10px 8px 33px; font-size: 0.86em; }
+[dir="rtl"] .script-review { margin: 0 33px 8px 10px; }
+.tool-details .script-review, .confirm-card .script-review { margin: 0 0 8px; }
+.script-review-status { margin: 4px 0 6px; line-height: 1.45; }
+.script-review-status.warn { color: #f59e0b; }
+.script-review-status.ok { color: #10b981; }
+.script-review-file { margin-top: 6px; }
+.script-review-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.script-review-path {
+  font-family: var(--md-mono, ui-monospace, 'SF Mono', Consolas, monospace);
+  color: var(--text-primary); word-break: break-all;
+}
+.script-review-badge { padding: 0 5px; border-radius: 4px; font-size: 0.9em; }
+.script-review-badge.added { background: rgba(16, 185, 129, 0.14); color: #10b981; }
+.script-review-badge.modified { background: rgba(245, 158, 11, 0.14); color: #f59e0b; }
+.script-review-code {
+  margin: 0; max-height: 260px; overflow: auto; padding: 6px 8px;
+  background: var(--bg-primary);
+  border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 6px;
+  font-family: var(--md-mono, ui-monospace, 'SF Mono', Consolas, monospace);
+  font-size: 0.93em; line-height: 1.45; white-space: pre; color: var(--text-primary);
+}
+.script-review-note { margin-top: 3px; color: var(--text-muted); }
+.script-review-fold { margin-top: 6px; }
+.script-review-fold > summary { cursor: pointer; color: var(--text-muted); user-select: none; }
+.script-review-fold[open] > summary { margin-bottom: 4px; }
+.script-review-files { margin: 0; padding: 0; list-style: none; }
+.script-review-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.script-review-hash {
+  font-family: var(--md-mono, ui-monospace, 'SF Mono', Consolas, monospace);
+  color: var(--text-muted); font-size: 0.9em;
+}
+
 /* Bas de la réponse : attente, arrêt, erreur */
 .turn-tail { padding: 2px 0; }
 .turn-body:not(:empty) + .turn-tail { margin-top: 6px; }

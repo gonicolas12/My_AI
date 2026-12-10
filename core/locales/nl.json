@@ -376,6 +376,7 @@
   "skills.created": "✅ Skill aangemaakt",
   "skills.saved": "✅ Skill opgeslagen",
   "skills.restored": "✅ Vorige versie teruggezet",
+  "skills.scriptsApproved": "✅ Scripts goedgekeurd",
   "skills.deleted": "🗑️ Skill verwijderd",
   "skills.imported": {
     "one": "✅ {count} skill geïmporteerd",
@@ -413,6 +414,9 @@
   "skills.error.notAScript": "'{file}' (skill '{name}') is geen script dat My_AI kan uitvoeren (.py, .js, .sh, .ps1, .bat).",
   "skills.error.noInterpreter": "Om '{file}' (skill '{name}') uit te voeren is {needs} nodig, en dat staat niet op deze pc.",
   "skills.error.scriptFailed": "'{file}' (skill '{name}') kon niet worden gestart: {error}",
+  "skills.error.scriptsNotApproved": "De bestanden van de skill '{name}' zijn niet goedgekeurd: er is niets uitgevoerd.",
+  "skills.error.scriptsChanged": "De bestanden van de skill '{name}' zijn gewijzigd nadat ze ter goedkeuring werden getoond: er is niets uitgevoerd. Start het opnieuw om te zien wat er is gewijzigd.",
+  "skills.error.scriptsChangedSince": "De bestanden van de skill '{name}' zijn gewijzigd sinds ze werden getoond: lees ze opnieuw voordat je ze goedkeurt.",
   "skills.error.tooManyInputs": "Er kunnen hoogstens {limit} bestanden worden geschreven vóór een script.",
   "skills.error.inputIsSkillFile": "'{file}' is al een bestand van de skill: een bestand dat vóór het script wordt geschreven, vervangt het niet.",
   "skills.error.unknownFormat": "Onbekend exportformaat: {format}",

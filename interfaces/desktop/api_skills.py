@@ -14,13 +14,16 @@ Routes des skills (skills.py, panneau Skills)
   POST   /api/skills/{id}/files          lui ajoute des fichiers ou dossiers du PC
   POST   /api/skills/{id}/files/upload   lui ajoute un fichier reçu sans chemin (navigateur)
   POST   /api/skills/{id}/files/remove   lui retire des fichiers
+  POST   /api/skills/{id}/restore        remet la version d'avant la dernière modification
+  POST   /api/skills/{id}/scripts/approve  valide ses fichiers tels qu'ils ont été montrés
+                                          (empreintes ; refusé s'ils ont changé depuis)
 
 Un import qui trouve des noms déjà pris (on_conflict « ask ») n'écrit rien et
 renvoie ces noms (conflict) : la fenêtre demande s'il faut remplacer les skills
 existants ou garder les deux.
 """
 
-from typing import TYPE_CHECKING, List, Literal, Optional
+from typing import TYPE_CHECKING, Dict, List, Literal, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -69,6 +72,13 @@ class FilesBody(BaseModel):
 
     paths: List[str] = Field(default_factory=list, max_length=FILES_MAX)
     folder: str = Field(default="", max_length=500)
+
+
+class ScriptsBody(BaseModel):
+    """POST /api/skills/{id}/scripts/approve : les fichiers du skill tels que le
+    panneau les a montrés (chemin relatif → empreinte SHA-256)."""
+
+    files: Dict[str, str] = Field(default_factory=dict, max_length=FILES_MAX)
 
 
 async def _run(func, *args):
@@ -173,4 +183,10 @@ def register(api: FastAPI, app: "DesktopApp") -> None:
     async def restore_skill(skill_id: str):
         skill = await _run(app.skills.restore_previous, skill_id)
         app.notify("success", tr("skills.restored"))
+        return skill
+
+    @api.post("/api/skills/{skill_id}/scripts/approve")
+    async def approve_skill_scripts(skill_id: str, body: ScriptsBody):
+        skill = await _run(app.skills.approve_scripts, skill_id, body.files)
+        app.notify("success", tr("skills.scriptsApproved"))
         return skill

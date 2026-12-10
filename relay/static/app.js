@@ -1019,7 +1019,8 @@ function showConfirmCard(data) {
   var bubble = document.createElement('div');
   bubble.className = 'bubble';
   // Suppression d'un skill par le modèle : ni serveur, ni arguments, ni « toujours » ;
-  // lancement d'un script d'un skill : le script et ses arguments, ni « toujours » ;
+  // lancement d'un script d'un skill : le script, ses arguments et les fichiers du
+  // skill comparés à ceux qui ont été validés, ni « toujours » ;
   // modification d'un skill : ce qui change (turn.js), ni « toujours »
   var skill = data.kind === 'delete_skill';
   var script = data.kind === 'run_skill_script';
@@ -1070,6 +1071,12 @@ function showConfirmCard(data) {
     command.setAttribute('dir', 'ltr');
     command.textContent = line;
     bubble.appendChild(command);
+    // Fichiers du skill comparés à ceux qui ont été validés : le code à lire, ce qui a
+    // changé depuis (turn.js)
+    if (data.review && window.MyAITurn && window.MyAITurn.scriptReview) {
+      bubble.appendChild(window.MyAITurn.scriptReview(
+        data.review, T, window.RelayI18n ? window.RelayI18n.locale : undefined));
+    }
   } else if (Object.keys(args).length) {
     var pre = document.createElement('pre');
     pre.className = 'confirm-args';

@@ -409,8 +409,10 @@ class ConfirmRequest(_Payload):
     appel d'un outil de serveur MCP qui peut modifier quelque chose (mcp_tool),
     suppression d'un skill par le modèle (delete_skill : name et description du skill),
     lancement d'un script d'un skill (run_skill_script : name le skill, tool le
-    script, arguments ses args), ou modification d'un skill (update_skill : name le
-    skill, preview ce qui change, core.skill_tools.change_preview)."""
+    script, arguments ses args, review ses fichiers comparés à ceux que l'utilisateur
+    a validés, core.skill_tools.script_review_view), ou modification d'un skill
+    (update_skill : name le skill, preview ce qui change,
+    core.skill_tools.change_preview)."""
 
     confirm_id: str
     kind: Literal["delete_file", "mcp_tool", "delete_skill", "run_skill_script", "update_skill"]
@@ -427,6 +429,9 @@ class ConfirmRequest(_Payload):
     source: Optional[str] = None
     # update_skill : nom, description, lignes retirées et ajoutées, fichiers
     preview: Optional[Dict[str, Any]] = None
+    # run_skill_script : fichiers du skill comparés à ceux que l'utilisateur a validés
+    # (empreintes, code des scripts nouveaux, lignes changées des autres)
+    review: Optional[Dict[str, Any]] = None
 
 
 class ConfirmClosed(_Payload):

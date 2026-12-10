@@ -370,6 +370,7 @@
   "skills.created": "✅ スキルを作成しました",
   "skills.saved": "✅ スキルを保存しました",
   "skills.restored": "✅ 以前のバージョンに戻しました",
+  "skills.scriptsApproved": "✅ スクリプトを承認しました",
   "skills.deleted": "🗑️ スキルを削除しました",
   "skills.imported": {
     "other": "✅ スキルを {count} 件インポートしました"
@@ -405,6 +406,9 @@
   "skills.error.notAScript": "「{file}」（スキル「{name}」）は My_AI が実行できるスクリプトではありません（.py、.js、.sh、.ps1、.bat）。",
   "skills.error.noInterpreter": "「{file}」（スキル「{name}」）を実行するには {needs} が必要ですが、この PC にありません。",
   "skills.error.scriptFailed": "「{file}」（スキル「{name}」）を起動できませんでした：{error}",
+  "skills.error.scriptsNotApproved": "スキル「{name}」のファイルは承認されていません。何も実行していません。",
+  "skills.error.scriptsChanged": "スキル「{name}」のファイルは承認のために表示された後に変更されました。何も実行していません。変更内容を確認するには、もう一度実行してください。",
+  "skills.error.scriptsChangedSince": "スキル「{name}」のファイルは表示後に変更されました。承認する前にもう一度確認してください。",
   "skills.error.tooManyInputs": "スクリプトの前に書き込めるファイルは {limit} 個までです。",
   "skills.error.inputIsSkillFile": "「{file}」はすでにスキルのファイルです。スクリプトの前に書き込むファイルで置き換えることはできません。",
   "skills.error.unknownFormat": "不明なエクスポート形式：{format}",

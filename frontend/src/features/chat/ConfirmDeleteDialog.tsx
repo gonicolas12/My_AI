@@ -5,14 +5,17 @@ import { Dialog } from '../../components/ui/Dialog';
 import { useT } from '../../i18n';
 import { answerConfirm } from '../../lib/actions';
 import { useChat } from '../../stores/chat';
+import { ScriptReviewView } from './ScriptReviewView';
 import { SkillChangeView } from './SkillChangeView';
 
 /**
  * Lancement d'un script d'un skill demandé par le modèle (outil run_skill_script,
  * ChatService._confirm_tool) : chaque lancement attend cet accord, sans « toujours ».
- * Le script tourne sur ce PC avec les droits de l'utilisateur, d'où l'avertissement.
- * Échap ou fermeture valent un refus ; pour un message du téléphone, il peut aussi
- * répondre, la première réponse l'emporte.
+ * Le script tourne sur ce PC avec les droits de l'utilisateur, d'où l'avertissement ;
+ * les fichiers du skill sont comparés à ceux qu'il a validés (ScriptReviewView) : le
+ * code à lire s'il n'a rien validé, ce qui a changé depuis sinon. Échap ou fermeture
+ * valent un refus ; pour un message du téléphone, il peut aussi répondre, la première
+ * réponse l'emporte.
  */
 export function ConfirmSkillScriptDialog() {
   const t = useT();
@@ -28,7 +31,7 @@ export function ConfirmSkillScriptDialog() {
         if (!open) answer(false);
       }}
       title={t('chat.confirmScript.title', { script: confirm.tool })}
-      width={560}
+      width={confirm.review ? 680 : 560}
       footer={
         <>
           <Button variant="secondary" onClick={() => answer(false)} autoFocus>
@@ -68,6 +71,7 @@ export function ConfirmSkillScriptDialog() {
             </pre>
           </div>
         ) : null}
+        {confirm.review ? <ScriptReviewView review={confirm.review} /> : null}
         {confirm.source === 'mobile' ? (
           <p className="text-xs text-fg-3">{t('chat.confirmTool.fromPhone')}</p>
         ) : null}
