@@ -1515,6 +1515,67 @@ def test_a_question_is_not_kept_as_an_instruction(kb):
         "tu dois me tutoyer", "tu dois toujours faire des réponses courtes"]
 
 
+def test_a_request_for_this_answer_is_not_kept_as_an_instruction(kb):
+    """Sans demande, la langue, la longueur ou la forme voulue pour cette réponse n'est pas
+    une consigne : de « Présente-moi Victor Hugo en anglais, en cinq lignes maximum. », le
+    vrai modèle retenait « tu dois me présenter Victor Hugo en anglais en cinq lignes
+    maximum » ; de « Donne-moi la recette des crêpes en version très courte. », la demande
+    recopiée. Restent une consigne seule (« Fais-moi des réponses courtes »), une consigne
+    dite durable, un nom, et ce qu'il dit de lui."""
+    reader = _Reader({
+        "Présente-moi Victor Hugo en anglais, en cinq lignes maximum.": (
+            ["tu dois me présenter Victor Hugo en anglais en cinq lignes maximum"], []),
+        "Explique-moi en anglais, en trois phrases, ce qu'est une base de données "
+        "vectorielle.": (["tu dois m'expliquer en trois phrases"], []),
+        "Donne-moi la recette des crêpes en version très courte.": (
+            ["donne-moi la recette des crêpes en version très courte"], []),
+        "Write a short poem about the sea, in German.": (
+            ["you must write a short poem about the sea in German"], []),
+        "Donne-moi le nom de trois fleuves, en anglais.": (
+            ["tu dois me donner le nom de trois fleuves en anglais"], []),
+        "Je suis infirmière, raconte-moi une blague en italien.": (
+            ["je suis infirmière", "tu veux que je te raconte une blague en italien"], []),
+        "Fais-moi des réponses courtes.": (["tu dois me faire des réponses courtes"], []),
+        "Je travaille de nuit, fais-moi des réponses plus courtes.": (
+            ["je travaille de nuit", "tu dois me faire des réponses plus courtes"], []),
+        "Raconte-moi toujours une blague en anglais.": (
+            ["tu dois toujours me raconter une blague en anglais"], []),
+        "Tu t'appelles Jarvis, et raconte-moi une blague.": (["tu t'appelles Jarvis"], []),
+    })
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in reader.answers:
+        memory.update(message, (), _READER_LLM, False)
+
+    assert sorted(fact["value"] for fact in kb.get_all_facts()) == [
+        "je suis infirmière", "je travaille de nuit", "tu dois me faire des réponses courtes",
+        "tu dois me faire des réponses plus courtes",
+        "tu dois toujours me raconter une blague en anglais", "tu t'appelles Jarvis"]
+
+
+@pytest.mark.parametrize(
+    ("message", "task"),
+    [
+        ("Présente-moi Victor Hugo en anglais, en cinq lignes maximum.", True),
+        ("Explain in English, in three sentences, what a vector database is.", True),
+        ("J'aimerais que tu m'expliques en anglais ce qu'est une base vectorielle.", True),
+        ("Explique-moi en anglais.", True),
+        ("Écris-moi un poème de quatre vers sur la mer.", True),
+        ("Réponds-moi en anglais.", False),
+        ("Écris-moi en anglais.", False),
+        ("Fais des réponses courtes, s'il te plaît.", False),
+        ("Give me shorter answers.", False),
+        ("Tutoie-moi.", False),
+        ("Je travaille dans un hôpital à Lyon, tutoie-moi.", False),
+        ("Je veux que tu me vouvoies.", False),
+    ],
+)
+def test_what_asks_for_a_task_rather_than_for_a_way_to_answer(message, task):
+    """Une demande de tâche nomme autre chose que la façon de répondre : une consigne tirée
+    d'elle sans « toujours » ni « désormais » est cette demande, une consigne seule non."""
+    assert chat_memory._asks_a_task(message) is task  # pylint: disable=protected-access
+
+
 def test_a_message_about_a_skill_is_read_only_when_asked(kb):
     """Sans demande, ce qu'on demande à un skill va dans le skill : de « Crée un skill
     qui m'aide à rédiger des comptes rendus de réunion. », le vrai modèle retenait « tu
@@ -1739,6 +1800,41 @@ def test_what_asks_is_not_kept_in_another_language(kb):
     assert kb.get_all_facts() == []
     assert [message for message, _said, _facts in reader.part_calls] == [
         "Есть советы, как спать, если я работаю по ночам?"]
+
+
+def test_a_request_for_this_answer_in_another_language_keeps_nothing(kb):
+    """Dans les dix autres langues, le vrai modèle lisait « tu dois toujours me répondre en
+    anglais » de « Explícame en inglés, en tres frases, qué es una base de datos
+    vectorial. », et les parties du message en faisaient « qué es una base de datos
+    vectorial », retenu ; « Descreva em inglês, em três frases, o que é um buraco negro. »
+    était retenu en entier. Une consigne dite durable reste, avec ses mots."""
+    reader = _Reader({
+        "Explícame en inglés, en tres frases, qué es una base de datos vectorial.": (
+            ["tu dois toujours me répondre en anglais"], []),
+        # Le « du » de l'allemand, dans la phrase française du modèle
+        "Erkläre mir auf Englisch in drei Sätzen, was eine Vektordatenbank ist.": (
+            ["du me demandes des explications en anglais"], []),
+        "Spiegami in inglese, in tre frasi, che cos'è un database vettoriale.": (
+            ["tu veux que je t'explique en anglais"], []),
+        "Descreva em inglês, em três frases, o que é um buraco negro.": (
+            ["descreve em inglês em três frases o que é um buraco negro"], []),
+        "Respóndeme siempre en español, ¿vale?": (
+            ["tu dois toujours me répondre en espagnol"], []),
+    }, parts={
+        "Explícame en inglés, en tres frases, qué es una base de datos vectorial.": [[2]],
+        "Erkläre mir auf Englisch in drei Sätzen, was eine Vektordatenbank ist.": [[1]],
+        "Spiegami in inglese, in tre frasi, che cos'è un database vettoriale.": [[1, 2]],
+        "Descreva em inglês, em três frases, o que é um buraco negro.": [[1, 2, 3]],
+        "Respóndeme siempre en español, ¿vale?": [[1]],
+    })
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in reader.answers:
+        memory.update(message, (), _READER_LLM, False)
+
+    assert [fact["value"] for fact in kb.get_all_facts()] == ["Respóndeme siempre en español"]
+    assert [message for message, _said, _facts in reader.part_calls] == [
+        "Respóndeme siempre en español, ¿vale?"]
 
 
 def test_a_fact_already_in_his_words_stays(kb):

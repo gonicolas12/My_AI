@@ -150,6 +150,10 @@ class _Words:
     # Ce qui ne vaut que pour la journée (« hoy », « сегодня », « 今天 ») : pas un fait
     # durable. Pas « maintenant » : « ahora trabajo en un banco » en est un
     momentary: str = ""
+    # Ce qui dit qu'une consigne vaut au-delà du message (« siempre », « ab jetzt »,
+    # « 总是 ») : sans lui, une consigne tirée d'une demande du moment est cette demande
+    # (says_lasting, core/chat_memory.py)
+    lasting: str = ""
     verb_last: bool = False
     # Mots séparés par des espaces (pas le chinois ni le japonais)
     spaced: bool = True
@@ -199,9 +203,13 @@ _SPANISH = _Words(
         r"|expl[íi]came|cu[ée]ntame|recomi[ée]ndame|recomienda|sugi[ée]reme|sugiere|prop[óo]n"
         r"|prop[óo]nme|crea|cr[ée]ame|traduce|trad[úu]ceme|ay[úu]dame|mu[ée]strame|muestra"
         r"|calcula|genera|prepara|ponme|env[íi]a|abre|lee|resume|res[úu]meme|corrige|revisa"
+        r"|describe|descr[íi]beme|pres[ée]ntame|redacta|red[áa]ctame"
     ),
     search=r"busco|buscamos|(?:estoy|estamos|ando|andamos|sigo)\s+buscando|en\s+busca\s+de",
     momentary=r"(?:hoy(?!\s+en\s+d[íi]a)|ayer|anoche|esta\s+(?:noche|ma[ñn]ana|tarde))(?![\w'’])",
+    lasting=(r"(?:siempre|nunca|jam[áa]s|a\s+partir\s+de\s+(?:ahora|hoy|ma[ñn]ana)"
+             r"|de\s+ahora\s+en\s+adelante|desde\s+(?:ahora|hoy)|en\s+adelante|cada\s+vez"
+             r"|ya\s+no|en\s+todas\s+tus\s+respuestas)(?![\w'’])"),
     all_projects=r"(?:para|en)\s+todos\s+(?:mis|los|nuestros)\s+(?:proyectos|repos(?:itorios)?)",
     this_project=r"(?:para|en)\s+(?:este|el)\s+(?:proyecto|repo(?:sitorio)?)",
 )
@@ -250,10 +258,13 @@ _GERMAN = _Words(
     requests=(
         r"gib|sag|schreib(?:e)?|erkl[äa]r(?:e)?|such(?:e)?|mach(?:e)?|zeig(?:e)?|empfiehl"
         r"|hilf|erstell(?:e)?|[üu]bersetz(?:e)?|berechne|schick(?:e)?|nenn(?:e)?|schlag"
-        r"|finde?|lies|fass"
+        r"|finde?|lies|fass(?:e)?|beschreib(?:e)?"
     ),
     search=r"suche|suchen|auf\s+der\s+suche",
     momentary=r"(?:heute|gestern|vorhin)(?![\w'’])",
+    lasting=(r"(?:immer|nie|niemals|ab\s+(?:jetzt|sofort|heute)|von\s+nun\s+an|k[üu]nftig"
+             r"|in\s+zukunft|jedes\s+mal|nicht\s+mehr|in\s+all(?:en)?\s+deinen\s+antworten)"
+             r"(?![\w'’])"),
     all_projects=(
         r"(?:f[üu]r|in|bei)\s+(?:alle|allen|s[äa]mtliche[n]?)\s+(?:meine[n]?\s+|unsere[n]?\s+)?"
         r"(?:projekte[n]?|repos|repositor(?:y|ies)|codebasen)"
@@ -298,9 +309,12 @@ _ITALIAN = _Words(
         r"dammi|dimmi|scrivi(?:mi)?|fai|fammi|cerca(?:mi)?|spiega(?:mi)?|consigliami"
         r"|consiglia|suggerisci(?:mi)?|proponi(?:mi)?|crea(?:mi)?|traduci|aiutami|mostrami"
         r"|mostra|calcola|genera|prepara(?:mi)?|manda(?:mi)?|leggi|riassumi"
+        r"|descrivi(?:mi)?|presentami|raccontami"
     ),
     search=r"cerco|cerchiamo|(?:sto|stiamo)\s+cercando|alla\s+ricerca\s+d",
     momentary=r"(?:oggi|ieri|stasera|stamattina|stanotte)(?![\w'’])",
+    lasting=(r"(?:sempre|mai\s+pi[ùu]|d['’]ora\s+in\s+poi|da\s+(?:ora|adesso|oggi)(?:\s+in\s+poi)?"
+             r"|ogni\s+volta|non\s+\w+\s+pi[ùu]|in\s+tutte\s+le\s+tue\s+risposte)(?![\w'’])"),
     all_projects=r"(?:per|in|su)\s+tutti\s+i\s+(?:miei\s+|nostri\s+)?(?:progetti|repo(?:sitory)?)",
     this_project=r"(?:per|in|su)\s+(?:questo|il)\s+(?:progetto|repo(?:sitory)?)",
 )
@@ -346,12 +360,16 @@ _PORTUGUESE = _Words(
         r"|procura|explica(?:-me)?|explique|recomenda(?:-me)?|sugere|sugira|prop[õo]e|cria"
         r"|crie|traduz|traduza|ajuda-me|me\s+ajude|mostra(?:-me)?|mostre|calcula|gera|prepara"
         r"|manda|envia|l[êe]|resume"
+        r"|descreva|descreve(?:-me)?|apresenta-me|apresente|resuma|redija"
     ),
     search=(
         r"procuro|procuramos|busco|(?:estou|estamos|ando|andamos)\s+"
         r"(?:[àa]\s+procura|procurando|buscando)|(?:[àa]|em)\s+(?:procura|busca)\s+d"
     ),
     momentary=r"(?:hoje(?!\s+em\s+dia)|ontem|esta\s+(?:noite|manh[ãa]|tarde))(?![\w'’])",
+    lasting=(r"(?:sempre|nunca|a\s+partir\s+de\s+(?:agora|hoje|amanh[ãa])|de\s+agora\s+em\s+diante"
+             r"|daqui\s+(?:em|para\s+a)\s+(?:diante|frente)|doravante|toda\s+vez|cada\s+vez"
+             r"|j[áa]\s+n[ãa]o|em\s+todas\s+as\s+(?:tuas|suas)\s+respostas)(?![\w'’])"),
     all_projects=(
         r"(?:para|em|nos)\s+todos\s+(?:os\s+)?(?:meus\s+|nossos\s+)?"
         r"(?:projetos|projectos|reposit[óo]rios|repos)"
@@ -394,11 +412,13 @@ _DUTCH = _Words(
     adverbs=r"alsjeblieft|alstublieft|ook|even|wel|liever|in\s+plaats\s+daarvan|eigenlijk|goed|altijd",
     requests=(
         r"geef|vertel|schrijf|maak|zoek|leg|raad|stel|help|toon|bereken|vertaal|stuur|noem"
-        r"|lees|vat"
+        r"|lees|vat|beschrijf"
     ),
     search=r"zoek|zoeken|op\s+zoek",
     momentary=(r"(?:vandaag(?!\s+de\s+dag)|gisteren|vanavond|vanochtend|vanmorgen|vannacht)"
                r"(?![\w'’])"),
+    lasting=(r"(?:altijd|nooit|vanaf\s+(?:nu|vandaag)|voortaan|in\s+het\s+vervolg|elke\s+keer"
+             r"|telkens|niet\s+meer)(?![\w'’])"),
     all_projects=(
         r"(?:voor|in|bij)\s+(?:al\s+)?(?:mijn|onze|alle)\s+"
         r"(?:projecten|repo['’]?s|repositories)"
@@ -439,10 +459,12 @@ _RUSSIAN = _Words(
     adverbs=r"пожалуйста|лучше|вместо\s+этого|себе|также|ещ[её]|хорошо|навсегда",
     requests=(
         r"(?:дай|скажи|напиши|сделай|найди|объясни|посоветуй|предложи|создай|переведи|помоги"
-        r"|покажи|посчитай|расскажи|подскажи|составь|пришли)(?:те)?"
+        r"|покажи|посчитай|расскажи|подскажи|составь|пришли|опиши|перечисли|сравни)(?:те)?"
     ),
     search=r"ищу|ищем|в\s+поиск(?:ах|е)",
     momentary=r"(?:сегодня|вчера|этим\s+(?:утром|вечером))(?![\w'’])",
+    lasting=(r"(?:всегда|никогда|отныне|впредь|с\s+этого\s+момента|с\s+сегодняшнего\s+дня"
+             r"|каждый\s+раз|больше\s+не|во\s+всех\s+(?:своих|твоих)\s+ответах)(?![\w'’])"),
     all_projects=(
         r"(?:для|во|в)\s+вс(?:ех|ем)\s+(?:моих\s+|наших\s+)?"
         r"(?:проект(?:ах|ов)|репозитори(?:ях|ев))"
@@ -481,9 +503,12 @@ _CHINESE = _Words(
     memory=r"记忆|記憶|内存|記錄|记录",
     requests=(
         r"告诉我|告訴我|给我|給我|帮我|幫我|推荐|推薦|建议|建議|搜索|解释|解釋|翻译|翻譯|计算|計算|生成|创建|創建|列出|说说|說說|讲讲|講講|写一|寫一"
+        r"|描述|介绍|介紹|总结|總結|概括"
     ),
     search=r"在找|想找|要找|寻找|尋找",
     momentary=r"今天|今晚|今早|昨天|昨晚|刚才|剛才",
+    lasting=(r"总是|總是|一直|永远|永遠|以后|以後|今后|今後|从现在起|從現在起|从今天起|從今天起"
+             r"|每次|始终|始終|不要再|别再|別再"),
     spaced=False,
     all_projects=(
         r"(?:在|对|對|为|為|于|於)?(?:我的)?所有(?:我的)?(?:的)?"
@@ -529,6 +554,7 @@ _JAPANESE = _Words(
     request_end=r"(?:て|で|ください|下さい|くれ|ほしい|欲しい|ね|よ|な)",
     search=r"探して|探し中",
     momentary=r"今日|今晩|今夜|今朝|昨日|昨夜|さっき",
+    lasting=r"いつも|常に|これから|今後|毎回|ずっと|二度と",
     asks_end=r"(?:て|で|ください|下さい|くれ|ちょうだい|ほしい(?:です)?|欲しい(?:です)?)(?:ね|よ|な)?",
     verb_last=True,
     spaced=False,
@@ -572,6 +598,7 @@ _KOREAN = _Words(
     request_end=r"(?:줘|줘요|주세요|세요|해|해요|봐|봐요|둬|자|라)",
     search=r"찾고\s?있|찾는\s?중",
     momentary=r"오늘(?!날)|어제|방금",
+    lasting=r"항상|언제나|앞으로|이제부터|매번|다시는",
     asks_end=r"(?:줘|줘요|주세요|주십시오|줄래요?|주실래요|봐|봐요)",
     verb_last=True,
     all_projects=(
@@ -617,6 +644,8 @@ _ARABIC = _Words(
     search=_arabic(r"(?:ا|ن)بحث\s+عن"),
     momentary=(_arabic(r"(?:و|ف)?(?:اليوم|امس|البارحة|الليلة)") + r"(?![\w'’])"
                + "|" + _arabic(r"هذا\s+(?:الصباح|المساء)")),
+    lasting=(_arabic(r"(?:و|ف)?(?:دائما|ابدا)") + r"(?![\w'’])"
+             + "|" + _arabic(r"من\s+الان(?:\s+فصاعدا)?|من\s+اليوم|(?:في\s+)?كل\s+مرة|بعد\s+الان")),
     all_projects=_arabic(r"(?:ل|في)\s*(?:كل|جميع)\s+(?:مشاريعي|المشاريع|مستودعاتي|مشاريعنا)"),
     this_project=_arabic(r"(?:ل|في)\s*(?:هذا|ذلك)\s+(?:المشروع|المستودع)"),
 )
@@ -669,6 +698,7 @@ class _Language:
     search: Optional[Pattern[str]]
     asks_end: Optional[Pattern[str]]
     momentary: Optional[Pattern[str]]
+    lasting: Optional[Pattern[str]]
     script: Tuple[Pattern[str], ...]
 
     @property
@@ -763,6 +793,9 @@ def _compile(words: _Words) -> _Language:
         momentary=(re.compile((rf"(?<![\w'’-])(?:{words.momentary})" if spaced
                                else rf"(?:{words.momentary})"), _FLAGS)
                    if words.momentary else None),
+        lasting=(re.compile((rf"(?<![\w'’-])(?:{words.lasting})" if spaced
+                             else rf"(?:{words.lasting})"), _FLAGS)
+                 if words.lasting else None),
         script=scripts,
     )
 
@@ -1254,6 +1287,18 @@ def is_request(text: str) -> bool:
             if bodies and language.request_end.search(bodies[-1]):
                 return True
     return False
+
+
+def says_lasting(text: str) -> bool:
+    """
+    Le texte dit-il qu'une consigne vaut au-delà de ce message (« Respóndeme siempre en
+    español », « Antworte ab jetzt auf Deutsch », « 以后用英语回答 ») ? Sans cela, une
+    consigne tirée d'une demande du moment est cette demande : « Explícame en inglés, en
+    tres frases, qué es… » ne dit pas de répondre en anglais à tout (core/chat_memory.py).
+    """
+    text = text or ""
+    return any(language.lasting is not None and language.lasting.search(text)
+               for language in _languages_for(text))
 
 
 # ── Ce qu'un message dit, et ce qu'il demande (lecture sans demande) ─────────

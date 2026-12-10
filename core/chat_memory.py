@@ -7,8 +7,9 @@ qu'un message change dans la mémoire, retenir, remplacer ou oublier.
     avant la réponse, qui la confirme (bloc MEMORY UPDATE du prompt, AIEngine).
   - Sans demande : ce qu'il dit de durable sur lui ou sur la façon dont il veut
     qu'on lui réponde (« j'habite à Lyon », « réponds-moi plus court ») est retenu,
-    lu pendant la réponse, sans la retarder. Un fait qu'il contredit est remplacé ;
-    rien d'autre n'est supprimé.
+    lu pendant la réponse, sans la retarder ; pas la langue ni la forme qu'il veut
+    pour cette seule réponse (« explique-le en anglais, en trois phrases »). Un fait
+    qu'il contredit est remplacé ; rien d'autre n'est supprimé.
   - Seul son message compte, jamais une page web, un fichier lu ni un résultat
     d'outil : le modèle n'a plus d'outil pour écrire dans la mémoire.
 
@@ -43,7 +44,7 @@ from core.knowledge_base_manager import (
     names_a_skill,
     project_name,
 )
-from core.memory_languages import Part, message_parts, word_count
+from core.memory_languages import Part, is_request, message_parts, says_lasting, word_count
 from utils.text_fold import fold
 
 logger = logging.getLogger(__name__)
@@ -59,12 +60,99 @@ _MIN_SPONTANEOUS_WORDS = 3
 # trois
 _MIN_SPONTANEOUS_WORDS_ELSEWHERE = 2
 _MAX_SPONTANEOUS_CHARS = 1500
-# Sans demande, une consigne pour l'IA (« tu dois… ») tirée d'une question qui ne la
-# dit pas durable est sa demande du moment : « Je travaille de nuit, tu as des
-# conseils pour dormir ? » donnait « tu dois me donner des conseils pour dormir »
+# Sans demande, une consigne pour l'IA (« tu dois… ») tirée d'une demande du moment
+# (_for_now) qui ne la dit pas durable est cette demande : « Je travaille de nuit, tu
+# as des conseils pour dormir ? » donnait « tu dois me donner des conseils pour
+# dormir » ; « Présente-moi Victor Hugo en anglais, en cinq lignes maximum. », « tu
+# dois me présenter Victor Hugo en anglais en cinq lignes maximum ». Ce qui la dit
+# durable :
 _LASTING_RE = re.compile(
-    r"(?<![\w'’])(?:toujours|jamais|d[ée]sormais|dor[ée]navant|[àa]\s+partir\s+de\s+"
-    r"maintenant|[àa]\s+l['’]avenir|chaque\s+fois|always|never|from\s+now\s+on)(?![\w'’])",
+    r"(?<![\w'’])(?:toujours|jamais|d[ée]sormais|dor[ée]navant"
+    r"|[àa]\s+partir\s+(?:de\s+maintenant|d['’]aujourd['’]hui|de\s+demain)"
+    r"|d[èe]s\s+(?:maintenant|[àa]\s+pr[ée]sent)|[àa]\s+l['’]avenir|chaque\s+fois"
+    r"|par\s+d[ée]faut|(?:toutes|dans)\s+(?:tes|vos)\s+r[ée]ponses|n(?:e\s+|['’])\w+\s+plus"
+    r"|always|never|from\s+now\s+on|from\s+today|going\s+forward|henceforth|by\s+default"
+    r"|every\s+time|each\s+time|(?:all|in)\s+your\s+(?:answers|replies|responses)"
+    r"|any\s?more|no\s+longer)(?![\w'’])",
+    re.IGNORECASE,
+)
+# Les verbes d'une demande, à l'impératif, dans le texte replié (fold : sans casse ni
+# accents)
+_REQUEST_VERBS = (
+    r"explique|presente|raconte|decris|resume|traduis|redige|ecris|donne|dis|fais|montre"
+    r"|liste|cite|compare|definis|calcule|cherche|trouve|propose|suggere|recommande"
+    r"|conseille|prepare|cree|genere|invente|imagine|compose|corrige|reformule|simplifie"
+    r"|detaille|developpe|analyse|aide|enumere|convertis|organise|planifie|choisis|indique"
+    r"|envoie|lis|ouvre|verifie|transforme|reecris|parle|reponds|mets|utilise|evite"
+    r"|explain|describe|present|tell|summari[sz]e|translate|write|give|list|name|define"
+    r"|calculate|find|search|suggest|recommend|create|generate|make|show|draft|rewrite"
+    r"|rephrase|simplify|outline|help|read|check|answer|reply|respond|speak|talk|say|use"
+    r"|avoid"
+)
+# Une demande qui ouvre une phrase ou une proposition : un verbe à l'impératif
+# (« explique-moi… », « présente… », « summarize… ») ou une demande polie (« peux-tu… »,
+# « j'aimerais… », « can you… »)
+_REQUEST_OPENING_RE = re.compile(
+    r"(?:^|[.!?;:,\n])\s*(?:(?:et|puis|ensuite|alors|maintenant|bon|ok|okay|stp|svp|now"
+    r"|then|and|also|so|please)[\s,]+)*"
+    r"(?P<request>(?:peux|pourrais|veux|voudrais)[- ]tu|tu\s+(?:peux|pourrais)"
+    r"|est-ce\s+que\s+tu|j['’]aimerais|je\s+voudrais|je\s+veux|j['’]ai\s+besoin"
+    r"|il\s+me\s+faut|merci\s+de|(?:can|could|would|will)\s+you|i['’]d\s+like"
+    rf"|i\s+would\s+like|i\s+want|i\s+need|please|{_REQUEST_VERBS})(?![\w'’])"
+)
+# Un fait qui n'est que la demande recopiée (« donne-moi la recette des crêpes en
+# version très courte ») ; pas « je veux apprendre le japonais », qu'il dit de lui
+_REQUEST_FACT_RE = re.compile(rf"(?:{_REQUEST_VERBS})(?![\w'’])")
+_SENTENCE_END_RE = re.compile(r"[.!?\n]")
+# Les mots d'une demande qui ne disent que la façon de répondre : sa langue, sa
+# longueur, sa forme, et les verbes d'une consigne ou d'une demande polie (« réponds »,
+# « fais », « peux-tu »). « Réponds-moi en anglais », « Fais des réponses courtes »,
+# « Tutoie-moi » n'ont qu'eux ; « Présente-moi Victor Hugo en anglais » a d'autres
+# mots : une tâche (_asks_a_task)
+_FORM_WORDS = frozenset(content_words(
+    "réponds répondre réponde parle parler écris écrire écrive fais faire donne donner dis "
+    "dire mets mettre utilise utiliser évite éviter arrête arrêter garde garder continue "
+    "continuer emploie employer tutoie tutoyer vouvoie vouvoyer appelle appeler sois "
+    "peux pourrais veux voudrais aimerais besoin faut merci plaît stp svp "
+    "réponse court courte bref brève concis concise long longue phrase mot ligne point "
+    "paragraphe puce liste simple simplement clair claire clairement précis précise "
+    "détaillé détaillée formel formelle familier familière poli polie émoji smiley "
+    "majuscule minuscule markdown tableau maximum minimum version façon manière style "
+    "langue langage plus moins sans très trop assez peu bien mieux encore juste seulement "
+    "uniquement fois chaque moment maintenant ici "
+    "français française anglais anglaise espagnol espagnole allemand allemande italien "
+    "italienne portugais portugaise néerlandais néerlandaise russe chinois chinoise "
+    "japonais japonaise coréen coréenne arabe "
+    "deux trois quatre cinq six sept huit neuf dix seul seule unique "
+    "answer reply respond response speak talk write make give say use avoid stop keep call "
+    "can could would will like want need please thank thanks "
+    "short shorter brief briefly concise concisely long longer sentence word line bullet "
+    "point paragraph list simple simply plain clear clearly detailed detail formal casual "
+    "informal polite emoji caps uppercase lowercase table format style tone language "
+    "english french spanish german italian portuguese dutch russian chinese japanese "
+    "korean arabic one two three four five six seven eight nine ten single just only very "
+    "more less now time here way also then too about with from into"
+))
+# Son nom ou celui de l'IA vaut d'office au-delà du message : « tu t'appelles Jarvis »,
+# « ton nom est Jarvis », « tu dois m'appeler Nico » (sauf tiré d'une question :
+# « comment tu t'appelles ? »). Pas « le nom de trois fleuves », d'une demande
+_NAME_RE = re.compile(
+    r"(?<![\w'’])(?:[mt]['’]appel\w*|appel\w*[- ]moi|(?:ton|mon|votre)\s+(?:nom|pr[ée]nom"
+    r"|surnom)|(?:your|my)\s+(?:name|nickname)|call\s+(?:me|you)"
+    r"|(?:you\s+are|you['’]re)\s+called)(?![\w'’])",
+    re.IGNORECASE,
+)
+# Dans les dix autres langues, le modèle écrit en français ce qu'il retient, et ce qu'il
+# dit de lui souvent à la deuxième personne (« tu travailles de nuit »), que ses mots
+# remplacent ensuite (_in_his_words). Une consigne y prend ces tournures-là (« tu dois
+# toujours me répondre en anglais », « tu veux que je t'explique… »), et la demande du
+# moment celle-ci : « du me demandes des explications en anglais », de « Erkläre mir auf
+# Englisch in drei Sätzen, was eine Vektordatenbank ist. » (le « du » de l'allemand)
+_INSTRUCTION_RE = re.compile(
+    r"^(?:tu\s+(?:dois|devras|devrais|veux\s+que\s+je|voudrais\s+que\s+je"
+    r"|aimerais\s+que\s+je|pr[ée]f[èe]res\s+que\s+je)|(?:tu|du)\s+me\s+demandes?"
+    r"|you\s+(?:must|should|have\s+to|want\s+me\s+to|(?:are\s+)?ask(?:ing)?\s+me))"
+    r"(?![\w'’])",
     re.IGNORECASE,
 )
 # Sans demande, ni code ni mot de passe (« le code de mon casier est le 4815 ») : il
@@ -153,19 +241,20 @@ _CHAT_SPONTANEOUS_SYSTEM = (
     "You keep the memory of My_AI, a personal assistant. Read the user's last "
     "message: do they say something lasting about themselves (their name, the people "
     "close to them, their job, where they live, their tastes, their habits) or about the "
-    "way they want you to answer them (language, tone, length, your name)? « je m'appelle "
-    "Camille », « mon chat s'appelle Félix », « je suis végétarien », « réponds-moi "
-    "toujours en anglais ».\n"
+    "way they want you to answer them from now on (language, tone, length, your name)? "
+    "« je m'appelle Camille », « mon chat s'appelle Félix », « je suis végétarien », "
+    "« réponds-moi toujours en anglais ».\n"
     "\n"
     "Answer only with a JSON object: {\"remember\": [\"…\"], \"forget\": [numbers]}.\n"
     "\n"
     "remember: these lasting pieces of information, one sentence each, written as they "
     "would say it: « je… », « mon… » when they talk about themselves; « tu dois… » for an "
-    "instruction they give you. Nothing else: neither what they ask you "
-    "to do (« cherche… », « écris… »), nor a question, nor what only holds for the "
-    "moment (« je suis fatigué ce soir »), nor what a text they paste or a page they "
-    "quote says, nor a general piece of information about the world. When in doubt, "
-    "nothing.\n"
+    "instruction they give you for all your answers. Nothing else: neither what they ask "
+    "you to do now (« cherche… », « écris… », « explique… »), nor the language, the length "
+    "or the form they want for this answer only (« explique-le en anglais », « en trois "
+    "phrases »), nor a question, nor what only holds for the moment (« je suis fatigué ce "
+    "soir »), nor what a text they paste or a page they quote says, nor a general piece of "
+    "information about the world. When in doubt, nothing.\n"
     "\n"
     "forget: the numbers of the pieces of information in « Already remembered » that "
     "their message contradicts and replaces; the new one then goes in remember. No other "
@@ -200,8 +289,18 @@ _CHAT_SPONTANEOUS_EXAMPLES = (
     # sans rapport pour 21 informations retenues sur 96, 13 avec
     ((("chat", "j'ai un chat qui s'appelle Moka"),), "j'ai aussi un chien, il s'appelle Rex",
      {"remember": ["j'ai un chien qui s'appelle Rex"], "forget": []}),
-    ((), "à partir de maintenant, réponds-moi en anglais",
-     {"remember": ["tu dois toujours me répondre en anglais"], "forget": []}),
+    # Une consigne dite durable, puis une langue et une longueur voulues pour une seule
+    # réponse. L'exemple était « à partir de maintenant, réponds-moi en anglais » : le
+    # modèle en recopiait la réponse dès qu'un message nommait une langue (« Explain in
+    # English, in three sentences, what a vector database is. » : « tu dois toujours me
+    # répondre en anglais » 10 fois sur 16 listes de faits connus, 4 ainsi ; demandes du
+    # moment, toutes langues : une consigne proposée pour 26 sur 48, 17). Ce qu'il en
+    # propose encore, _for_now l'écarte
+    ((), "à partir de maintenant, tutoie-moi",
+     {"remember": ["tu dois toujours me tutoyer"], "forget": []}),
+    ((("chat", "je fais du piano"), ("chat", "ma fille s'appelle Inès")),
+     "décris-moi les pyramides d'Égypte en espagnol, en deux phrases",
+     {"remember": [], "forget": []}),
     ((("chat", "j'habite à Lyon"),), "quel temps fera-t-il à Nantes demain ?",
      {"remember": [], "forget": []}),
 )
@@ -391,25 +490,82 @@ def _read(reader: Any, text: str, message: str, context: Sequence[Tuple[str, str
     return reading
 
 
+def _asks_a_task(message: str) -> bool:
+    """
+    Une phrase du message (ou sa fin, après une virgule) demande-t-elle une tâche : elle
+    s'ouvre sur une demande (_REQUEST_OPENING_RE) et nomme autre chose que la façon de
+    répondre (_FORM_WORDS) ? « Présente-moi Victor Hugo en anglais » : oui. « Réponds-moi
+    en anglais », « Fais des réponses courtes », « Tutoie-moi » : non, ce sont des
+    consignes ; « Je travaille de nuit, tutoie-moi » non plus, ce qu'il dit de lui
+    précède la demande.
+    """
+    text = fold(message)
+    for match in _REQUEST_OPENING_RE.finditer(text):
+        end = _SENTENCE_END_RE.search(text, match.end())
+        asked = text[match.start("request"):end.start() if end else len(text)]
+        if any(word not in _FORM_WORDS for word in content_words(asked)):
+            return True
+    return False
+
+
+def _for_now(message: str, elsewhere: bool) -> str:
+    """
+    Sans demande, le message est-il une demande du moment, qui ne dit pas valoir au-delà
+    de lui (« toujours », « désormais »… : _LASTING_RE ; says_lasting) ? « question »
+    (« tu as des conseils pour dormir ? »), « tâche » (« présente-moi Victor Hugo en
+    anglais » : _asks_a_task ; dans les dix autres langues, une demande : is_request),
+    "" sinon.
+    """
+    if elsewhere:
+        return "tâche" if is_request(message) and not says_lasting(message) else ""
+    if _LASTING_RE.search(message):
+        return ""
+    if "?" in message:
+        return "question"
+    return "tâche" if _asks_a_task(message) else ""
+
+
+def _instruction_for_now(fact: str, now: str, elsewhere: bool) -> bool:
+    """
+    Le fait tiré d'une demande du moment (now : _for_now) n'est-il que cette demande : une
+    consigne pour l'IA (« tu dois me présenter Victor Hugo en anglais »), ou la demande
+    recopiée (« donne-moi la recette des crêpes en version très courte ») ? Pas un nom
+    tiré d'une tâche (« tu t'appelles Jarvis, et raconte-moi une blague »), qui vaut
+    d'office au-delà du message. Dans les dix autres langues, seulement les tournures d'une
+    consigne (_INSTRUCTION_RE) : ce qu'il dit de lui y est souvent écrit à la deuxième
+    personne, et ses mots le reprennent ensuite (_in_his_words).
+    """
+    if now == "tâche" and _NAME_RE.search(fact):
+        return False
+    if _REQUEST_FACT_RE.match(fold(fact)) or (elsewhere and is_request(fact)):
+        return True
+    if elsewhere:
+        return bool(_INSTRUCTION_RE.match(fact))
+    return is_assistant_fact(fact)
+
+
 def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False) -> List[str]:
     """
-    Sans demande, retire de reading ce qui ne se retient pas : une consigne tirée d'une
-    question qui ne la dit pas durable (sa demande du moment), ce qui vient de ce qu'il
-    cherche, un code ou un mot de passe. Renvoie les consignes tirées d'une question.
+    Sans demande, retire de reading ce qui ne se retient pas : la consigne tirée d'une
+    demande du moment qui ne la dit pas durable (_for_now, _instruction_for_now), ce qui
+    vient de ce qu'il cherche, un code ou un mot de passe. Renvoie ces consignes.
 
     elsewhere : le message est dans l'une des dix autres langues. Le vrai modèle y
     écrivait à la deuxième personne ce qu'il dit de lui (« tu travailles la nuit comme
     infirmier », de « Trabajo de noche como enfermero, ¿tienes consejos…? »), que la
     règle des consignes écartait, sans _in_own_words pour le reprendre de ses mots
     (français) : ce sont les parties de son message qui disent qui en décident
-    (_in_his_words), et sa question n'en est jamais une.
+    (_in_his_words). Seule une consigne écrite comme telle y est écartée : de « Explícame
+    en inglés, en tres frases, qué es una base de datos vectorial. », le modèle lisait
+    « tu dois toujours me répondre en anglais », et ses parties en faisaient « en tres
+    frases, qué es una base de datos vectorial », retenu.
     """
-    question = not elsewhere and "?" in message and not _LASTING_RE.search(message)
+    now = _for_now(message, elsewhere)
     momentary = []
     for fact in list(reading.remember):
-        if question and is_assistant_fact(fact):
-            logger.info("Chat : « %s » est sa demande du moment, pas une consigne : "
-                        "pas retenu", fact[:80])
+        if now and _instruction_for_now(fact, now, elsewhere):
+            logger.info("Chat : « %s » est sa demande du moment (%s), pas une consigne : "
+                        "pas retenu", fact[:80], now)
             reading.remember.remove(fact)
             momentary.append(fact)
         elif _from_a_search(fact, message):
