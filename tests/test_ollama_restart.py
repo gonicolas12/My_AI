@@ -252,6 +252,159 @@ def test_parallelism_is_not_written_for_the_whole_system(ensure, monkeypatch):
     ensure()
 
 
+# ── Arrêt d'Ollama : celui de l'appli seulement ─────────────────────────────
+# « taskkill /IM ollama.exe » arrêtait aussi un autre « ollama serve » de
+# l'utilisateur, lancé sur un autre port avec ses propres modèles (le labo de
+# My_OS, sur 11500 ; constaté le 10/12/2026). Processus et ports simulés : aucun
+# processus n'est arrêté ici.
+
+
+class FakePsutil(types.SimpleNamespace):
+    """Ce que _kill_ollama utilise de psutil, sur une liste de processus simulés."""
+
+    CONN_LISTEN = "LISTEN"
+
+    class Error(Exception):
+        """psutil.Error"""
+
+    class AccessDenied(Error):
+        """psutil.AccessDenied"""
+
+    def __init__(self):
+        super().__init__(processes=[])
+
+    def process_iter(self, attrs=None):
+        """Tous les processus, enfants compris, comme psutil.process_iter."""
+        del attrs
+        return list(self.processes)
+
+
+class FakeProcess:
+    """Processus simulé : nom, ports écoutés, enfants ; kill() le note."""
+
+    def __init__(self, world, pid, name, ports=(), children=(), denied=False):
+        self.pid, self.info, self.ports = pid, {"name": name}, ports
+        self._children, self.denied, self.killed = list(children), denied, False
+        self.world = world
+        world.processes.append(self)
+
+    def net_connections(self, kind="tcp"):
+        """Sockets TCP du processus (AccessDenied pour un autre utilisateur)."""
+        assert kind == "tcp"
+        if self.denied:
+            raise self.world.AccessDenied()
+        return [types.SimpleNamespace(status="LISTEN",
+                                      laddr=types.SimpleNamespace(ip="127.0.0.1", port=port))
+                for port in self.ports]
+
+    def children(self, recursive=False):
+        """Enfants, et petits-enfants avec recursive."""
+        found = list(self._children)
+        if recursive:
+            for child in self._children:
+                found += child.children(recursive=True)
+        return found
+
+    def kill(self):
+        """psutil.Process.kill"""
+        self.killed = True
+
+
+@pytest.fixture(name="processes")
+def _processes(launcher, monkeypatch):
+    """psutil simulé, et les commandes du système relevées sans être lancées."""
+    world = FakePsutil()
+    world.commands = []
+    monkeypatch.setattr(launcher, "psutil", world)
+    monkeypatch.setattr(launcher.subprocess, "run",
+                        lambda command, **_kwargs: world.commands.append(command))
+    return world
+
+
+def _windows_with_a_lab(processes):
+    """L'appli Ollama et son serveur (port 11434), plus un labo sur 11500."""
+    runner = FakeProcess(processes, 12, "llama-server.exe")
+    server = FakeProcess(processes, 11, "ollama.exe", ports=(11434,), children=[runner])
+    app = FakeProcess(processes, 10, "ollama app.exe", children=[server])
+    lab_runner = FakeProcess(processes, 21, "llama-server.exe")
+    lab = FakeProcess(processes, 20, "ollama.exe", ports=(11500,), children=[lab_runner])
+    return app, server, runner, lab, lab_runner
+
+
+def test_windows_stops_the_app_and_its_server_but_not_another_ollama(launcher, processes,
+                                                                    monkeypatch):
+    monkeypatch.setattr(launcher, "IS_WINDOWS", True)
+    monkeypatch.setattr(launcher, "IS_MACOS", False)
+    app, server, runner, lab, lab_runner = _windows_with_a_lab(processes)
+
+    launcher._kill_ollama()
+    assert app.killed and server.killed and runner.killed
+    assert not lab.killed and not lab_runner.killed
+    assert processes.commands == []  # ni taskkill ni pkill
+
+
+def test_windows_stops_a_server_left_by_a_previous_launch(launcher, processes, monkeypatch):
+    """Le serveur détaché d'un lancement précédent tient le port, sans application bureau."""
+    monkeypatch.setattr(launcher, "IS_WINDOWS", True)
+    monkeypatch.setattr(launcher, "IS_MACOS", False)
+    runner = FakeProcess(processes, 41, "llama-server.exe")
+    server = FakeProcess(processes, 40, "ollama.exe", ports=(11434,), children=[runner])
+    lab = FakeProcess(processes, 20, "ollama.exe", ports=(11500,))
+    other = FakeProcess(processes, 30, "python.exe", ports=(11434,))  # pas Ollama
+
+    launcher._kill_ollama()
+    assert server.killed and runner.killed
+    assert not lab.killed and not other.killed
+
+
+@pytest.mark.parametrize("macos", [False, True])
+def test_macos_and_linux_stop_only_the_server_of_the_port(launcher, processes, monkeypatch,
+                                                          macos):
+    monkeypatch.setattr(launcher, "IS_WINDOWS", False)
+    monkeypatch.setattr(launcher, "IS_MACOS", macos)
+    runner = FakeProcess(processes, 51, "llama-server")
+    server = FakeProcess(processes, 50, "ollama", ports=(11434,), children=[runner])
+    other = FakeProcess(processes, 60, "ollama", ports=(11500,))
+
+    launcher._kill_ollama()
+    assert server.killed and runner.killed and not other.killed
+    # Sous macOS, l'application bureau est quittée, sinon elle relancerait son serveur
+    quits = [command for command in processes.commands if command[0] == "osascript"]
+    assert len(quits) == (1 if macos else 0)
+    assert not any(command[0] == "pkill" for command in processes.commands)
+
+
+def test_a_server_of_another_user_is_left_alone(launcher, processes, monkeypatch):
+    """Service système (utilisateur « ollama ») : ses sockets échappent à psutil."""
+    monkeypatch.setattr(launcher, "IS_WINDOWS", False)
+    monkeypatch.setattr(launcher, "IS_MACOS", False)
+    service = FakeProcess(processes, 70, "ollama", ports=(11434,), denied=True)
+
+    launcher._kill_ollama()  # sans exception
+    assert not service.killed
+
+
+def test_without_psutil_only_the_desktop_app_is_stopped(launcher, processes, monkeypatch):
+    monkeypatch.setattr(launcher, "psutil", None)
+    monkeypatch.setattr(launcher, "IS_WINDOWS", True)
+    monkeypatch.setattr(launcher, "IS_MACOS", False)
+
+    launcher._kill_ollama()
+    assert processes.commands == [["taskkill", "/F", "/IM", "ollama app.exe", "/T"]]
+
+
+def test_listens_on_reads_the_real_sockets(launcher):
+    """Vrai psutil, sur ce processus de test qui écoute sur un port libre quelconque."""
+    psutil = pytest.importorskip("psutil")
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        port = server.getsockname()[1]
+        me = psutil.Process()
+        assert launcher._listens_on(me, port) is True
+        assert launcher._listens_on(me, port + 1 if port < 65535 else port - 1) is False
+
+
 def test_port_is_free_sees_a_listening_server(launcher, monkeypatch):
     """Vrai socket, sur un port libre quelconque plutôt que celui d'Ollama."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:

@@ -4,8 +4,8 @@
 Lance l'interface avec CustomAI unifié (support 10M tokens intégré)
 
 Portable Windows / macOS / Linux : les appels propres à un OS (taskkill,
-pkill, osascript…) sont isolés derrière des gardes de plateforme, pour que ce
-module reste importable partout.
+osascript…) sont isolés derrière des gardes de plateforme, pour que ce module
+reste importable partout.
 """
 
 import argparse
@@ -49,6 +49,11 @@ if __name__ == "__main__":
         sync_requirements()
 
 import requests  # pylint: disable=wrong-import-position
+
+try:  # dans requirements.txt ; sans lui, seule l'application Ollama est arrêtée
+    import psutil  # pylint: disable=wrong-import-position
+except ImportError:  # pragma: no cover
+    psutil = None
 
 from core.i18n import tr  # pylint: disable=wrong-import-position
 from utils import no_console  # pylint: disable=wrong-import-position,ungrouped-imports
@@ -117,28 +122,78 @@ def _num_parallel() -> str:
     return value if value.isdigit() else DEFAULT_NUM_PARALLEL
 
 
+# Noms des processus d'Ollama : son serveur (« ollama serve », qui lance les
+# llama-server des modèles) et son application bureau sous Windows
+_OLLAMA_SERVER_NAMES = ("ollama", "ollama.exe")
+_OLLAMA_DESKTOP_APP = "ollama app.exe"
+
+
+def _process_name(process) -> str:
+    """Nom d'un processus relevé par psutil.process_iter, en minuscules."""
+    return (process.info.get("name") or "").lower()
+
+
+def _listens_on(process, port: int) -> bool:
+    """Vrai si ce processus écoute sur ce port TCP (False s'il échappe à psutil)."""
+    # net_connections depuis psutil 6.0, connections avant
+    connections = getattr(process, "net_connections", None) or process.connections
+    try:
+        return any(
+            conn.status == psutil.CONN_LISTEN and conn.laddr and conn.laddr.port == port
+            for conn in connections(kind="tcp")
+        )
+    except psutil.Error:  # processus d'un autre utilisateur, ou déjà arrêté
+        return False
+
+
+def _kill_tree(process) -> None:
+    """Arrête un processus, puis ses descendants (les llama-server d'un serveur Ollama).
+
+    Le parent d'abord : l'application bureau relancerait sinon le serveur arrêté
+    avant elle. Les descendants sont relevés avant, tant que le parent les tient.
+    """
+    try:
+        family = [process] + process.children(recursive=True)
+    except psutil.Error:
+        family = [process]
+    for member in family:
+        try:
+            member.kill()
+        except psutil.Error:
+            pass
+
+
 def _kill_ollama() -> None:
-    """Arrête tous les processus Ollama, y compris l'application bureau."""
-    if IS_WINDOWS:
-        # L'application bureau d'abord : sinon elle relance aussitôt son propre
-        # serveur, avec son environnement à elle (sans nos variables)
-        for image in ("ollama app.exe", "ollama.exe"):
+    """Arrête l'Ollama de l'appli : son application bureau et le serveur de son port.
+
+    Seulement eux : « taskkill /IM ollama.exe » ou « pkill -x ollama » arrêtaient
+    tous les serveurs Ollama de l'utilisateur, dont un « ollama serve » lancé
+    pour autre chose sur un autre port (un labo sur 11500, avec ses propres
+    modèles). Sans psutil, seule l'application bureau est arrêtée : un serveur
+    lancé à la main reste alors en place, et sert tel quel.
+    """
+    if psutil is None:
+        if IS_WINDOWS:
             subprocess.run(
-                ["taskkill", "/F", "/IM", image, "/T"],
+                ["taskkill", "/F", "/IM", _OLLAMA_DESKTOP_APP, "/T"],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 check=False,
             )
-        return
-
-    # macOS / Linux : le serveur tourne sous le nom exact « ollama ».
-    try:
-        subprocess.run(
-            ["pkill", "-x", "ollama"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            check=False,
-        )
-    except FileNotFoundError:
-        print("⚠️ pkill introuvable — arrêtez Ollama manuellement si besoin")
+    else:
+        processes = list(psutil.process_iter(["name"]))
+        if IS_WINDOWS:
+            # L'application bureau d'abord : sinon elle relance aussitôt son propre
+            # serveur, avec son environnement à elle (sans nos variables). Son
+            # serveur part avec elle
+            for process in processes:
+                if _process_name(process) == _OLLAMA_DESKTOP_APP:
+                    _kill_tree(process)
+        # Le serveur qui tient le port de l'appli : celui de l'application, ou un
+        # « ollama serve » lancé à la main ou par un lancement précédent
+        for process in processes:
+            if (_process_name(process) in _OLLAMA_SERVER_NAMES
+                    and _listens_on(process, _OLLAMA_PORT)):
+                _kill_tree(process)
 
     if IS_MACOS:
         # Sans ça, l'app bureau relance le serveur avec l'ancien environnement.
@@ -162,7 +217,8 @@ def _restart_ollama(placement_env: dict) -> bool:
     #       Port testé plutôt qu'une requête : un serveur qui démarre ne répond
     #       pas encore, mais garde le port ──
     if not _port_is_free():
-        # Tuer TOUS les processus Ollama (y compris l'app bureau)
+        # Arrêter l'Ollama de l'appli (application bureau et serveur du port) ;
+        # les autres serveurs Ollama de l'utilisateur restent en place
         _kill_ollama()
         # Attendre que le port soit rendu : taskkill rend la main avant la fin
         # de l'arrêt, et un serveur lancé trop tôt s'arrêterait faute de port.
