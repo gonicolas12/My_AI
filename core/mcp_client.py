@@ -1566,6 +1566,10 @@ class MCPManager:
     # Exécution d'un outil
     # ------------------------------------------------------------------
 
+    def knows_tool(self, tool_name: str) -> bool:
+        """Un outil local ou d'un serveur MCP connecté porte ce nom."""
+        return tool_name in self._local_tools or tool_name in self._external_tools
+
     def _unavailable(self, tool_name: str) -> str:
         """Outil d'un serveur connu mais non connecté, ou outil inconnu."""
         server = tool_name.partition("__")[0]
