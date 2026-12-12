@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Comprehensive pytest suite for Velvet-inspired My_AI upgrades.
+"""Comprehensive pytest suite for versioned memory, PRIME window, remote Ollama failover, neural TTS, headless stealth mode, skill forge, and media sidecar.
 
 No live network calls, no GPU usage, clean tmp_path isolation.
 """

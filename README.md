@@ -382,9 +382,9 @@ My_AI/
 
 The file-by-file tree and the processing flows are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## ✨ Velvet-Inspired Architectural Upgrades (Fork Enhancements)
+## ✨ Runtime, Memory & Voice Enhancements
 
-This fork adds 6 opt-in, zero-new-dependency capabilities while preserving 100% compatibility with upstream defaults:
+Six opt-in, zero-new-dependency capabilities (all off or backward-compatible by default):
 
 1. **Living Versioned Memory (`core/gbrain_memory.py` + `KnowledgeBaseManager`)**: Pure-stdlib SQLite FTS5 store tracking Above-the-Line current truth alongside Below-the-Line `memory_history` (`superseded` / `forgotten` / `restored`), directional `contextual_links`, RRF (BM25 + recency + trust-tier) recall, token-budgeted `context_pack()`, and API endpoints (`/api/memory/gbrain/stats`, `/api/memory/facts/{key}/history`, `/api/memory/facts/{key}/restore`, `/api/memory/links`).
 2. **PRIME Sliding-Window Context Compressor (`core/prime_window.py`)**: Deterministic second-order Taylor moment (`S0, S1, S2, Z0, Z1, Z2`) context & multi-turn history compressor (`context_compression.prime_window` in `config.yaml`) with optional C99 `libprime.so` bridge.
