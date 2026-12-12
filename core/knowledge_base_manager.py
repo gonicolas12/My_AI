@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from core import memory_languages
+from core.gbrain_memory import GBrainMemory, classify_module
 from core.language_detector import LanguageDetector
 from core.memory_languages import word_count
 from utils.logger import setup_logger
@@ -1168,9 +1169,17 @@ class KnowledgeBaseManager:
             db_path: Chemin vers le fichier de base de données SQLite.
         """
         self._db_path = Path(db_path)
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        if str(db_path) != ":memory:":
+            self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._local = threading.local()
         self._init_db()
+        if str(db_path) == ":memory:":
+            gbrain_path = ":memory:"
+        elif self._db_path.stem == "facts":
+            gbrain_path = str(self._db_path.parent / "gbrain_memory.sqlite")
+        else:
+            gbrain_path = str(self._db_path.parent / f"{self._db_path.stem}_gbrain.sqlite")
+        self.gbrain = GBrainMemory(gbrain_path)
         logger.info("KnowledgeBaseManager initialisé avec la base : %s", self._db_path)
 
     # ------------------------------------------------------------------
@@ -1301,6 +1310,19 @@ class KnowledgeBaseManager:
         )
         conn.commit()
         fact_id = cursor.lastrowid
+        try:
+            mod = classify_module(value.strip(), category, key.strip())
+            tier = "user_stated" if source in ("manual", "conversation", "code") else "agent_inferred"
+            self.gbrain.remember(
+                module=mod,
+                topic=category,
+                key=key.strip(),
+                content=value.strip(),
+                provenance=source,
+                trust_tier=tier,
+            )
+        except Exception as exc:  # pragma: no cover - mirror best-effort
+            logger.debug("GBrain mirror add_fact skipped: %s", exc)
         logger.info("Fait ajouté [id=%d] catégorie=%s portée=%s clé=%s", fact_id, category, scope, key)
         return fact_id
 
@@ -1390,12 +1412,28 @@ class KnowledgeBaseManager:
 
         now = datetime.now().isoformat()
         conn = self._get_connection()
+        existing = conn.execute(
+            "SELECT category, key, source FROM facts WHERE id = ?", (fact_id,)
+        ).fetchone()
         cursor = conn.execute(
             "UPDATE facts SET value = ?, updated_at = ? WHERE id = ?",
             (value.strip(), now, fact_id),
         )
         conn.commit()
         updated = cursor.rowcount > 0
+        if updated and existing is not None:
+            try:
+                mod = classify_module(value.strip(), existing["category"], existing["key"])
+                self.gbrain.remember(
+                    module=mod,
+                    topic=existing["category"],
+                    key=existing["key"],
+                    content=value.strip(),
+                    provenance=existing["source"],
+                    trust_tier="user_stated",
+                )
+            except Exception as exc:  # pragma: no cover
+                logger.debug("GBrain mirror update_fact skipped: %s", exc)
         if updated:
             logger.info("Fait mis à jour [id=%d]", fact_id)
         else:
@@ -1413,9 +1451,15 @@ class KnowledgeBaseManager:
             True si le fait a été supprimé, False sinon.
         """
         conn = self._get_connection()
+        existing = conn.execute("SELECT key FROM facts WHERE id = ?", (fact_id,)).fetchone()
         cursor = conn.execute("DELETE FROM facts WHERE id = ?", (fact_id,))
         conn.commit()
         deleted = cursor.rowcount > 0
+        if deleted and existing is not None:
+            try:
+                self.gbrain.forget(existing["key"])
+            except Exception as exc:  # pragma: no cover
+                logger.debug("GBrain mirror delete_fact skipped: %s", exc)
         if deleted:
             logger.info("Fait supprimé [id=%d]", fact_id)
         else:
@@ -1840,8 +1884,52 @@ class KnowledgeBaseManager:
             key = key[: max_length - 3] + "..."
         return key
 
+    # ------------------------------------------------------------------
+    # GBrain Living Memory Extensions (history, restore, links, context)
+    # ------------------------------------------------------------------
+
+    def get_fact_history(self, key: str) -> List[Dict]:
+        """Return chronological superseded/forgotten history for *key*."""
+        return self.gbrain.history(key)
+
+    def restore_fact(self, key: str) -> Dict:
+        """Restore a soft-forgotten fact in GBrain and re-insert into SQLite facts if missing."""
+        res = self.gbrain.restore(key)
+        if res.get("status") == "RESTORED":
+            row = self.gbrain.get_by_key(key, active_only=True)
+            if row is not None and self.get_fact(key) is None:
+                category = (row.get("topic") or "general").lower().strip()
+                if category not in VALID_CATEGORIES:
+                    category = "general"
+                now = datetime.now().isoformat()
+                conn = self._get_connection()
+                conn.execute(
+                    "INSERT INTO facts (category, key, value, source, confidence, created_at, updated_at, scope, project) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (category, key.strip(), row["content"], row.get("provenance", "restored"), 1.0, now, now, SCOPE_CHAT, ""),
+                )
+                conn.commit()
+        return res
+
+    def link_facts(self, source_key: str, target_key: str, relationship: str = "relates_to") -> Dict:
+        """Create a typed link between two active facts by key."""
+        return self.gbrain.link_by_keys(source_key, target_key, relationship=relationship)
+
+    def gbrain_context_pack(self, query: str, token_budget: int = 400) -> str:
+        """Return a token-budgeted GBrain context pack for *query*."""
+        return self.gbrain.context_pack(query, token_budget=token_budget)
+
+    def gbrain_stats(self) -> Dict:
+        """Return GBrain living-memory statistics."""
+        return self.gbrain.stats()
+
     def close(self) -> None:
         """Ferme la connexion SQLite du thread courant."""
+        if hasattr(self, "gbrain") and self.gbrain is not None:
+            try:
+                self.gbrain.close()
+            except Exception:
+                pass
         if hasattr(self._local, "connection") and self._local.connection is not None:
             self._local.connection.close()
             self._local.connection = None

@@ -382,6 +382,17 @@ My_AI/
 
 The file-by-file tree and the processing flows are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+## ✨ Velvet-Inspired Architectural Upgrades (Fork Enhancements)
+
+This fork adds 6 opt-in, zero-new-dependency capabilities while preserving 100% compatibility with upstream defaults:
+
+1. **Living Versioned Memory (`core/gbrain_memory.py` + `KnowledgeBaseManager`)**: Pure-stdlib SQLite FTS5 store tracking Above-the-Line current truth alongside Below-the-Line `memory_history` (`superseded` / `forgotten` / `restored`), directional `contextual_links`, RRF (BM25 + recency + trust-tier) recall, token-budgeted `context_pack()`, and API endpoints (`/api/memory/gbrain/stats`, `/api/memory/facts/{key}/history`, `/api/memory/facts/{key}/restore`, `/api/memory/links`).
+2. **PRIME Sliding-Window Context Compressor (`core/prime_window.py`)**: Deterministic second-order Taylor moment (`S0, S1, S2, Z0, Z1, Z2`) context & multi-turn history compressor (`context_compression.prime_window` in `config.yaml`) with optional C99 `libprime.so` bridge.
+3. **Split-Cluster Ollama Routing & Adaptive Thinking (`models/local_llm.py`)**: Opt-in `llm.local.remote_url` primary routing with automatic local fallback, pinned `remote_num_ctx` (prevents KV-cache reloads), configurable `keep_alive` (including `-1`), and prompt-aware `adaptive_thinking`.
+4. **Zero-VRAM Neural TTS (`interfaces/desktop/neural_tts.py`)**: Cross-platform `ShmWavArena` (`/dev/shm/my_ai_audio` on Linux, tempdir fallback) and `NeuralTTSEngine` (`voice.tts_backend`: `pyttsx3` | `auto` | `kokoro_http` | `kokoro_local` on CPU) wired into `VoiceOutput` with seamless `pyttsx3` fallback.
+5. **Headless / Stealth Relay Daemon (`main.py`)**: Launch with `python main.py --mode headless --stealth` (and optional `--no-tunnel`) to run the E2EE Relay and scheduler with `DISPLAY`/`WAYLAND_DISPLAY` cleared and host notifications/audio suppressed (`MY_AI_STEALTH=1`).
+6. **Self-Testing Skill Forge & Media Sidecar (`core/skill_forge.py`, `models/image_generation.py`)**: `SkillForge` validates generated Python skills via AST safety checks and an isolated `--self-test` subprocess before registering them into `SkillLibrary`; `ImageGenerator` adds an optional `media_bridge` HTTP backend (`image_generation.media_bridge_url`) with `generate_video()` support.
+
 ## 🗺️ Roadmap
 
 - 🔊 **Voice**: voice output on mobile/Relay and a hands-free conversation mode (dictation → answer → read aloud, in a loop)
