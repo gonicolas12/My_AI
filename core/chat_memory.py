@@ -20,6 +20,7 @@ faits du code, que la fenêtre Mémoire montre de même.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import unicodedata
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
@@ -203,6 +204,92 @@ _SEARCH_RE = re.compile(
 # « qui »…
 _PART_RE = re.compile(r"[.!?;:,()\[\]«»\"“”\n]+|\s(?:et|mais|car|donc|qui|parce\s+que|puisque)\s",
                       re.IGNORECASE)
+# Sans demande, une consigne pour l'IA, le modèle l'écrit dans la tournure que lui
+# demande sa consigne (« tu dois toujours me répondre en anglais »), et en français
+# même d'un message anglais : « Réponds-moi en anglais » n'en avait qu'un mot sur
+# quatre, « Always answer me in English » aucun, et la moitié au moins devait venir du
+# message (apply_reading). Une consigne n'en est pas moins dite (_instruction_said) si
+# le message s'adresse à l'IA (_ADDRESSED_RE, _WISH_RE, _IMPERATIVE_RE) sans être une
+# demande du moment (_for_now), et que chaque mot du fait, hors de cette tournure
+# (_FRAME_WORDS), y est : le même mot à sa forme près (« tutoyer », « tutoie » :
+# _same_root), ou le même sens dans la façon de répondre (_SAME_MEANING : « answer »,
+# « répondre »). Un détail qu'il invente (« en français », ajouté à « réponses
+# courtes ») ne passe pas, ni ce qu'il dit d'un autre (« Ma femme me parle toujours en
+# italien »)
+_FRAME_WORDS = frozenset(content_words(
+    "dois doit devras devrais toujours jamais désormais dorénavant plus chaque fois "
+    "maintenant partir aujourd'hui manière façon forme sous"))
+# Ses tournures pour la même chose : « tu dois toujours me répondre en quelques mots »,
+# de « Désormais, fais-moi des réponses courtes. »
+_FRAME_IDIOMS = ((re.compile(r"(?<![\w'’])(?:en\s+quelques\s+mots|in\s+a\s+few\s+words)"
+                             r"(?![\w'’])", re.IGNORECASE), "brièvement"),)
+# Une négation, dans le fait comme dans le message (texte replié). Un fait négatif
+# (« tu dois ne jamais utiliser d'émojis », « tu dois toujours éviter d'utiliser des
+# émojis ») prend ses mots dans ce que le message nie (« Dorénavant, n'utilise plus
+# d'émojis »), un fait affirmatif dans ce qu'il ne nie pas : pas « tu dois toujours me
+# vouvoyer » de « Arrête de me vouvoyer, tutoie-moi. » (_POLARITY_PART_RE : ses parties)
+_NEGATION_RE = re.compile(
+    r"(?<![\w'’])(?:n(?:e\s+|['’])(?:[\w'’]+\s+){0,2}(?:plus|jamais|pas|aucune?|rien)|jamais"
+    r"|pas|sans|arrete\w*|evite\w*|never|not|no|don['’]?t|stop\w*|without|avoid\w*)(?![\w'’])"
+)
+_POLARITY_PART_RE = re.compile(r"[.!?;:,()\[\]«»\"“”\n]+|\s(?:et|mais|ou|and|but|or)\s",
+                               re.IGNORECASE)
+# Le verbe d'un fait négatif, qu'aucun mot du message ne reprend : sa négation le dit
+_AVOID_WORDS = frozenset(content_words("éviter avoid"))
+# Les mots de même sens, en français et en anglais, dans la façon de répondre : ce
+# qu'une consigne peut dire. Rien d'autre ne se traduit
+_SAME_MEANING = tuple(tuple(content_words(group)) for group in (
+    "répondre réponse answer reply replie respond response",
+    "parler speak talk",
+    "écrire write",
+    "appeler appelle nom prénom surnom name nickname call called",
+    "court courte bref brève brièvement concis concise concisement succinct short shorter "
+    "brief briefly concisely",
+    "long longue détaillé détaillée détail développé detailed detail longer",
+    "émoji émoticône smiley emoji emoticon",
+    "utiliser employer mettre mets use using",
+    "éviter arrêter avoid stop",
+    "phrase sentence",
+    "mot word",
+    "ligne line",
+    "paragraphe paragraph",
+    "puce bullet",
+    "liste list",
+    "moins maximum under less fewer",
+    "tableau table",
+    "simple simplement simply plain",
+    "clair clairement clear clearly",
+    "formel formelle poli polie formal polite",
+    "familier familière casual informal",
+    "deux two", "trois three", "quatre four", "cinq five", "sept seven", "huit eight",
+    "neuf nine", "dix ten",
+    "anglais anglaise english", "français française french", "espagnol espagnole spanish",
+    "allemand allemande german", "italien italienne italian",
+    "portugais portugaise portuguese", "néerlandais néerlandaise dutch", "russe russian",
+    "chinois chinoise chinese", "japonais japonaise japanese", "coréen coréenne korean",
+    "arabe arabic",
+))
+# Le message s'adresse à l'IA : la deuxième personne (« tu t'appelles », « ton nom »,
+# « dans tes réponses », « your name »), « réponds-moi », « appelle-toi » ; un souhait
+# (« je veux que… », « je préfère des réponses détaillées ») ; ou un impératif qui ouvre
+# une proposition, après « désormais », « toujours », « ne »… (texte replié par fold)
+_ADDRESSED_RE = re.compile(
+    r"(?<![\w'’])(?:tu|te|toi|ton|ta|tes|vous|votre|vos|you|your|yours)(?![\w'’])"
+    r"|(?<![\w'’])t['’]|\w-(?:moi|toi)(?![\w'’])",
+    re.IGNORECASE,
+)
+_WISH_RE = re.compile(
+    r"(?<![\w'’])(?:je\s+(?:veux|voudrais|prefere|souhaite|souhaiterais|aimerais)"
+    r"|j['’]aimerais|i\s+(?:want|would\s+like|prefer)|i['’]d\s+(?:like|prefer))(?![\w'’])"
+)
+_IMPERATIVE_RE = re.compile(
+    r"(?:^|[.!?;:,\n])\s*(?:(?:desormais|dorenavant|a\s+partir\s+(?:de\s+maintenant"
+    r"|d['’]aujourd['’]hui|de\s+demain)|maintenant|toujours|jamais|alors|et|puis|stp|svp"
+    r"|always|never|please|from\s+now\s+on|from\s+today|now|and|so|then|ne|n['’])[\s,]*)*"
+    r"(?:reponds|parle|ecris|fais|sois|soyez|tutoie|vouvoie|appelle|arrete|garde|continue"
+    r"|emploie|evite|mets|utilise|dis|donne|answer|reply|respond|speak|talk|write|call|keep"
+    r"|use|avoid|stop|be|make|give|say)(?![\w'’])"
+)
 
 _CHAT_ASKED_SYSTEM = (
     "You keep the memory of My_AI, a personal assistant. The user's last message "
@@ -544,6 +631,57 @@ def _instruction_for_now(fact: str, now: str, elsewhere: bool) -> bool:
     return is_assistant_fact(fact)
 
 
+def _same_root(first: str, second: str) -> bool:
+    """Deux mots (content_words) à leur forme près : « tutoyer » et « tutoie »,
+    « répondre » et « réponds », « faire » et « fais » (« fai »)."""
+    shared = len(os.path.commonprefix([first, second]))
+    return first == second or shared >= 4 or shared == min(len(first), len(second)) >= 3
+
+
+def _in_meaning(word: str, group: Sequence[str]) -> bool:
+    """word est-il l'un des mots du groupe de sens (_SAME_MEANING) ? Un mot court
+    (« nom », « mot ») seulement tel quel."""
+    return any(word == member or (len(member) >= 4 and _same_root(word, member))
+               for member in group)
+
+
+def _said_as(word: str, said: Sequence[str]) -> bool:
+    """Le mot du fait est-il dans le message (ses mots, said) : à sa forme près, ou par
+    un mot de même sens (_SAME_MEANING) ?"""
+    if any(_same_root(word, other) for other in said):
+        return True
+    return any(_in_meaning(other, group) for group in _SAME_MEANING if _in_meaning(word, group)
+               for other in said)
+
+
+def _addresses_you(message: str) -> bool:
+    """Le message s'adresse-t-il à l'IA (_ADDRESSED_RE, _WISH_RE, _IMPERATIVE_RE) ? Pas
+    « Ma femme me parle toujours en italien », « Mon collègue s'appelle Jarvis »."""
+    text = fold(message)
+    return bool(_ADDRESSED_RE.search(text) or _WISH_RE.search(text)
+                or _IMPERATIVE_RE.search(text))
+
+
+def _instruction_said(fact: str, message: str) -> bool:
+    """
+    Sans demande, en français ou en anglais : le fait est-il une consigne pour l'IA que
+    le message lui donne, écrite dans la tournure du modèle (voir _FRAME_WORDS) ? « tu
+    dois toujours me répondre en anglais » de « Réponds-moi en anglais. » ou de « Always
+    answer me in English. », « tu dois t'appeler Jarvis » de « Ton nom est Jarvis. ».
+    """
+    if not is_assistant_fact(fact) or _for_now(message, False) or not _addresses_you(message):
+        return False
+    for idiom, plain in _FRAME_IDIOMS:
+        fact = idiom.sub(plain, fact)
+    words = [word for word in content_words(fact) if word not in _FRAME_WORDS]
+    negated = bool(_NEGATION_RE.search(fold(fact)))
+    parts = [part for part in _POLARITY_PART_RE.split(message)
+             if part.strip() and bool(_NEGATION_RE.search(fold(part))) == negated]
+    said = [word for part in parts for word in content_words(part)]
+    return bool(words) and bool(parts) and all(
+        (negated and word in _AVOID_WORDS) or _said_as(word, said) for word in words)
+
+
 def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False) -> List[str]:
     """
     Sans demande, retire de reading ce qui ne se retient pas : la consigne tirée d'une
@@ -716,7 +854,10 @@ class ChatMemory:
             return None
         elsewhere = not asked and bool(message_language(message))
         if not asked and word_count(message) < (
-                _MIN_SPONTANEOUS_WORDS_ELSEWHERE if elsewhere else _MIN_SPONTANEOUS_WORDS):
+                _MIN_SPONTANEOUS_WORDS_ELSEWHERE if elsewhere else _MIN_SPONTANEOUS_WORDS) and (
+                    elsewhere or not _LASTING_RE.search(message)):
+            # Sauf une consigne courte qui se dit durable : « Vouvoie-moi désormais. »
+            # n'était jamais lu
             return None
         if not asked and names_a_skill(message):
             # Ce qu'on demande à un skill va dans le skill (core/skill_tools.py). Lu, le
@@ -743,7 +884,9 @@ class ChatMemory:
             self._kb, message, reading, known, shown, asked=asked, scope=SCOPE_CHAT,
             context=context, rules=lambda text: (extract_remember_request(text), SCOPE_CHAT),
             source="conversation", wanted=wanted, label="Chat",
-            confirm=getattr(reader, "confirm", None), reread=rereader(reader, message, lines, ""))
+            confirm=getattr(reader, "confirm", None), reread=rereader(reader, message, lines, ""),
+            said_otherwise=(None if asked or elsewhere
+                            else lambda fact: _instruction_said(fact, message)))
 
 
 def chat_memory_for(engine: Any) -> Optional[ChatMemory]:
