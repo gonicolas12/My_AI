@@ -482,7 +482,9 @@ apply_reading(...) : ce que le modèle a lu, vérifié puis écrit (partagé
     rien n'a pu être gardé, ou dont le fait commence à la deuxième personne
     (« ton code… », les mots de la réponse), est relu sur les seuls messages de
     l'utilisateur (reread) : une réponse qui disait l'information déjà
-    enregistrée faisait recopier au modèle toute la liste des faits
+    enregistrée faisait recopier au modèle toute la liste des faits. Sans
+    demande, un fait que le message dit avec d'autres mots (said_otherwise :
+    une consigne dans la tournure du modèle) est gardé comme s'il les reprenait
 ```
 
 **`core/chat_memory.py`** - Mémoire dans le chat (fenêtre et téléphone)
@@ -506,7 +508,13 @@ conversation Code (ChatMemoryReader, le modèle du chat, ses propres consignes) 
 │   question, ou une tâche : « présente-moi Victor Hugo en anglais »), que le
 │   message ne dit pas durable (« toujours », « désormais »…), n'est pas
 │   retenue (_for_now) ; dans les dix autres langues, une consigne écrite comme
-│   telle (« tu dois… »), avec leurs mots durables (says_lasting). S'il n'a
+│   telle (« tu dois… »), avec leurs mots durables (says_lasting). Une
+│   consigne que le modèle écrit dans sa tournure (« tu dois toujours me
+│   répondre en anglais », même d'un message anglais) n'avait pas assez de mots
+│   du message (_grounded) : elle est gardée si le message s'adresse à l'IA et
+│   en dit chaque mot, à sa forme près ou par un mot de même sens dans la façon
+│   de répondre (_instruction_said) ; une consigne courte dite durable
+│   (« Vouvoie-moi désormais ») est lue. S'il n'a
 │   tiré d'une question que la demande du moment (« tu dois me donner des
 │   conseils pour dormir »), le message est relu sans sa question
 │   (_said_of_himself). Un message qui parle d'un skill (« crée
@@ -519,6 +527,12 @@ conversation Code (ChatMemoryReader, le modèle du chat, ses propres consignes) 
 │   question, ni une autre demande, ni ce qu'il cherche), la seule ou celles
 │   que le modèle désigne (ChatMemoryReader.parts) : aux consignes françaises,
 │   il traduisait le fait, qui ne venait plus de l'utilisateur (_in_his_words).
+│   Une consigne qu'une phrase dit durable y compte comme ce qu'il dit, même
+│   ouverte ou fermée comme une demande (« Nenn mich ab jetzt Nico »,
+│   « これからは英語で答えてください ») ; gardée dans ses mots, elle est lue
+│   comme une consigne pour l'IA (memory_languages.gives_an_instruction,
+│   dans is_assistant_fact) et sa langue de réponse est imposée
+│   (instruction_language, dans reply_language).
 │   La synthèse qui suit une recherche dans la mémoire attend cette lecture
 │   (memory_kept)
 └─ Seul son message compte (memory_text : rien pour une commande « /… »
