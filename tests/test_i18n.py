@@ -283,7 +283,8 @@ def _reminded(default, detected, text="ok", facts=False):
     from core.ai_engine import AIEngine  # pylint: disable=import-outside-toplevel
     engine = SimpleNamespace(
         language_detector=_Detector(default, detected),
-        _memory_reply_language=lambda: None,
+        # Ni le message ni la mémoire n'imposent de langue
+        _turn_reply_language=lambda _text: None,
         _message_in_english=lambda _text: detected == "en",
         # Des faits en mémoire : le bloc PERSISTENT MEMORY sera montré
         _memory_shown=lambda _text: facts,
