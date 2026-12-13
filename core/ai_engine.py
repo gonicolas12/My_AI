@@ -76,6 +76,7 @@ except ImportError:
 try:
     from .knowledge_base_manager import (
         KnowledgeBaseManager,
+        asked_reply_language,
         fact_for_prompt,
         is_assistant_fact,
         memorization_confirmation,
@@ -809,9 +810,10 @@ class AIEngine:
         répondre en anglais » → « Always respond in English. », la plus
         récente si plusieurs). « Réponds toujours en français. », répété à
         chaque message, l'emportait sur la consigne mémorisée, même quand
-        le prompt disait de lui donner la priorité.
+        le prompt disait de lui donner la priorité. Une langue que le
+        message demande lui-même passe avant (_turn_reply_language).
         """
-        code = self._memory_reply_language()
+        code = self._turn_reply_language(text)
         if code:
             return self._LANG_SUFFIXES[code]
         # Le détecteur seul répond « fr » à « Who am I? », trop court
@@ -842,6 +844,43 @@ class AIEngine:
             if code in self._LANG_SUFFIXES:
                 return code
         return None
+
+    # Une proposition, et ce qui la termine (« ? » : une question)
+    _CLAUSE_RE = _re.compile(r"[^.!?;:¿¡\n]+(?P<end>[.!?;:\n]|$)")
+
+    def _message_reply_language(self, text: str) -> Optional[str]:
+        """
+        Langue de réponse que le message demande lui-même (« Désormais, réponds-moi
+        toujours en espagnol » → "es", « Écris-moi un poème en anglais » → "en"), ou
+        None. Elle vaut pour ce tour, avant celle de la mémoire.
+
+        Sans « retiens », la consigne n'est lue (ChatMemory) que pendant la réponse :
+        celle-ci suivait encore la langue d'avant (« Your instructions ask me to reply
+        to you in English », en réponse à « Désormais, réponds-moi toujours en
+        espagnol »), ou la langue du message (« Respóndeme en inglés: ¿cuántos
+        habitantes tiene Madrid? » recevait de l'espagnol).
+
+        Phrase par phrase, sans ce qui est cité (« Traduis « réponds-moi en anglais »
+        en espagnol »). En français et en anglais, asked_reply_language dit si le verbe
+        demande la langue ; dans les dix autres langues, reply_language, sauf dans une
+        question.
+        """
+        if not _KB_AVAILABLE or not text:
+            return None
+        unquoted = self._QUOTED_TEXT_RE.sub(" ", text)
+        for clause in self._CLAUSE_RE.finditer(unquoted):
+            said, question = clause.group(0), clause.group("end") == "?"
+            code = asked_reply_language(said, question)
+            if not code and not question and message_language(said):
+                code = reply_language(said)
+            if code in self._LANG_SUFFIXES:
+                return code
+        return None
+
+    def _turn_reply_language(self, text: str) -> Optional[str]:
+        """Langue de réponse du tour : celle que le message demande
+        (_message_reply_language), sinon celle que la mémoire impose."""
+        return self._message_reply_language(text) or self._memory_reply_language()
 
     # Mots-outils de l'anglais et du français. Le détecteur prend parfois un
     # message français court pour de l'anglais (« Merci beaucoup ! » → en) :
@@ -894,8 +933,10 @@ class AIEngine:
         Langue par défaut autre que le français (Réglages) : elle est aussi
         rappelée pour un message dans cette langue, ou trop court pour en
         juger. Un message clairement dans une autre langue garde la sienne.
+        Une langue que le message demande lui-même passe avant celle de la
+        mémoire (_turn_reply_language).
         """
-        code = self._memory_reply_language()
+        code = self._turn_reply_language(text)
         if code:
             return code
         if self._message_in_english(text):
@@ -2179,8 +2220,8 @@ Que voulez-vous que je fasse pour vous ?""",
             # « Retiens que… » : enregistré quel que soit le chemin de réponse
             self._remember_from_message(query)
 
-            # Langue de l'utilisateur, sauf consigne de langue en mémoire
-            # (y compris celle qui vient d'être enregistrée)
+            # Langue de l'utilisateur, sauf langue que le message demande ou que la
+            # mémoire impose (y compris une consigne qui vient d'être enregistrée)
             self._current_lang_instruction = self._language_instruction(query)
 
             # 0.a. Génération d'image (SORTIE image) — prioritaire sur MCP.
@@ -2557,10 +2598,11 @@ Que voulez-vous que je fasse pour vous ?""",
         update = getattr(self, "_turn_memory", None)
         if update is None or not (update.asked and update.alone):
             return ""
-        # La langue que la mémoire impose, sinon celle de la demande (« Olvida que
-        # tengo un perro » : en espagnol, même si l'appli est en français)
+        # La langue que le message demande ou que la mémoire impose, sinon celle de la
+        # demande (« Olvida que tengo un perro » : en espagnol, même si l'appli est en
+        # français)
         request = self._request_language(user_input)
-        code = self._memory_reply_language() or request
+        code = self._turn_reply_language(user_input) or request
         if update.missing:
             key = "chat.nothingToForget"
         else:
@@ -3051,9 +3093,16 @@ Que voulez-vous que je fasse pour vous ?""",
         # relisait en entier. Le choix des faits, lui, reste celui de select_facts.
         facts = sorted(facts, key=lambda fact: (fact["updated_at"], fact["id"]), reverse=True)
 
-        # Langue de la réponse : celle que la mémoire impose, sinon l'anglais
-        # d'un message en anglais
-        language = self._memory_reply_language()
+        # Langue de la réponse : celle que le message demande, puis celle que la mémoire
+        # impose, sinon l'anglais d'un message en anglais
+        asked = self._message_reply_language(query)
+        if asked:
+            # Une consigne de langue d'avant ne vaut plus pour ce tour : avec « tu dois
+            # toujours me répondre en anglais » en mémoire, « Désormais, réponds-moi
+            # toujours en espagnol » recevait « Your instructions ask me to reply to you
+            # in English »
+            facts = [fact for fact in facts if reply_language(fact["value"]) in (None, asked)]
+        language = asked or self._memory_reply_language()
         english_message = not language and self._message_in_english(query)
         # Une demande de mémoire dans une autre langue (« Recuerda que… ») : la
         # confirmation n'a pas d'exemple en français, et la langue est rappelée
@@ -4396,8 +4445,8 @@ Que voulez-vous que je fasse pour vous ?""",
         self._turn_research = []
         self._turn_request = user_input
 
-        # Langue de l'utilisateur, sauf consigne de langue en mémoire
-        # (y compris celle qui vient d'être enregistrée)
+        # Langue de l'utilisateur, sauf langue que le message demande ou que la
+        # mémoire impose (y compris une consigne qui vient d'être enregistrée)
         self._current_lang_instruction = self._language_instruction(user_input)
 
         # ----------------------------------------------------------------
@@ -4462,10 +4511,10 @@ Que voulez-vous que je fasse pour vous ?""",
         # on_thinking_complete est appelé dans un bloc finally pour couvrir
         # tous les chemins (thinking, plan, outils, erreurs, fallback).
         effective_input = user_input
-        # Langue imposée par la mémoire, ou anglais d'un message en anglais,
-        # rappelée dans le message lui-même : dans le prompt système, même en
-        # fin de bloc, « Always respond in English. » cédait devant une
-        # question posée en français.
+        # Langue demandée par le message ou imposée par la mémoire, ou anglais d'un
+        # message en anglais, rappelée dans le message lui-même : dans le prompt
+        # système, même en fin de bloc, « Always respond in English. » cédait devant
+        # une question posée en français.
         reply_code = self._reminded_language(user_input)
         if reply_code:
             effective_input = f"{user_input}\n\n({self._LANG_SUFFIXES[reply_code]})"

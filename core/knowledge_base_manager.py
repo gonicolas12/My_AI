@@ -355,6 +355,109 @@ _ADDRESSEE_RE = re.compile(
 )
 
 
+# « Explique-moi en anglais… », « Tell me in Spanish… » : la langue suit le verbe, ou
+# son pronom. Plus loin, elle porte sur autre chose (« Dis-moi comment on dit pomme
+# en anglais »)
+_TELL_IN_RE = re.compile(
+    r"\b(?:explique|expliquez|dis|dites|raconte|racontez|r[ée]sume|r[ée]sumez|d[ée]cris|"
+    r"d[ée]crivez|explain|tell|describe|summari[sz]e)(?:-(?:moi|nous|le|la|les))?"
+    r"(?:\s+(?:me|us|it|this|that|ça|cela|tout|again|encore))?"
+    r"\s+(?:en|in)\s+(?P<language>[^\W\d_]+)",
+    re.IGNORECASE,
+)
+_IMPERATIVE_WORD_RE = re.compile(
+    r"r[ée]ponds|r[ée]pondez|parle|parlez|[ée]cris|[ée]crivez|answer|reply|respond|speak|"
+    r"talk|write|explique|expliquez|dis|dites|raconte|racontez|r[ée]sume|r[ée]sumez|"
+    r"d[ée]cris|d[ée]crivez|explain|tell|describe|summari[sz]e",
+    re.IGNORECASE,
+)
+# Un impératif en tête de phrase, ou après une virgule (« Désormais, réponds-moi… »,
+# « Please reply… », « Tu m'as répondu en anglais, réponds en français »)
+_BEFORE_AN_IMPERATIVE_RE = re.compile(
+    r"(?:^|[,—–])\s*(?:(?:please|s['’]il\s+(?:te|vous)\s+pla[iî]t|stp|svp|from\s+now\s+on|"
+    r"always|now|and|so|but|then|also|d[ée]sormais|dor[ée]navant|toujours|maintenant|"
+    r"[àa]\s+partir\s+de\s+maintenant|[àa]\s+l['’]avenir|et|alors|mais|puis|ok|bon|aussi)"
+    r"[\s,]+)*$",
+    re.IGNORECASE,
+)
+# « Tu dois toujours me répondre en anglais », « Je veux que tu me répondes en espagnol »,
+# « I want you to answer in Spanish »
+_ASKING_YOU_RE = re.compile(
+    r"\b(?:tu\s+dois|vous\s+devez|(?:veux|voudrais|souhaite|souhaiterais|aimerais|"
+    r"pr[ée]f[èe]re|pr[ée]f[ée]rerais|demande|faut|faudrait|faudra)\s+que\s+(?:tu|vous)|"
+    r"you\s+(?:must|should|have\s+to|need\s+to)|(?:want|like|need|ask)\s+you\s+to)"
+    r"(?:\s+[\w'’]+){0,3}?\s*$",
+    re.IGNORECASE,
+)
+# Une demande polie, même terminée par « ? » : « Tu peux me répondre en anglais ? »
+_POLITELY_RE = re.compile(
+    r"\b(?:tu\s+(?:peux|pourrais)|vous\s+(?:pouvez|pourriez)|peux-tu|pourrais-tu|"
+    r"pouvez-vous|pourriez-vous|(?:can|could|would)\s+you)(?:\s+[\w'’]+){0,3}?\s*$",
+    re.IGNORECASE,
+)
+_FROM_NOW_ON_RE = re.compile(
+    r"\b(?:d[ée]sormais|dor[ée]navant|[àa]\s+partir\s+de\s+maintenant|"
+    r"[àa]\s+partir\s+d['’]aujourd['’]hui|[àa]\s+l['’]avenir|from\s+now\s+on|"
+    r"from\s+today|going\s+forward|henceforth)\b",
+    re.IGNORECASE,
+)
+_YOU_RE = re.compile(r"(?<![\w'’])(?:tu|vous|you)(?![\w'’])", re.IGNORECASE)
+# « Tu m'as répondu en anglais » : ce qui a été fait, pas ce qui est demandé
+_PAST_WORD_RE = re.compile(
+    r"r[ée]pondu\w*|parl[ée]\w*|[ée]crit\w*|answered|replied|responded|spoke|spoken|"
+    r"talked|wrote|written",
+    re.IGNORECASE,
+)
+_NOT_RE = re.compile(r"(?<![\w'’])(?:pas|plus|jamais|not|never|no\s+longer)(?![\w'’])",
+                     re.IGNORECASE)
+_UNDO_RE = re.compile(
+    r"\b(?:oubli\w*|effac\w*|supprim\w*|retir\w*|annul\w*|arr[êe]t\w*|cess\w*|forget\w*|"
+    r"delete\w*|remove\w*|stop\w*|quit\w*)",
+    re.IGNORECASE,
+)
+
+
+def asked_reply_language(sentence: str, question: bool = False) -> Optional[str]:
+    """
+    Code de la langue de réponse qu'une phrase en français ou en anglais demande à
+    l'IA, pour la suite ou pour cette réponse (« Désormais, réponds-moi toujours en
+    espagnol » → "es", « Explique-moi en anglais ce qu'est… » → "en"), ou None.
+    question : la phrase finit par « ? » ; seule une demande polie compte alors (« Tu
+    peux me répondre en anglais ? »).
+
+    Faite pour un fait retenu, reply_language lisait une langue dans ce qui n'en demande
+    pas : « Tu m'as répondu en anglais, je veux du français » ("en"), « Est-ce que tu
+    sais écrire en chinois ? », « Oublie que tu dois me répondre en anglais », « Chez
+    moi, on parle en arabe ». Ici, le verbe demande : à l'impératif en tête de phrase
+    ou après une virgule, après « tu dois », « je veux que tu », « can you », ou avec
+    « désormais ». « Pas », « plus », « not » juste avant écartent cette langue-là
+    (« Réponds-moi en français, pas en anglais » → "fr").
+    """
+    sentence = sentence or ""
+    for pattern in (_REPLY_LANGUAGE_RE, _TELL_IN_RE):
+        for match in pattern.finditer(sentence):
+            code = _LANGUAGE_CODES.get(_normalize(match.group("language")))
+            if not code:
+                continue
+            before = sentence[:match.start()]
+            clause = before.rsplit(",", 1)[-1]
+            if _UNDO_RE.search(clause) or _NOT_RE.search(
+                    " ".join(clause.split()[-3:] + [match.group(0)])):
+                continue
+            verb = re.match(r"\w+", match.group(0)).group(0)
+            if question:
+                asked = bool(_POLITELY_RE.search(before))
+            else:
+                asked = bool(
+                    (_IMPERATIVE_WORD_RE.fullmatch(verb) and _BEFORE_AN_IMPERATIVE_RE.search(before))
+                    or _ASKING_YOU_RE.search(before) or _POLITELY_RE.search(before)
+                    or (_FROM_NOW_ON_RE.search(sentence) and _YOU_RE.search(clause)
+                        and not _PAST_WORD_RE.fullmatch(verb)))
+            if asked:
+                return code
+    return None
+
+
 def reply_language(text: str) -> Optional[str]:
     """
     Code de la langue de réponse que le fait impose à l'IA (« tu dois me

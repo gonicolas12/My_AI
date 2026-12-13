@@ -375,6 +375,84 @@ def test_language_instruction_from_memory_wins(kb):
     )
 
 
+def test_a_new_language_instruction_is_followed_from_its_own_turn(kb):
+    """Sans « retiens », la consigne n'est lue que pendant la réponse : avec « tu dois
+    toujours me répondre en anglais » en mémoire, « Désormais, réponds-moi toujours en
+    espagnol » recevait « Your instructions ask me to reply to you in English » (vrai
+    my_ai, dans le chat), et seul le tour suivant venait en espagnol."""
+    kb.add_fact("general", key="tu dois toujours me répondre en anglais",
+                value="tu dois toujours me répondre en anglais")
+    kb.add_fact("general", key="Mon chat s'appelle Félix", value="Mon chat s'appelle Félix")
+    engine = _engine(kb)
+
+    engine.process_query_stream(
+        "Désormais, réponds-moi toujours en espagnol.", on_token=lambda _t: None)
+
+    system = engine.local_ai.local_llm.streamed_systems[0]
+    assert "Responde siempre en español." in system
+    assert "Always respond in English." not in system
+    assert "the user asked you to reply to them in Spanish" in system
+    # La consigne d'avant n'est plus montrée pour ce tour ; le reste de la mémoire, si
+    assert "répondre en anglais" not in system
+    assert "Félix" in system
+    assert engine.local_ai.local_llm.streamed_prompts[0] == (
+        "Désormais, réponds-moi toujours en espagnol.\n\n(Responde siempre en español.)")
+    # Un autre message suit la mémoire, tant qu'elle n'a pas changé
+    assert engine._language_instruction("Quelle heure est-il ?") == "Always respond in English."
+
+
+@pytest.mark.parametrize(
+    ("message", "language"),
+    [
+        ("Désormais, réponds-moi toujours en espagnol.", "es"),
+        ("Réponds-moi en anglais à partir de maintenant.", "en"),
+        ("Tu dois toujours me répondre en anglais.", "en"),
+        ("Je veux que tu me répondes en espagnol.", "es"),
+        ("Désormais, tu me réponds en espagnol.", "es"),
+        ("From now on, answer me in Spanish.", "es"),
+        ("Always reply in German, please.", "de"),
+        ("I want you to answer in Italian.", "it"),
+        # Pour cette seule réponse aussi, et poliment
+        ("Écris-moi un court poème en anglais.", "en"),
+        ("Réponds en italien : quelle est la capitale de la France ?", "it"),
+        ("Explique-moi en anglais, en trois phrases, ce qu'est une base vectorielle.", "en"),
+        ("Tu peux me répondre en anglais ?", "en"),
+        ("Réponds-moi en français, pas en anglais.", "fr"),
+        ("Tu m'as répondu en anglais, réponds en français.", "fr"),
+        # Une question, ce qui a été fait, ce qui défait une consigne, ce qui ne
+        # s'adresse pas à l'IA, ce qui ne nomme pas la langue de la réponse
+        ("Est-ce que tu sais écrire en chinois ?", None),
+        ("Tu m'as répondu en anglais, je veux du français.", None),
+        ("Tu me réponds toujours en anglais, c'est agaçant.", None),
+        ("Oublie que tu dois toujours me répondre en anglais.", None),
+        ("Ne me réponds plus en anglais.", None),
+        ("Tu ne dois plus me répondre en anglais.", None),
+        ("Stop answering in English.", None),
+        ("You must not answer in English.", None),
+        ("Chez moi, on parle en arabe.", None),
+        ("Je parle en anglais au travail.", None),
+        ("Tu dois me répondre en détail.", None),
+        ("Dis-moi comment on dit pomme en anglais.", None),
+        ("Traduis « réponds-moi en anglais » en espagnol.", None),
+        ("Quelle est la capitale de l'Italie ?", None),
+    ],
+)
+def test_the_reply_language_a_message_asks_for(kb, message, language):
+    assert _engine(kb)._message_reply_language(message) == language  # pylint: disable=protected-access
+
+
+def test_a_language_asked_for_one_reply_does_not_change_the_next(kb):
+    """« Écris-moi un court poème en anglais. » : en anglais, comme demandé ; le
+    message d'après reprend la langue détectée."""
+    engine = _engine(kb)
+
+    # pylint: disable=protected-access
+    assert engine._language_instruction("Écris-moi un court poème en anglais.") == (
+        "Always respond in English.")
+    assert engine._reminded_language("Écris-moi un court poème en anglais.") == "en"
+    assert engine._language_instruction("Merci, et un autre ?") == "Réponds toujours en français."
+
+
 def test_english_question_is_reminded_to_be_answered_in_english(kb, ollama):
     ollama.replies.append("The capital of Italy is Rome.")
     engine = _detecting(_engine(kb), "en")
