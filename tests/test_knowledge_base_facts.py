@@ -250,6 +250,25 @@ def test_facts_about_the_assistant_are_recognized(value, for_assistant):
         ("Mon chat te ressemble", "es", False),
         ("Je m'appelle Camille", "es", False),
         ("Tu t'appelles Jarvis", "es", True),
+        # Une consigne à l'impératif, sans « tú » ni « du » : gardée dans ses mots, elle
+        # passait pour un fait sur lui
+        ("Rispondimi sempre in inglese", None, True),
+        ("Nenn mich ab jetzt Nico", None, True),
+        ("Noem mij vanaf nu Sam", None, True),
+        ("Seja sempre breve nas respostas", None, True),
+        ("Всегда называй меня Саша", None, True),
+        ("以后叫我小李", None, True),
+        ("これからは英語で答えてください", None, True),
+        ("앞으로 나를 민수라고 불러 줘", None, True),
+        ("ناديني دائما باسم سامي", None, True),
+        ("Chiamami Giulia", "it", True),
+        # Ce qu'un autre lui dit, ce qu'il fait dans une langue : des faits sur lui
+        ("Mi madre siempre me habla en inglés", None, False),
+        ("Mio marito mi chiama sempre Giuli", None, False),
+        ("Ich spreche mit meinen Kindern immer Englisch", None, False),
+        ("Я всегда говорю с мамой по-русски", None, False),
+        ("我每天用英语工作", None, False),
+        ("私は毎日英語で仕事をしています", None, False),
     ],
 )
 def test_facts_about_the_assistant_in_the_other_languages(value, language, for_assistant):
@@ -276,6 +295,21 @@ def test_is_about_assistant_forwards_the_language_of_the_turn():
          "The user asked you: « tu dois toujours me répondre en anglais »"),
         # Fait sur l'utilisateur : à la troisième personne
         ("je m'appelle Nicolas", "L'utilisateur s'appelle Nicolas"),
+        # Dans les dix autres langues, une consigne dans ses mots est citée comme sa
+        # demande, à la première personne : nue, « mich » ne renvoyait plus à lui
+        ("Nenn mich ab jetzt Nico",
+         "The user asked you, speaking of themselves in the first person: «"
+         " Nenn mich ab jetzt Nico »"),
+        ("Rispondimi sempre in inglese",
+         "The user asked you, speaking of themselves in the first person: «"
+         " Rispondimi sempre in inglese »"),
+        ("以后叫我小李",
+         "The user asked you, speaking of themselves in the first person: «"
+         " 以后叫我小李 »"),
+        # Ce qui ne demande rien reste comme avant
+        ("Du heißt Jarvis", "Du heißt Jarvis"),
+        ("Mi madre siempre me habla en inglés",
+         "The user told you: « Mi madre siempre me habla en inglés »"),
     ],
 )
 def test_fact_for_prompt(value, shown):
@@ -296,6 +330,22 @@ def test_fact_for_prompt(value, shown):
         ("j'habite en France", None),
         ("tu dois me répondre en détail", None),
         ("tu t'appelles Jarvis", None),
+        # Dans les dix autres langues, la consigne gardée dans ses mots
+        ("Rispondimi sempre in inglese", "en"),
+        ("Escríbeme siempre en inglés", "en"),
+        ("Antworte mir ab jetzt immer auf Deutsch", "de"),
+        ("Responda-me sempre em português", "pt"),
+        ("Spreek voortaan Frans met mij", "fr"),
+        ("Отныне отвечай мне только на русском", "ru"),
+        ("从现在开始，请用中文回答我", "zh"),
+        ("これからは英語で答えてください", "en"),
+        ("앞으로는 영어로 대답해 줘", "en"),
+        ("أجبني دائما بالإنجليزية", "en"),
+        # Ce qu'il fait lui-même dans une langue, ou ce qu'un autre lui dit
+        ("Mi madre siempre me habla en inglés", None),
+        ("Respondo sempre aos clientes em inglês", None),
+        ("我每天用英语工作", None),
+        ("Llámame Nico de ahora en adelante", None),
     ],
 )
 def test_reply_language_instructions_are_recognized(value, language):

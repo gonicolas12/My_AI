@@ -45,7 +45,8 @@ from core.knowledge_base_manager import (
     names_a_skill,
     project_name,
 )
-from core.memory_languages import Part, is_request, message_parts, says_lasting, word_count
+from core.memory_languages import (Part, gives_an_instruction, is_request, message_parts,
+                                   says_lasting, word_count)
 from utils.text_fold import fold
 
 logger = logging.getLogger(__name__)
@@ -215,7 +216,9 @@ _PART_RE = re.compile(r"[.!?;:,()\[\]«»\"“”\n]+|\s(?:et|mais|car|donc|qui|
 # _same_root), ou le même sens dans la façon de répondre (_SAME_MEANING : « answer »,
 # « répondre »). Un détail qu'il invente (« en français », ajouté à « réponses
 # courtes ») ne passe pas, ni ce qu'il dit d'un autre (« Ma femme me parle toujours en
-# italien »)
+# italien »). Sur le vrai my_ai, deux listes de faits par message : 32 consignes
+# durables gardées sur 32 (11 avant), 35 sur 40 dans des tournures écrites à part (15
+# avant) ; demandes du moment, faits et messages sans rien à retenir comme avant
 _FRAME_WORDS = frozenset(content_words(
     "dois doit devras devrais toujours jamais désormais dorénavant plus chaque fois "
     "maintenant partir aujourd'hui manière façon forme sous"))
@@ -619,15 +622,17 @@ def _instruction_for_now(fact: str, now: str, elsewhere: bool) -> bool:
     recopiée (« donne-moi la recette des crêpes en version très courte ») ? Pas un nom
     tiré d'une tâche (« tu t'appelles Jarvis, et raconte-moi une blague »), qui vaut
     d'office au-delà du message. Dans les dix autres langues, seulement les tournures d'une
-    consigne (_INSTRUCTION_RE) : ce qu'il dit de lui y est souvent écrit à la deuxième
-    personne, et ses mots le reprennent ensuite (_in_his_words).
+    consigne (_INSTRUCTION_RE), ou une consigne dans ses mots (gives_an_instruction :
+    « respóndeme en inglés », recopié de « Respóndeme en inglés: ¿cuántos habitantes tiene
+    Madrid? ») : ce qu'il dit de lui y est souvent écrit à la deuxième personne, et ses
+    mots le reprennent ensuite (_in_his_words).
     """
     if now == "tâche" and _NAME_RE.search(fact):
         return False
     if _REQUEST_FACT_RE.match(fold(fact)) or (elsewhere and is_request(fact)):
         return True
     if elsewhere:
-        return bool(_INSTRUCTION_RE.match(fact))
+        return bool(_INSTRUCTION_RE.match(fact)) or gives_an_instruction(fact)
     return is_assistant_fact(fact)
 
 

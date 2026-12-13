@@ -1983,8 +1983,13 @@ def test_a_request_for_this_answer_in_another_language_keeps_nothing(kb):
     anglais » de « Explícame en inglés, en tres frases, qué es una base de datos
     vectorial. », et les parties du message en faisaient « qué es una base de datos
     vectorial », retenu ; « Descreva em inglês, em três frases, o que é um buraco negro. »
-    était retenu en entier. Une consigne dite durable reste, avec ses mots."""
+    était retenu en entier. Une consigne dite durable reste, avec ses mots. Le vrai modèle
+    gardait aussi « respóndeme en inglés », recopié du message, et « 用英语给我写一首短诗 »
+    (« écris-moi un court poème en anglais ») était retenu de ses mots."""
     reader = _Reader({
+        "Respóndeme en inglés: ¿cuántos habitantes tiene Madrid?": (
+            ["respóndeme en inglés"], []),
+        "用英语给我写一首短诗。": (["tu dois toujours me tutoyer"], []),
         "Explícame en inglés, en tres frases, qué es una base de datos vectorial.": (
             ["tu dois toujours me répondre en anglais"], []),
         # Le « du » de l'allemand, dans la phrase française du modèle
@@ -2011,6 +2016,62 @@ def test_a_request_for_this_answer_in_another_language_keeps_nothing(kb):
     assert [fact["value"] for fact in kb.get_all_facts()] == ["Respóndeme siempre en español"]
     assert [message for message, _said, _facts in reader.part_calls] == [
         "Respóndeme siempre en español, ¿vale?"]
+
+
+@pytest.mark.parametrize(
+    ("message", "read", "chosen", "kept", "code", "language"),
+    [
+        # Ouverte comme une demande (« Escríbeme », « Nenn »), ou fermée (« …てください »,
+        # « …해 줘 ») : ses parties n'en disaient rien, et rien n'était retenu
+        ("Escríbeme siempre en inglés, por favor.", "tu dois toujours m'écrire en anglais",
+         [[1]], "Escríbeme siempre en inglés", "es", "en"),
+        ("Nenn mich ab jetzt Nico.", "tu dois m'appeler Nico", None,
+         "Nenn mich ab jetzt Nico", "de", None),
+        ("これからは英語で答えてください。", "tu dois toujours répondre en anglais", None,
+         "これからは英語で答えてください", "ja", "en"),
+        ("앞으로는 영어로 대답해 줘.", "tu dois toujours répondre en anglais", None,
+         "앞으로는 영어로 대답해 줘", "ko", "en"),
+        # Retenue, mais rangée avec les faits sur lui, sans langue imposée
+        ("Rispondimi sempre in inglese.", "tu dois toujours me répondre en anglais", None,
+         "Rispondimi sempre in inglese", "it", "en"),
+        ("Отныне отвечай мне только на русском.", "tu dois toujours me répondre en russe",
+         None, "Отныне отвечай мне только на русском", "ru", "ru"),
+        ("以后叫我小李。", "tu dois m'appeler Xiao Li", None, "以后叫我小李", "zh", None),
+        ("من الآن فصاعدا، أجبني دائما بالإنجليزية.", "tu dois toujours me répondre en anglais",
+         [[2]], "أجبني دائما بالإنجليزية", "ar", "en"),
+    ],
+)
+def test_a_lasting_instruction_in_another_language_is_kept_as_an_instruction(
+        kb, message, read, chosen, kept, code, language):
+    """Dans les dix autres langues, le vrai modèle lisait une consigne durable (« tu dois
+    toujours m'écrire en anglais ») ; ce qui est retenu, ses mots, ne passait pas pour une
+    consigne : rangé avec les faits sur lui, sans langue de réponse imposée, quand il était
+    retenu. Banc de 20 consignes dans les dix langues, deux lectures chacune : 2 retenues
+    comme des consignes sur 40."""
+    reader = _Reader({message: ([read], [])}, parts={message: chosen} if chosen else None)
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    memory.update(message, (), _READER_LLM, False)
+
+    assert [fact["value"] for fact in kb.get_all_facts()] == [kept]
+    assert KnowledgeBaseManager.is_about_assistant(kb.get_all_facts()[0], code) is True
+    assert reply_language(kept) == language
+
+
+def test_an_instruction_kept_in_another_language_sets_the_reply_language(kb):
+    """« Rispondimi sempre in inglese », gardé dans ses mots, n'imposait aucune langue :
+    la réponse suivait celle du message, et la consigne était rangée avec les faits sur
+    l'utilisateur."""
+    kb.remember("Rispondimi sempre in inglese", source="conversation", scope="chat")
+    kb.remember("Mio marito mi chiama sempre Giuli", source="conversation", scope="chat")
+    engine = _engine(kb)
+
+    # pylint: disable=protected-access
+    assert engine._language_instruction("Ciao, come stai oggi?") == "Always respond in English."
+    block = engine._knowledge_base_context("Ciao, come stai oggi?")
+    instructions = block.split("User's instructions for you")[1].split("About the user")[0]
+    assert "Rispondimi sempre in inglese" in instructions
+    assert "Giuli" in block.split("About the user")[1]
 
 
 def test_a_fact_already_in_his_words_stays(kb):
