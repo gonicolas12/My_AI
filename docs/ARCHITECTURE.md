@@ -521,10 +521,16 @@ conversation Code (ChatMemoryReader, le modèle du chat, ses propres consignes) 
 │   un skill qui m'aide à… ») n'est pas lu (names_a_skill) : ce qu'il demande
 │   va dans le skill. Ce qui vient de ce
 │   qu'il cherche (« je cherche un roman en espagnol pour ma sœur ») n'est
-│   pas retenu, même sans « ? » (_from_a_search). Dans les dix autres langues
+│   pas retenu, même sans « ? » (_from_a_search). Un message qui ne fait que
+│   remercier, complimenter ou acquiescer (« merci, c'était très clair »,
+│   « Obrigado, foi muito claro! ») n'est pas lu (_only_thanks,
+│   memory_languages.says_thanks), et ce qui vient d'un remerciement n'est
+│   pas retenu (_from_thanks). Dans les dix autres langues
 │   (message_language), deux mots suffisent, et ce qui est retenu est repris
 │   des parties du message qui disent (memory_languages.message_parts : ni sa
-│   question, ni une autre demande, ni ce qu'il cherche), la seule ou celles
+│   question, ni une autre demande, ni ce qu'il cherche, ni un remerciement),
+│   la seule (une politesse à côté ne compte pas : « Obrigado! Moro em
+│   Lisboa. ») ou celles
 │   que le modèle désigne (ChatMemoryReader.parts) : aux consignes françaises,
 │   il traduisait le fait, qui ne venait plus de l'utilisateur (_in_his_words).
 │   Une consigne qu'une phrase dit durable y compte comme ce qu'il dit, même
