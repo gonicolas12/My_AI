@@ -515,6 +515,41 @@ def test_instructions_come_before_the_facts_about_the_user(kb):
             "only, in the second person. Never copy these lines") in block
 
 
+def test_the_name_to_call_them_is_read_as_their_name(kb):
+    """« Comment je m'appelle ? », avec « Appelle-moi Nico désormais » et « J'habite à
+    Lyon » en mémoire, recevait « Je m'appelle My_AI » : la consigne était réécrite
+    « Appelle-l'utilisateur Nico désormais », sans l'exemple qui dit quel nom donner."""
+    kb.add_fact("general", key="Appelle-moi Nico désormais.", value="Appelle-moi Nico désormais.")
+    kb.add_fact("general", key="J'habite à Lyon.", value="J'habite à Lyon.")
+
+    block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
+
+    about_user = block.split("About the user:", 1)[1].split("STRICT rules")[0]
+    assert "- [general] L'utilisateur veut que tu l'appelles Nico\n" in about_user
+    assert "- [general] L'utilisateur habite à Lyon." in about_user
+    assert "Appelle-l'utilisateur" not in block
+    assert "- Example 3: 'comment je m'appelle ?' → 'Tu t'appelles...'" in block
+
+
+@pytest.mark.parametrize(
+    ("fact", "third_example"),
+    [
+        # Seul aussi, avec la forme que garde le lecteur de mémoire
+        ("appelle-moi Nico", True),
+        ("Call me Nico from now on.", True),
+        # Une consigne qui ne parle que de l'IA ne dit rien de son nom à lui
+        ("tu t'appelles Jarvis", False),
+        ("j'habite à Lyon", False),
+    ],
+)
+def test_the_name_to_call_them_alone_gets_the_third_example(kb, fact, third_example):
+    kb.add_fact("general", key=fact, value=fact)
+
+    block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
+
+    assert ("- Example 3:" in block) is third_example
+
+
 def test_without_an_instruction_there_is_no_third_example(kb):
     kb.add_fact("general", key="je m'appelle Camille", value="je m'appelle Camille")
 

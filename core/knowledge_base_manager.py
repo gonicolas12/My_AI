@@ -223,6 +223,29 @@ def message_language(text: str) -> str:
     return code if code in memory_languages.LANGUAGES else ""
 
 
+def name_to_call_them(text: str) -> Optional[str]:
+    """
+    Le nom qu'il veut qu'on lui donne, tel que le modèle doit le lire : « Appelle-moi
+    Nico désormais » → « L'utilisateur veut que tu l'appelles Nico », « Call me Nico from
+    now on » → « The user wants you to call them Nico ». None si le fait ne le dit pas
+    (un nom a sa majuscule : « appelle-moi demain » n'en donne pas), ou dit autre chose
+    de lui (« appelle-moi Nico et tutoie-moi »).
+
+    Réécrit « Appelle-l'utilisateur Nico désormais », avec « J'habite à Lyon », il
+    faisait répondre « Je m'appelle My_AI » à « Comment je m'appelle ? ». Le « désormais »
+    gardé, la réponse juste revenait moins souvent que sans lui.
+    """
+    call = _CALL_ME_RE.match(text)
+    if not call:
+        return None
+    name = _CALL_ME_TAIL_RE.sub("", call.group("name"))
+    if not name or not name[0].isupper() or _FIRST_PERSON_RE.search(name):
+        return None
+    if call.group("french"):
+        return f"L'utilisateur veut que tu l'appelles {name}"
+    return f"The user wants you to call them {name}"
+
+
 def user_fact_for_prompt(text: str) -> str:
     """
     Un fait tel que le modèle doit le lire, à la troisième personne s'il est
@@ -239,6 +262,9 @@ def user_fact_for_prompt(text: str) -> str:
     faisait convertir par les règles du français (« Ma sorella si chiama Giulia » →
     « L'utilisateur : sa sorella si chiama Giulia »).
     """
+    called = name_to_call_them(text)  # avant la langue : « call me Nico » passait pour de l'italien
+    if called:
+        return called
     if message_language(text):
         return f"The user told you: « {text} »"
     if not _FIRST_PERSON_RE.search(text):
@@ -265,6 +291,24 @@ _YOU_SUBJECT_RE = re.compile(r"(?<![\w'’])(?:tu|you)\b", re.IGNORECASE)
 _I_SUBJECT_RE = re.compile(r"(?i:(?<![\w'’])(?:je\b|j['’]))|(?<![\w'’])I\b")
 # Sans sujet : « ton nom est Jarvis », « your name is Jarvis »
 _YOUR_RE = re.compile(r"(?<![\w'’])(?:ton|ta|tes|toi|tien(?:ne)?s?|your|yours)\b", re.IGNORECASE)
+# Une consigne à l'impératif, dans ses mots, sans « tu » ni « je » : « Appelle-moi Nico
+# désormais », « Tutoie-moi », « Call me Nico from now on ». Le lecteur de mémoire la
+# garde parfois ainsi (« appelle-moi Nico »)
+_FROM_NOW_ON = (r"(?:d[ée]sormais|dor[ée]navant|[àa]\s+partir\s+de\s+maintenant|maintenant"
+                r"|toujours|s['’]il\s+te\s+pla[îi]t|stp|please|always|from\s+now\s+on|now)")
+_IMPERATIVE_LEAD = r"^\s*(?:" + _FROM_NOW_ON + r"[\s,]*)*"
+_IMPERATIVE_FACT_RE = re.compile(
+    _IMPERATIVE_LEAD + r"(?:[^\W\d_]+-(?:moi|nous)(?![\w'’-])"
+    r"|(?:call|answer|reply|respond|speak|talk|write|address)\s+(?:me|us)\b)",
+    re.IGNORECASE,
+)
+# Parmi elles, le nom qu'il veut qu'on lui donne : « Appelle-moi Nico désormais »
+_CALL_ME_RE = re.compile(
+    _IMPERATIVE_LEAD + r"(?:(?P<french>appelle-moi)|call\s+me)\s+(?P<name>[^\W\d_].*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+# Ce qui suit le nom sans rien en dire : « Nico désormais. », « Nico from now on »
+_CALL_ME_TAIL_RE = re.compile(r"(?:[\s,]+" + _FROM_NOW_ON + r")*[\s.!]*$", re.IGNORECASE)
 
 
 # Les mêmes mots dans les dix autres langues de My_AI : ceux de la deuxième personne
@@ -654,6 +698,9 @@ def spoken_to_user(text: str) -> Optional[str]:
     telles quelles. None si le fait ne parle ni de l'un ni de l'autre, ou si
     une forme n'est pas reconnue.
     """
+    # « Appelle-moi Nico » devenait « appelle-toi Nico », « call me Nico » « call te Nico »
+    if _IMPERATIVE_FACT_RE.search(text):
+        return None
     if _written_in_english(text):
         convert = _english_spoken_to_user
     elif _FRENCH_PERSON_RE.search(text):
@@ -1880,6 +1927,11 @@ class KnowledgeBaseManager:
     def is_about_assistant(cls, fact: Dict, language: Optional[str] = None) -> bool:
         """Le fait est-il une consigne pour l'IA (voir is_assistant_fact) ?"""
         return is_assistant_fact(cls._fact_text(fact), language)
+
+    @classmethod
+    def gives_their_name(cls, fact: Dict) -> bool:
+        """Le fait dit-il comment l'appeler (name_to_call_them) ?"""
+        return name_to_call_them(cls._fact_text(fact)) is not None
 
     @classmethod
     def prompt_text(cls, fact: Dict) -> str:

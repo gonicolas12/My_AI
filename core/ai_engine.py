@@ -3193,7 +3193,12 @@ Que voulez-vous que je fasse pour vous ?""",
                 f"- Example 1: {examples['example_1']}\n"
                 f"- Example 2: {examples['example_2']}"
             )
-            if about_user and for_assistant:
+            # Aussi quand il a dit comment l'appeler : avec « Appelle-moi Nico désormais » et
+            # « J'habite à Lyon », « Comment je m'appelle ? » recevait « Je m'appelle My_AI »
+            # (requête du vrai chat rejouée : 2 réponses justes sur 16 ; 15 ainsi, mais 4
+            # avec la seule réécriture « L'utilisateur veut que tu l'appelles Nico »)
+            if (about_user and for_assistant) or any(
+                    kb.gives_their_name(fact) for fact in about_user):
                 block += f"\n- Example 3: {examples['example_3']}"
 
         memorized = getattr(self, "_turn_memorized", None)

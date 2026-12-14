@@ -23,6 +23,7 @@ from core.knowledge_base_manager import (
     is_assistant_fact,
     is_only_remember_request,
     memorization_confirmation,
+    name_to_call_them,
     remember_block,
     reply_language,
     spoken_to_user,
@@ -306,7 +307,13 @@ def test_is_about_assistant_forwards_the_language_of_the_turn():
         ("以后叫我小李",
          "The user asked you, speaking of themselves in the first person: «"
          " 以后叫我小李 »"),
+        # Le nom qu'il veut qu'on lui donne : « Appelle-moi Nico désormais » devenait
+        # « Appelle-l'utilisateur Nico désormais »
+        ("Appelle-moi Nico désormais.", "L'utilisateur veut que tu l'appelles Nico"),
+        ("désormais, appelle-moi Nico", "L'utilisateur veut que tu l'appelles Nico"),
+        ("Call me Nico from now on.", "The user wants you to call them Nico"),
         # Ce qui ne demande rien reste comme avant
+        ("Ma mère m'appelle Nico.", "The user told you: « Ma mère m'appelle Nico. »"),
         ("Du heißt Jarvis", "Du heißt Jarvis"),
         ("Mi madre siempre me habla en inglés",
          "The user told you: « Mi madre siempre me habla en inglés »"),
@@ -316,6 +323,29 @@ def test_fact_for_prompt(value, shown):
     """« Retiens que tu t'appelles Jarvis » était confirmé par « C'est noté :
     tu t'appelles Jarvis », présenté comme un fait sur l'utilisateur."""
     assert fact_for_prompt(value) == shown
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("appelle-moi Nico", "L'utilisateur veut que tu l'appelles Nico"),
+        # Court, « call me Nico » passait pour de l'italien et restait cité
+        ("call me Nico", "The user wants you to call them Nico"),
+        ("À partir de maintenant, appelle-moi Monsieur Dupont",
+         "L'utilisateur veut que tu l'appelles Monsieur Dupont"),
+        # Ce qui suit le nom sans rien en dire est laissé : le « désormais » gardé, la
+        # réponse juste à « Comment je m'appelle ? » revenait moins souvent
+        ("appelle-moi Jean-Pierre désormais.", "L'utilisateur veut que tu l'appelles Jean-Pierre"),
+        ("call me Nico from now on, please!", "The user wants you to call them Nico"),
+        # Un nom a sa majuscule : ce n'en est pas un
+        ("appelle-moi demain", None),
+        ("call me back", None),
+        ("Appelle-moi Nico et tutoie-moi", None),
+        ("je m'appelle Nico", None),
+    ],
+)
+def test_name_to_call_them(value, shown):
+    assert name_to_call_them(value) == shown
 
 
 @pytest.mark.parametrize(
@@ -410,6 +440,10 @@ def test_spoken_to_user(value, spoken):
         # « me » existe dans les deux langues : c'est bien de l'anglais
         ("you must always call me Nico", "Noted: I must always call you Nico."),
         ("La réunion d'équipe est le mardi", None),
+        # Une consigne à l'impératif n'a pas de confirmation sûre : « C'est noté :
+        # appelle-toi Nico. », « C'est noté : call te Nico. »
+        ("appelle-moi Nico", None),
+        ("call me Nico", None),
     ],
 )
 def test_memorization_confirmation_in_the_language_of_the_fact(value, confirmation):
