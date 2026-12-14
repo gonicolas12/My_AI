@@ -493,6 +493,33 @@ def test_english_question_gets_the_rule_examples_in_english(kb, ollama):
     assert "REPLY LANGUAGE" not in french
 
 
+@pytest.mark.parametrize(
+    ("fact", "question", "language"),
+    [
+        ("Chiamami Giulia, d'ora in poi.", "Come mi chiamo?", "Italian"),
+        ("Llámame Nico de ahora en adelante.", "¿Cómo me llamo?", "Spanish"),
+        ("Меня зовут Саша", "Как меня зовут?", "Russian"),
+        ("我叫小李", "我叫什么名字？", "Chinese"),
+    ],
+)
+def test_a_question_in_another_language_gets_the_rule_examples_in_english(
+        kb, fact, question, language):
+    """« Come mi chiamo? », avec « Chiamami Giulia, d'ora in poi » en mémoire, recevait
+    « Je m'appelle Giulia, comme tu l'as demandé » : les exemples des règles étaient en
+    français, la langue par défaut, et le vrai modèle recopiait leur « Je m'appelle… »."""
+    kb.add_fact("general", key=fact, value=fact)
+    engine = _detecting(_engine(kb), "fr")
+
+    block = engine._knowledge_base_context(question)  # pylint: disable=protected-access
+
+    assert "(« Your name is… » → « My name is… »)" in block
+    assert "« Who am I? », « What's my name? »" in block
+    assert "Je m'appelle" not in block
+    assert "Tu t'appelles" not in block
+    # La langue de sa question, rappelée en fin de bloc
+    assert f"REPLY LANGUAGE: the user is writing to you in {language}." in block
+
+
 def test_instructions_come_before_the_facts_about_the_user(kb):
     # « Comment je m'appelle ? » recevait « Je m'appelle Jarvis » : les faits sur
     # l'utilisateur passent après les consignes, et un exemple dit quel nom donner
