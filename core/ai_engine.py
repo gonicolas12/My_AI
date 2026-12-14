@@ -3108,7 +3108,14 @@ Que voulez-vous que je fasse pour vous ?""",
         # confirmation n'a pas d'exemple en français, et la langue est rappelée
         request = None if language or english_message else self._request_language(query)
         reply = "en" if english_message else language or request or self._default_language()
-        examples = self._MEMORY_RULE_EXAMPLES["fr" if reply == "fr" else "en"]
+        # Les exemples en français pour un message en français seulement. Pour « Come mi
+        # chiamo? », avec « Chiamami Giulia, d'ora in poi » en mémoire, le vrai modèle
+        # recopiait leur « Je m'appelle… » : « Je m'appelle Giulia, comme tu l'as demandé »
+        # (mêmes requêtes rejouées 16 fois en es, it, de, pt, ru : en français 14 réponses
+        # sur 80, aucune avec les exemples en anglais ; langue et personne justes 43 → 66)
+        other_language = request or message_language(query)
+        examples = self._MEMORY_RULE_EXAMPLES[
+            "fr" if reply == "fr" and not other_language else "en"]
 
         block = ""
         if facts:
@@ -3280,7 +3287,8 @@ Que voulez-vous que je fasse pour vous ?""",
         moro? » → « Tu vis à Lisboa » (portugais, néerlandais, chinois, japonais,
         arabe : 17 réponses sur 80). Et ses mots à la première personne, dans sa
         question comme dans ses faits, ne passaient pas à la deuxième : « Hoe heet mijn
-        zoon? » → « Mijn zoon heet Daan » (les exemples des règles sont en français).
+        zoon? » → « Mijn zoon heet Daan » (les exemples des règles étaient en français ;
+        ils sont en anglais pour ces langues depuis, voir _knowledge_base_context).
         Les exemples d'ici ne parlent ni de famille, ni de ville, ni de métier : sonde
         de 4 questions dans les dix langues, 2 passages, 51 réponses justes sur 80
         avant, 73 ainsi (lot écrit ensuite, sœur, chat, instrument : 57, puis 64). Un
