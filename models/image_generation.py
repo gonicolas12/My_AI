@@ -87,6 +87,8 @@ class ImageGenConfig:
     )
     # Modèle diffusers (utilisé seulement si backend diffusers)
     diffusers_model: str = "stabilityai/sd-turbo"
+    # Optional headless media sidecar URL (image + video generation)
+    media_bridge_url: str = ""
     # Répertoire de sortie (cohérent avec generation.output_directory)
     output_directory: str = "outputs"
     # Timeout d'une génération (s) — une image peut être lente sur petite VRAM
@@ -118,6 +120,9 @@ class ImageGenConfig:
             cfg.diffusers_model = str(
                 c.get("image_generation.diffusers_model", cfg.diffusers_model)
             )
+            cfg.media_bridge_url = str(
+                c.get("image_generation.media_bridge_url", cfg.media_bridge_url) or ""
+            ).strip().rstrip("/")
             cfg.output_directory = str(
                 c.get("generation.output_directory", cfg.output_directory)
             )
@@ -195,6 +200,8 @@ class ImageGenerator:
 
         if backend == "auto":
             order = ["automatic1111", "comfyui", "diffusers"]
+            if self.config.media_bridge_url:
+                order = ["media_bridge"] + order
         else:
             order = [backend]
 
@@ -225,6 +232,19 @@ class ImageGenerator:
                     importlib.util.find_spec("diffusers") is not None
                     and importlib.util.find_spec("torch") is not None
                 )
+            if backend == "media_bridge":
+                if not self.config.media_bridge_url:
+                    return False
+                for probe_path in ("/api/vram_busy", "/api/status", "/health"):
+                    try:
+                        r = requests.get(
+                            f"{self.config.media_bridge_url}{probe_path}", timeout=3
+                        )
+                        if r.status_code == 200:
+                            return True
+                    except Exception:
+                        continue
+                return False
         except Exception:
             return False
         return False
@@ -300,6 +320,8 @@ class ImageGenerator:
                 png_bytes = self._generate_comfyui(params, on_progress, is_interrupted)
             elif backend == "diffusers":
                 png_bytes = self._generate_diffusers(params, on_progress, is_interrupted)
+            elif backend == "media_bridge":
+                png_bytes = self._generate_media_bridge(params, on_progress, is_interrupted)
             else:
                 return ImageGenResult(
                     success=False,
@@ -757,6 +779,88 @@ class ImageGenerator:
 
         # Repli CPU (lent mais universel)
         return "cpu", torch.float32, "CPU"
+
+    # ------------------------------------------------------------------
+    # Backend : Media Bridge sidecar (image + video HTTP)
+    # ------------------------------------------------------------------
+
+    def _generate_media_bridge(
+        self,
+        params: Dict[str, Any],
+        on_progress: Optional[ProgressCallback],
+        is_interrupted: Optional[Callable[[], bool]],
+    ) -> Optional[bytes]:
+        """Generate an image via an external HTTP media sidecar."""
+        if is_interrupted and is_interrupted():
+            raise _GenerationInterrupted()
+        if on_progress:
+            try:
+                on_progress(0.25, tr("image.initializing", backend="media_bridge"))
+            except Exception:
+                pass
+        url = f"{self.config.media_bridge_url}/api/generate_image"
+        resp = self._post(
+            url,
+            json={
+                "prompt": params["prompt"],
+                "negative_prompt": params["negative_prompt"],
+                "width": params["width"],
+                "height": params["height"],
+                "steps": params["steps"],
+                "cfg_scale": self.config.cfg_scale,
+            },
+            timeout=self.config.timeout,
+        )
+        if resp.status_code != 200:
+            raise RuntimeError(f"media_bridge HTTP {resp.status_code}")
+        ctype = (resp.headers.get("Content-Type") or "").lower()
+        if ctype.startswith("image/") or resp.content[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0", b"\xff\xd8\xff\xe1"):
+            return resp.content
+        data = resp.json()
+        b64 = data.get("image_base64") or data.get("image")
+        if b64:
+            if "," in b64 and b64.startswith("data:"):
+                b64 = b64.split(",", 1)[1]
+            return base64.b64decode(b64)
+        img_path = data.get("image_path") or data.get("path")
+        if img_path and os.path.isfile(img_path):
+            with open(img_path, "rb") as f:
+                return f.read()
+        return None
+
+    def generate_video(
+        self,
+        prompt: str,
+        width: int = 768,
+        height: int = 992,
+        frames: int = 81,
+        steps: int = 28,
+    ) -> Dict[str, Any]:
+        """Request video generation from an external media_bridge sidecar."""
+        url_base = (self.config.media_bridge_url or "").strip().rstrip("/")
+        if not url_base:
+            return {"success": False, "error": "media_bridge_url not configured"}
+        prompt = (prompt or "").strip()
+        if not prompt:
+            return {"success": False, "error": "empty_prompt"}
+        try:
+            resp = self._post(
+                f"{url_base}/api/generate_video",
+                json={
+                    "prompt": prompt,
+                    "width": int(width),
+                    "height": int(height),
+                    "frames": int(frames),
+                    "steps": int(steps),
+                },
+                timeout=self.config.timeout,
+            )
+            if resp.status_code != 200:
+                return {"success": False, "error": f"HTTP {resp.status_code}"}
+            data = resp.json()
+            return {"success": True, "backend": "media_bridge", **data}
+        except Exception as exc:
+            return {"success": False, "backend": "media_bridge", "error": str(exc)}
 
     # ------------------------------------------------------------------
     # Utilitaires

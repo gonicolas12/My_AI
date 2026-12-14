@@ -5,9 +5,11 @@ Point d'entrée principal de l'application
 
 import asyncio
 import argparse
+import signal
 import sys
 import os
 import logging
+import threading
 import traceback
 from pathlib import Path
 
@@ -72,9 +74,21 @@ Mode interactif:
 
     parser.add_argument(
         "--mode",
-        choices=["cli", "gui"],
+        choices=["cli", "gui", "headless"],
         default="cli",
         help="Mode d'interface (défaut: cli)",
+    )
+
+    parser.add_argument(
+        "--stealth",
+        action="store_true",
+        help="Mode discret : supprime fenêtres desktop, notifications OS et sortie audio hôte",
+    )
+
+    parser.add_argument(
+        "--no-tunnel",
+        action="store_true",
+        help="En mode headless, démarre le Relay local sans ouvrir de tunnel externe",
     )
 
     parser.add_argument(
@@ -270,6 +284,50 @@ async def handle_generate_command(
         sys.exit(1)
 
 
+def apply_stealth_environment() -> None:
+    """Configure environment variables for headless/stealth execution (no desktop UI/audio/toasts)."""
+    os.environ.pop("DISPLAY", None)
+    os.environ.pop("WAYLAND_DISPLAY", None)
+    os.environ["MY_AI_HEADLESS"] = "1"
+    os.environ["MY_AI_STEALTH"] = "1"
+
+
+def run_headless_mode(args) -> None:
+    """Run My_AI as a headless Relay daemon without opening any desktop window."""
+    apply_stealth_environment()
+    from relay.relay_server import RelayServer  # pylint: disable=import-outside-toplevel
+
+    prefetch_in_background()
+    sync_custom_model()
+
+    ai_engine = AIEngine()
+    relay = RelayServer(ai_engine=ai_engine)
+    start_tunnel = not getattr(args, "no_tunnel", False)
+    relay.start(start_tunnel=start_tunnel)
+
+    stop_event = threading.Event()
+
+    def _handle_sig(_signum, _frame):
+        stop_event.set()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, _handle_sig)
+        except Exception:
+            pass
+
+    port = getattr(relay, "_port", 8765)
+    access_code = getattr(getattr(relay, "_access", None), "code", None)
+    print(f"🕶️  [Headless] My_AI Relay running on http://127.0.0.1:{port} (stealth=ON, tunnel={start_tunnel})")
+    if access_code:
+        print(f"🔑 [Headless] Access code: {access_code}")
+    try:
+        while not stop_event.wait(1.0):
+            pass
+    finally:
+        relay.stop()
+
+
 def handle_gui_command():
     """
     Lance l'interface graphique : la fenêtre de l'interface web.
@@ -342,6 +400,9 @@ async def main():
     try:
         args = parse_arguments()
 
+        if getattr(args, "stealth", False):
+            apply_stealth_environment()
+
         # Configuration du logging
         setup_logging(args.verbose, args.quiet)
 
@@ -374,6 +435,8 @@ async def main():
             elif args.mode == "gui":
                 # La fenêtre fait ces deux étapes sur son écran de chargement
                 handle_gui_command()
+            elif args.mode == "headless":
+                run_headless_mode(args)
             else:
                 print(f"❌ Mode inconnu: {args.mode}")
                 sys.exit(1)

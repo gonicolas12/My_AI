@@ -55,6 +55,11 @@ llm:
     # Timeout d'une requête LLM en secondes — réglable via ⚙️ Réglages
     # (1200 = comportement effectif historique de LocalLLM)
     timeout: 1200
+    # Split-cluster / secondary Ollama routing (opt-in)
+    remote_url: ""
+    remote_num_ctx: 8192
+    keep_alive: "1h"
+    adaptive_thinking: false
     available_models:
       - "llama3.2"
       - "llama3.2:13b"
@@ -194,8 +199,28 @@ image_generation:
   negative_prompt: "lowres, bad anatomy, bad hands, text, error, missing fingers, extra digit, fewer digits, cropped, worst quality, low quality, jpeg artifacts, signature, watermark, blurry"
   # Modèle utilisé uniquement si backend: diffusers
   diffusers_model: "stabilityai/sd-turbo"
+  # Optional headless media sidecar URL (image + video generation)
+  media_bridge_url: ""
   # Timeout d'une génération en secondes (une image peut être lente sur CPU/petite VRAM)
   timeout: 300
+
+# ====================================
+# COMPRESSION DE CONTEXTE & VOIX NEURALE (OPT-IN)
+# ====================================
+context_compression:
+  prime_window:
+    enabled: false  # opt-in deterministic pre-summary compression (0 LLM calls)
+    window_tokens: 4096
+    keep_recent_turns: 4
+    max_evicted_keep: 3
+    head_dim: 32
+    decay: 0.995
+
+voice:
+  tts_backend: "pyttsx3"  # pyttsx3 | auto | kokoro_http | kokoro_local
+  kokoro_url: ""          # Optional zero-VRAM CPU voice sidecar (e.g. http://127.0.0.1:7862)
+  kokoro_voice: "af_heart"
+  kokoro_speed: 1.0
 
 # ====================================
 # INTERFACE UTILISATEUR
