@@ -515,12 +515,58 @@ def test_instructions_come_before_the_facts_about_the_user(kb):
             "only, in the second person. Never copy these lines") in block
 
 
-def test_without_an_instruction_there_is_no_third_example(kb):
-    kb.add_fact("general", key="je m'appelle Camille", value="je m'appelle Camille")
+def test_the_name_to_call_them_is_read_as_their_name(kb):
+    """« Comment je m'appelle ? », avec « Appelle-moi Nico désormais » et « J'habite à
+    Lyon » en mémoire, recevait « Je m'appelle My_AI » : la consigne était réécrite
+    « Appelle-l'utilisateur Nico désormais », sans l'exemple qui dit quel nom donner."""
+    kb.add_fact("general", key="Appelle-moi Nico désormais.", value="Appelle-moi Nico désormais.")
+    kb.add_fact("general", key="J'habite à Lyon.", value="J'habite à Lyon.")
 
     block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
 
-    assert "- Example 2:" in block and "Example 3" not in block
+    about_user = block.split("About the user:", 1)[1].split("STRICT rules")[0]
+    assert "- [general] L'utilisateur veut que tu l'appelles Nico\n" in about_user
+    assert "- [general] L'utilisateur habite à Lyon." in about_user
+    assert "Appelle-l'utilisateur" not in block
+    assert "- Example 3: 'comment je m'appelle ?' → 'Tu t'appelles...'" in block
+
+
+def test_their_name_with_another_fact_gets_the_third_example(kb):
+    """« Comment je m'appelle ? », avec « Je m'appelle Nico. » et « J'habite à Lyon. »
+    en mémoire, recevait « Je m'appelle My_AI » : l'exemple qui dit quel nom donner
+    n'était là qu'avec une consigne pour l'IA (requête du vrai chat rejouée dans 6
+    dossiers : 3 réponses justes sur 18, 18 avec l'exemple)."""
+    kb.add_fact("general", key="Je m'appelle Nico.", value="Je m'appelle Nico.")
+    kb.add_fact("general", key="J'habite à Lyon.", value="J'habite à Lyon.")
+
+    block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
+
+    assert "- Example 3: 'comment je m'appelle ?' → 'Tu t'appelles...'" in block
+
+
+@pytest.mark.parametrize(
+    ("fact", "third_example"),
+    [
+        # Seul aussi, et avec la forme que garde le lecteur de mémoire
+        ("appelle-moi Nico", True),
+        ("Call me Nico from now on.", True),
+        ("je m'appelle Camille", True),
+        ("mon prénom est Camille", True),
+        ("My name is Camille.", True),
+        # Sans son nom, l'exemple lui en faisait inventer un (« Tu t'appelles Nicolas »)
+        ("j'habite à Lyon", False),
+        ("Ma mère m'appelle Nico.", False),
+        # Une consigne qui ne parle que de l'IA ne dit rien de son nom à lui
+        ("tu t'appelles Jarvis", False),
+    ],
+)
+def test_the_third_example_comes_with_their_name(kb, fact, third_example):
+    kb.add_fact("general", key=fact, value=fact)
+
+    block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
+
+    assert "- Example 2:" in block
+    assert ("- Example 3:" in block) is third_example
 
 
 def test_other_imposed_language_gets_the_english_rule_examples(kb):
