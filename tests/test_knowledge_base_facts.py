@@ -20,6 +20,7 @@ from core.knowledge_base_manager import (
     content_words,
     extract_remember_request,
     fact_for_prompt,
+    gives_their_name,
     is_assistant_fact,
     is_only_remember_request,
     memorization_confirmation,
@@ -346,6 +347,29 @@ def test_fact_for_prompt(value, shown):
 )
 def test_name_to_call_them(value, shown):
     assert name_to_call_them(value) == shown
+
+
+@pytest.mark.parametrize(
+    ("value", "their_name"),
+    [
+        ("je m'appelle Nico", True),
+        ("Je m'appelle Nicolas et j'habite à Lyon.", True),
+        ("Mon prénom est Nico", True),
+        ("mon nom c'est Nico", True),
+        ("My name is Nico.", True),
+        ("I'm called Nico", True),
+        ("Appelle-moi Nico désormais.", True),
+        ("je ne m'appelle pas Nico", False),
+        ("Ma mère m'appelle Nico.", False),
+        ("Mon fils s'appelle Paul.", False),
+        ("appelle-moi demain", False),
+        ("tu t'appelles Jarvis", False),
+        ("j'habite à Lyon", False),
+    ],
+)
+def test_gives_their_name(value, their_name):
+    """L'exemple « 'comment je m'appelle ?' → 'Tu t'appelles...' » vient avec son nom."""
+    assert gives_their_name(value) is their_name
 
 
 @pytest.mark.parametrize(

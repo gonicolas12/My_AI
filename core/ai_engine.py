@@ -3193,10 +3193,11 @@ Que voulez-vous que je fasse pour vous ?""",
                 f"- Example 1: {examples['example_1']}\n"
                 f"- Example 2: {examples['example_2']}"
             )
-            # Aussi quand il a dit comment l'appeler : avec « Appelle-moi Nico désormais » et
-            # « J'habite à Lyon », « Comment je m'appelle ? » recevait « Je m'appelle My_AI »
-            # (requête du vrai chat rejouée : 2 réponses justes sur 16 ; 15 ainsi, mais 4
-            # avec la seule réécriture « L'utilisateur veut que tu l'appelles Nico »)
+            # Aussi quand un fait dit son nom ou comment l'appeler : avec « Je m'appelle
+            # Nico » et « J'habite à Lyon », « Comment je m'appelle ? » recevait « Je
+            # m'appelle My_AI » (requête du vrai chat rejouée dans 6 dossiers : 3 réponses
+            # justes sur 18, 18 ainsi ; « Appelle-moi Nico désormais » : 0 sur 24, 22).
+            # Pas sans son nom : il en inventait un (« Tu t'appelles Nicolas »)
             if (about_user and for_assistant) or any(
                     kb.gives_their_name(fact) for fact in about_user):
                 block += f"\n- Example 3: {examples['example_3']}"

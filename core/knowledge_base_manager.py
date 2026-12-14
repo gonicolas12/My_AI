@@ -246,6 +246,14 @@ def name_to_call_them(text: str) -> Optional[str]:
     return f"The user wants you to call them {name}"
 
 
+def gives_their_name(text: str) -> bool:
+    """
+    Le fait dit-il son nom (« je m'appelle Nico », « my name is Nico ») ou comment
+    l'appeler (name_to_call_them) ?
+    """
+    return bool(_THEIR_NAME_RE.search(text)) or name_to_call_them(text) is not None
+
+
 def user_fact_for_prompt(text: str) -> str:
     """
     Un fait tel que le modèle doit le lire, à la troisième personne s'il est
@@ -309,6 +317,12 @@ _CALL_ME_RE = re.compile(
 )
 # Ce qui suit le nom sans rien en dire : « Nico désormais. », « Nico from now on »
 _CALL_ME_TAIL_RE = re.compile(r"(?:[\s,]+" + _FROM_NOW_ON + r")*[\s.!]*$", re.IGNORECASE)
+# Un fait qui dit son nom : « je m'appelle Nico », « mon prénom est Nico », « my name is Nico »
+_THEIR_NAME_RE = re.compile(
+    r"(?<![\w'’])(?:je\s+m['’]appelle|mon\s+(?:pré)?nom\s+(?:est|c['’]est)|my\s+name\s+is"
+    r"|i\s+am\s+called|i['’]m\s+called)\s+[^\W\d_]",
+    re.IGNORECASE,
+)
 
 
 # Les mêmes mots dans les dix autres langues de My_AI : ceux de la deuxième personne
@@ -1930,8 +1944,8 @@ class KnowledgeBaseManager:
 
     @classmethod
     def gives_their_name(cls, fact: Dict) -> bool:
-        """Le fait dit-il comment l'appeler (name_to_call_them) ?"""
-        return name_to_call_them(cls._fact_text(fact)) is not None
+        """Le fait dit-il son nom ou comment l'appeler (gives_their_name) ?"""
+        return gives_their_name(cls._fact_text(fact))
 
     @classmethod
     def prompt_text(cls, fact: Dict) -> str:
