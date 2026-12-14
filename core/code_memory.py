@@ -759,6 +759,7 @@ def apply_reading(kb: Any, message: str, reading: Reading, known: Sequence[Dict[
                   label: str = "Conversation Code",
                   confirm: Optional[Callable[..., List[bool]]] = None,
                   reread: Optional[Callable[[Sequence[Tuple[str, str]]], Reading]] = None,
+                  said_otherwise: Optional[Callable[[str], bool]] = None,
                   ) -> Optional[MemoryUpdate]:
     """
     Ce que le modèle a lu d'un message (reading), vérifié puis écrit dans la base :
@@ -774,7 +775,9 @@ def apply_reading(kb: Any, message: str, reading: Reading, known: Sequence[Dict[
     retirerait est-il bien visé (MemoryReader.confirm) ? Sans lui, retirés tels quels.
     reread(échanges) → Reading : la même lecture, sur d'autres échanges ; un renvoi
     (« retiens ça ») dont rien n'a pu être gardé est relu sur les seuls messages de
-    l'utilisateur.
+    l'utilisateur. said_otherwise(fait) : sans demande, le message dit-il ce fait avec
+    d'autres mots que les siens (une consigne pour l'IA, dans la tournure du modèle :
+    core/chat_memory.py) ? Il est alors gardé comme s'il les reprenait.
     """
     facts = list(reading.remember)
     # « Retiens ceci : … » : le bloc en entier, avec ses mots (une procédure, des
@@ -818,7 +821,8 @@ def apply_reading(kb: Any, message: str, reading: Reading, known: Sequence[Dict[
             fact = _known_wording(written, known)
             if written != block and _DONE_TASK_RE.match(fact):
                 logger.info("%s : « %s » est une tâche, pas retenu", label, fact[:80])
-            elif not _grounded(fact, sources, strict=not asked):
+            elif not _grounded(fact, sources, strict=not asked) and not (
+                    not asked and said_otherwise is not None and said_otherwise(fact)):
                 logger.info("%s : « %s » ne vient pas de l'utilisateur, pas retenu",
                             label, fact[:80])
             elif _loose(fact) in retained and not _grounded(fact, said):

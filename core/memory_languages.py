@@ -22,6 +22,11 @@ jamais rien : « Olvida que vivo en Madrid » gardait le fait, et la réponse po
 prétendre l'avoir oublié. Rien de ce qu'ils demandaient de retenir n'était non
 plus confirmé avant la réponse.
 
+Sans « retiens », ce qui est gardé reprend ses mots (chat_memory._in_his_words) : ce
+module reconnaît aussi une consigne pour l'IA ainsi gardée (« Rispondimi sempre in
+inglese », « 以后叫我小李 » : gives_an_instruction), et la langue de réponse qu'elle
+demande (instruction_language).
+
 Ce module ne dépend d'aucun autre de core : knowledge_base_manager l'importe.
 """
 
@@ -97,6 +102,11 @@ def _arabic(pattern: str) -> str:
     return "".join(out)
 
 
+def _named(frame: str, names: Tuple[Tuple[str, str], ...]) -> Tuple[Tuple[str, str], ...]:
+    """Chaque langue (code, ses noms) dans le même cadre (« en {} », « auf {} »)."""
+    return tuple((code, frame.format(pattern)) for code, pattern in names)
+
+
 # ── Les mots de chaque langue ──────────────────────────────────────────────
 
 
@@ -154,12 +164,26 @@ class _Words:
     # « 总是 ») : sans lui, une consigne tirée d'une demande du moment est cette demande
     # (says_lasting, core/chat_memory.py)
     lasting: str = ""
+    # Remerciement, compliment ou simple accusé de réception (« muchas gracias », « foi
+    # muito claro », « das war immer sehr hilfreich », « 很清楚 », « とても助かります ») :
+    # une proposition faite de ces seuls mots ne dit rien à retenir (says_thanks)
+    thanks: str = ""
     verb_last: bool = False
     # Mots séparés par des espaces (pas le chinois ni le japonais)
     spaced: bool = True
     # Conversation Code : « pour tous mes projets », « pour ce projet »
     all_projects: str = ""
     this_project: str = ""
+    # Une consigne pour l'IA dans ses mots (gives_an_instruction) : ce qui l'ouvre, un
+    # verbe à l'impératif (« respóndeme », « nenn », « 叫我 ») ou ce qui la lui demande
+    # (« debes », « du musst », « 你要 ») ; verbe en dernier, ce qui la ferme (« …答えて
+    # ください », « …대답해 줘 »)
+    instruction: str = ""
+    # Les verbes d'une consigne de langue (répondre, parler, écrire), et les langues
+    # qu'elle peut demander, avec ce qui les introduit (« en inglés », « auf Englisch »,
+    # « по-английски », « 用英语 », « 英語で ») : (code, motif) (instruction_language)
+    reply_verbs: str = ""
+    reply_in: Tuple[Tuple[str, str], ...] = ()
 
 
 _SPANISH = _Words(
@@ -210,7 +234,45 @@ _SPANISH = _Words(
     lasting=(r"(?:siempre|nunca|jam[áa]s|a\s+partir\s+de\s+(?:ahora|hoy|ma[ñn]ana)"
              r"|de\s+ahora\s+en\s+adelante|desde\s+(?:ahora|hoy)|en\s+adelante|cada\s+vez"
              r"|ya\s+no|en\s+todas\s+tus\s+respuestas)(?![\w'’])"),
+    thanks=(
+        r"(?:muchas|much[íi]simas|mil|infinitas)\s+gracias|gracias|(?:te|se|os)\s+lo\s+agradezco"
+        r"|(?:te|se|os)\s+agradezco|agradecid[oa]"
+        r"|por\s+(?:tu|su|la|las|tus|sus|esta|esa|el|los)\s+(?:ayuda|respuestas?|explicaci[óo]n"
+        r"|explicaciones|paciencia|tiempo|consejos?|informaci[óo]n)|por\s+todo|por\s+eso"
+        r"|eso|esto|todo|es|era|fue|est[áa]|estuvo|qued[óo]|ha\s+sido|muy|s[úu]per|realmente"
+        r"|de\s+verdad|siempre|tan|bien|much[íi]simo|mucho|bastante"
+        r"|clar[oa]|clar[íi]sim[oa]|perfect[oa]|genial|excelente|estupend[oa]|buen[íi]sim[oa]"
+        r"|[úu]til|util[íi]sim[oa]|interesante|fant[áa]stic[oa]|incre[íi]ble|maravillos[oa]|top"
+        r"|(?:me|nos)\s+(?:has\s+|ha\s+)?(?:ayudad[oa]|ayud[óo]|ayudaste|ayudas|ayuda|sirvi[óo]"
+        r"|sirve|servido)|me\s+das|me\s+diste|buenas?|respuestas?|explicaciones?|eres"
+        r"|el\s+mejor|la\s+mejor|un\s+crack|entendido|entiendo|lo\s+entiendo|ya\s+entiendo"
+        r"|comprendido|ya\s+veo|tiene\s+sentido|buen\s+trabajo|bien\s+hecho|me\s+encanta"
+        # « ¡Qué buena explicación! », « justo lo que necesitaba », « ahora lo entiendo »
+        r"|explicaci[óo]n|bien\s+explicado|qu[ée]\s+(?:buen[oa]|bien|clar[oa]|genial|[úu]til"
+        r"|interesante)|(?:justo|exactamente|precisamente)\s+lo\s+que\s+(?:necesitaba|buscaba"
+        r"|quer[íi]a)|(?:ahora|ya)\s+(?:s[íi]\s+)?(?:lo\s+)?(?:entiendo|entend[íi]|comprendo)"
+        r"|entend[íi]|ahora\s+(?:est[áa]|qued[óo])\s+clar[oa]"
+    ),
     all_projects=r"(?:para|en)\s+todos\s+(?:mis|los|nuestros)\s+(?:proyectos|repos(?:itorios)?)",
+    instruction=(
+        r"resp[óo]nde(?:me|nos)?|contesta(?:me)?|cont[ée]stame|h[áa]bla(?:me)?|escr[íi]be(?:me)?"
+        r"|ll[áa]ma(?:me|te)|tut[ée]a(?:me)?|tr[áa]tame|usa|utiliza|emplea|evita|mant[ée]n"
+        r"|(?:deja|para)\s+de|s[ée]\s+(?:(?:m[áa]s|muy|siempre)\s+)?(?:breve|conciso|concisa"
+        r"|claro|clara|directo|directa|formal|informal|educado|educada|amable|preciso|precisa"
+        r"|detallado|detallada|simple)"
+        r"|responda(?:me)?|conteste(?:me)?|h[áa]ble(?:me)?|escr[íi]ba(?:me)?|ll[áa]me(?:me)?|use"
+        r"|utilice|evite|no\s+(?:me\s+)?(?:respondas|contestes|hables|escribas|llames|trates"
+        r"|tutees|uses|utilices|emplees|pongas|a[ñn]adas|incluyas|seas|responda|hable|escriba"
+        r"|use|utilice|ponga)"
+        r"|debes|deber[íi]as|tienes\s+que|has\s+de|quiero\s+que|prefiero\s+que"
+        r"|me\s+gustar[íi]a\s+que"
+    ),
+    reply_verbs=r"resp[óo]nd|cont[ée]st|h[áa]bl|escr[íi]b",
+    reply_in=_named(r"(?<![\w'’])(?:en|h[áa]bla(?:me)?|h[áa]ble(?:me)?)\s+(?:{})(?![\w'’])", (
+        ("en", r"ingl[ée]s"), ("es", r"espa[ñn]ol|castellano"), ("fr", r"franc[ée]s"),
+        ("de", r"alem[áa]n"), ("it", r"italiano"), ("pt", r"portugu[ée]s"),
+        ("nl", r"neerland[ée]s|holand[ée]s"), ("ru", r"ruso"), ("zh", r"chino|mandar[íi]n"),
+        ("ja", r"japon[ée]s"), ("ko", r"coreano"), ("ar", r"[áa]rabe"))),
     this_project=r"(?:para|en)\s+(?:este|el)\s+(?:proyecto|repo(?:sitorio)?)",
 )
 
@@ -265,10 +327,53 @@ _GERMAN = _Words(
     lasting=(r"(?:immer|nie|niemals|ab\s+(?:jetzt|sofort|heute)|von\s+nun\s+an|k[üu]nftig"
              r"|in\s+zukunft|jedes\s+mal|nicht\s+mehr|in\s+all(?:en)?\s+deinen\s+antworten)"
              r"(?![\w'’])"),
+    thanks=(
+        r"danke(?:\s+sch[öo]n|\s+sehr|\s+dir|\s+euch|\s+ihnen)?|dankesch[öo]n"
+        r"|(?:vielen|lieben|herzlichen|tausend|besten)(?:\s+lieben)?\s+dank"
+        r"|ich\s+danke\s+(?:dir|ihnen|euch)"
+        r"|f[üu]r\s+(?:die|deine|ihre|diese|deinen|ihren|den|das)\s+(?:hilfe|antworte?n?"
+        r"|erkl[äa]rung(?:en)?|m[üu]he|zeit|tipps?|infos?|geduld|unterst[üu]tzung)|f[üu]r\s+alles"
+        r"|das|es|dies|war|ist|sind|waren|wirklich|echt|sehr|total|immer|so|voll|einfach"
+        r"|alles\s+(?:klar|gut|super|perfekt|verstanden)"
+        r"|wieder|mal|klar|verst[äa]ndlich|hilfreich|n[üu]tzlich|perfekt|toll|prima|klasse"
+        r"|spitze|genial|gro(?:ß|ss)artig|ausgezeichnet|hervorragend|interessant|super|top|gut"
+        r"|stark|cool|wunderbar|schnell"
+        r"|(?:hat|hast|habt)\s+(?:mir\s+)?(?:sehr\s+|wirklich\s+|echt\s+)?(?:geholfen"
+        r"|weitergeholfen)|hilft(?:\s+mir)?|geholfen|weitergeholfen"
+        r"|du\s+bist|der\s+beste|die\s+beste|deine\s+antworte?n?|gute\s+antworte?n?"
+        r"|gute\s+arbeit|gut\s+gemacht|verstanden|ich\s+verstehe"
+        r"|ich\s+hab(?:e)?\s+(?:es\s+)?verstanden|macht\s+sinn|ergibt\s+sinn|alles\s+gut|passt"
+        r"|aha|achso|ach\s+so"
+        # « sehr verständlich erklärt », « genau das habe ich gesucht », « jetzt ist es klar »
+        r"|erkl[äa]rt|erkl[äa]rung|kapiert"
+        r"|genau\s+(?:das|was)(?:\s+was)?(?:\s+ich)?(?:\s+hab(?:e)?)?(?:\s+ich)?\s+(?:gesucht"
+        r"|gebraucht|brauchte|wollte)(?:\s+hab(?:e)?)?"
+        # « Genau das, was ich gesucht habe » : message_parts le coupe avant « was »
+        r"|genau\s+das|was\s+ich\s+(?:gesucht|gebraucht)(?:\s+hab(?:e)?)?|was\s+ich\s+(?:brauchte"
+        r"|wollte)"
+        r"|jetzt\s+(?:ist\s+(?:es\s+|alles\s+)?klar|verstehe\s+ich(?:\s+es|['’]s)?"
+        r"|hab(?:e)?\s+ich(?:\s+es|['’]s)?\s+(?:verstanden|kapiert))"
+    ),
     all_projects=(
         r"(?:f[üu]r|in|bei)\s+(?:alle|allen|s[äa]mtliche[n]?)\s+(?:meine[n]?\s+|unsere[n]?\s+)?"
         r"(?:projekte[n]?|repos|repositor(?:y|ies)|codebasen)"
     ),
+    instruction=(
+        r"antworte?|sprich|rede|schreib(?:e)?|nenn(?:e)?|hei(?:ß|ss)e|duze|sieze|verwende"
+        r"|benutze?|nutze?|vermeide|h[öo]r\s+auf|sei|bleib(?:e)?|halte?\s+dich"
+        r"|(?:antworten|sprechen|reden|schreiben|nennen|duzen|siezen|verwenden|benutzen|nutzen"
+        r"|vermeiden|seien)\s+sie"
+        r"|\w+st\s+du|du\s+(?:musst|sollst|solltest|darfst)"
+        r"|ich\s+(?:m[öo]chte|will|w[üu]rde\s+gerne?|h[äa]tte\s+gerne?),?\s+dass\s+du"
+    ),
+    reply_verbs=r"antwort|sprich|sprech|rede|schreib|kommunizier",
+    reply_in=_named(
+        r"(?<![\w'’])(?:auf|in|sprich|sprechen\s+sie|rede)\s+(?:\S+\s+){{0,3}}?(?:{})(?![\w'’])", (
+            ("en", r"englisch"), ("es", r"spanisch"), ("fr", r"franz[öo]sisch"),
+            ("de", r"deutsch"), ("it", r"italienisch"), ("pt", r"portugiesisch"),
+            ("nl", r"niederl[äa]ndisch|holl[äa]ndisch"), ("ru", r"russisch"),
+            ("zh", r"chinesisch|mandarin"), ("ja", r"japanisch"), ("ko", r"koreanisch"),
+            ("ar", r"arabisch"))),
     this_project=r"(?:f[üu]r|in|bei)\s+(?:diese[sm]?|dem|das)\s+(?:projekt|repo(?:sitory)?)",
 )
 
@@ -315,7 +420,43 @@ _ITALIAN = _Words(
     momentary=r"(?:oggi|ieri|stasera|stamattina|stanotte)(?![\w'’])",
     lasting=(r"(?:sempre|mai\s+pi[ùu]|d['’]ora\s+in\s+poi|da\s+(?:ora|adesso|oggi)(?:\s+in\s+poi)?"
              r"|ogni\s+volta|non\s+\w+\s+pi[ùu]|in\s+tutte\s+le\s+tue\s+risposte)(?![\w'’])"),
+    # Pas « sono » seul : « Sono sempre gentile » le dit de lui
+    thanks=(
+        r"grazie(?:\s+mille|\s+tante|\s+infinite|\s+di\s+cuore)?|mille\s+grazie|molte\s+grazie"
+        r"|(?:ti|la|vi)\s+ringrazio"
+        r"|per\s+(?:l['’]\s*aiuto|il\s+(?:tuo\s+)?aiuto|la\s+(?:tua\s+)?(?:risposta|spiegazione"
+        r"|pazienza)|le\s+(?:tue\s+)?(?:risposte|spiegazioni)|il\s+tempo|i\s+consigli|tutto)"
+        r"|[èe]|era|[èe]\s+stat[oa]|sei\s+stat[oa]|molto|davvero|proprio|sempre|cos[ìi]|tutto"
+        r"|veramente|super|tanto|troppo\s+gentile"
+        r"|chiar[oa]|chiarissim[oa]|perfett[oa]|ottim[oa]|utile|utilissim[oa]|bell[oa]"
+        r"|bellissim[oa]|fantastic[oa]|eccellente|interessante|splendid[oa]|geniale|top"
+        r"|gentile|gentilissim[oa]|prezios[oa]"
+        r"|mi\s+(?:hai|ha)\s+(?:davvero\s+|molto\s+|tanto\s+)?aiutat[oa]|mi\s+aiuti"
+        r"|mi\s+[èe]\s+(?:stat[oa]\s+)?(?:utile|servit[oa])|aiutato"
+        r"|sei|il\s+migliore|la\s+migliore|un\s+genio|bravissim[oa]|brav[oa]|grande"
+        r"|va\s+bene|d['’]\s*accordo|capito|ho\s+capito|tutto\s+chiaro|ha\s+senso"
+        r"|ottima\s+risposta|buon\s+lavoro|ben\s+fatto|(?:le\s+tue\s+)?risposte(?:\s+sono)?"
+        r"|(?:le\s+tue\s+)?spiegazioni(?:\s+sono)?"
+        # « spiegato benissimo », « proprio quello che cercavo », « ora ho capito »
+        r"|spiegazione|(?:ben\s+)?spiegato(?:\s+(?:bene|benissimo))?|risposta"
+        r"|(?:proprio|esattamente|giusto)\s+(?:quello|ci[òo])\s+che\s+(?:cercavo|mi\s+serviva"
+        r"|volevo)|(?:ora|adesso)\s+(?:ho\s+capito|capisco|[èe]\s+(?:tutto\s+)?chiaro)|capisco"
+    ),
     all_projects=r"(?:per|in|su)\s+tutti\s+i\s+(?:miei\s+|nostri\s+)?(?:progetti|repo(?:sitory)?)",
+    instruction=(
+        r"rispondi(?:mi)?|parla(?:mi)?|scrivi(?:mi)?|chiama(?:mi|ti)|da(?:i|mmi)\s+del\s+(?:tu|lei)"
+        r"|usa|utilizza|adopera|evita|smetti(?:la)?\s+di|sii|resta|mantieni"
+        r"|risponda(?:mi)?|parli(?:mi)?|scriva(?:mi)?|mi\s+(?:chiami|risponda|parli|scriva)"
+        r"|non\s+(?:mi\s+)?(?:rispondere|rispondermi|parlare|parlarmi|scrivere|scrivermi"
+        r"|chiamare|chiamarmi|usare|utilizzare|mettere|dare|essere)"
+        r"|devi|dovresti|voglio\s+che|vorrei\s+che|preferisco\s+che"
+    ),
+    reply_verbs=r"rispond|parl|scriv|comunic",
+    reply_in=_named(r"(?<![\w'’])(?:in|parla(?:mi)?|parli)\s+(?:{})(?![\w'’])", (
+        ("en", r"inglese"), ("es", r"spagnolo"), ("fr", r"francese"), ("de", r"tedesco"),
+        ("it", r"italiano"), ("pt", r"portoghese"), ("nl", r"olandese|neerlandese"),
+        ("ru", r"russo"), ("zh", r"cinese|mandarino"), ("ja", r"giapponese"),
+        ("ko", r"coreano"), ("ar", r"arabo"))),
     this_project=r"(?:per|in|su)\s+(?:questo|il)\s+(?:progetto|repo(?:sitory)?)",
 )
 
@@ -370,10 +511,45 @@ _PORTUGUESE = _Words(
     lasting=(r"(?:sempre|nunca|a\s+partir\s+de\s+(?:agora|hoje|amanh[ãa])|de\s+agora\s+em\s+diante"
              r"|daqui\s+(?:em|para\s+a)\s+(?:diante|frente)|doravante|toda\s+vez|cada\s+vez"
              r"|j[áa]\s+n[ãa]o|em\s+todas\s+as\s+(?:tuas|suas)\s+respostas)(?![\w'’])"),
+    thanks=(
+        r"(?:muito\s+|muit[íi]ssimo\s+)?obrigad[oa]|obrigad[ãa]o|valeu|(?:eu\s+)?agrade[çc]o"
+        r"|agradecid[oa]"
+        r"|pel[ao]s?\s+(?:sua\s+|tua\s+)?(?:ajuda|respostas?|explica[çc](?:[ãa]o|[õo]es)"
+        r"|paci[êe]ncia|aten[çc][ãa]o|dicas?|conselhos?|tempo)|por\s+tudo"
+        r"|foi|[ée]|est[áa]|ficou|isso|isto|tudo|muito|super|bem|realmente|mesmo|sempre|t[ãa]o"
+        r"|demais|bastante"
+        r"|clar[oa]|clar[íi]ssim[oa]|perfeit[oa]|[óo]tim[oa]|excelente|[úu]til|util[íi]ssim[oa]"
+        r"|interessante|incr[íi]vel|fant[áa]stic[oa]|maravilhos[oa]|show|top|legal|bacana"
+        r"|(?:me\s+)?ajudou(?:-me)?|ajudaste(?:-me)?|me\s+ajudaste|ajuda\s+muito"
+        r"|voc[êe]\s+[ée]|[ée]s|o\s+melhor|a\s+melhor|boa\s+resposta|[óo]tima\s+resposta"
+        r"|bom\s+trabalho|(?:suas|tuas)\s+respostas|respostas"
+        r"|entendi|entendido|percebi|compreendi|faz\s+sentido|certo|t[áa]\s+bom|tudo\s+bem"
+        # « bem explicado », « exatamente o que eu precisava », « agora entendi »
+        r"|explica[çc][ãa]o|resposta|bem\s+explicado|(?:exatamente|exactamente|justamente)"
+        r"\s+o\s+que\s+(?:eu\s+)?(?:precisava|procurava|queria)"
+        r"|agora\s+(?:eu\s+)?(?:entendi|percebi|compreendi|ficou\s+claro|est[áa]\s+claro)"
+    ),
     all_projects=(
         r"(?:para|em|nos)\s+todos\s+(?:os\s+)?(?:meus\s+|nossos\s+)?"
         r"(?:projetos|projectos|reposit[óo]rios|repos)"
     ),
+    instruction=(
+        r"responde(?:-me)?|responda(?:-me)?|fala(?:-me)?|fale(?:-me)?|escreve(?:-me)?"
+        r"|escreva(?:-me)?|chama(?:-me|-te)|chame(?:-me|-se)?|trata(?:-me)|trate(?:-me)"
+        r"|me\s+(?:chame|chama|responda|responde|fale|fala|escreva|escreve|trate|trata)"
+        r"|usa|use|utiliza|utilize|evita|evite|(?:para|pare|deixa|deixe)\s+de|sê|seja"
+        r"|mant[ée]m|mantenha"
+        r"|n[ãa]o\s+(?:me\s+)?(?:respondas|responda|fales|fale|escrevas|escreva|uses|use"
+        r"|utilizes|utilize|chames|chame|ponhas|ponha|sejas|seja)"
+        r"|(?:tu\s+)?deves|voc[êe]\s+deve|tens\s+(?:de|que)|tem\s+(?:de|que)|quero\s+que"
+        r"|prefiro\s+que|gostaria\s+que"
+    ),
+    reply_verbs=r"respond|fal[ae]|escrev|comunic",
+    reply_in=_named(r"(?<![\w'’])(?:em|fala(?:-me)?|fale(?:-me)?)\s+(?:{})(?![\w'’])", (
+        ("en", r"ingl[êe]s"), ("es", r"espanhol|castelhano"), ("fr", r"franc[êe]s"),
+        ("de", r"alem[ãa]o"), ("it", r"italiano"), ("pt", r"portugu[êe]s"),
+        ("nl", r"holand[êe]s|neerland[êe]s"), ("ru", r"russo"), ("zh", r"chin[êe]s|mandarim"),
+        ("ja", r"japon[êe]s"), ("ko", r"coreano"), ("ar", r"[áa]rabe"))),
     this_project=(
         r"(?:para|em)\s+(?:este|esse|o)\s+(?:projeto|projecto|reposit[óo]rio|repo)"
         r"|(?:neste|nesse)\s+(?:projeto|projecto|reposit[óo]rio|repo)"
@@ -419,10 +595,40 @@ _DUTCH = _Words(
                r"(?![\w'’])"),
     lasting=(r"(?:altijd|nooit|vanaf\s+(?:nu|vandaag)|voortaan|in\s+het\s+vervolg|elke\s+keer"
              r"|telkens|niet\s+meer)(?![\w'’])"),
+    # « Je » : le « tu » du néerlandais (« Je antwoordt altijd zo snel »)
+    thanks=(
+        r"(?:heel\s+erg\s+|hartelijk\s+|super\s+|enorm\s+|ontzettend\s+)?bedankt"
+        r"|dank\s+je(?:\s+wel)?|dank\s+u(?:\s+wel)?|dankjewel|dankuwel|merci"
+        r"|voor\s+(?:je|jouw|uw|de|het)\s+(?:hulp|antwoorde?n?|uitleg|tijd|tips?|moeite|geduld)"
+        r"|voor\s+alles"
+        r"|dat|dit|het|was|is|zijn|heel|erg|echt|zo|altijd|helemaal|weer|enorm"
+        r"|duidelijk|handig|nuttig|top|perfect|geweldig|fantastisch|prima|goed|uitstekend"
+        r"|interessant|snel|fijn|mooi|leuk|helder|briljant|knap"
+        r"|(?:je\s+)?helpt(?:\s+me|\s+mij)?|heeft\s+(?:me|mij)\s+(?:echt\s+|enorm\s+)?geholpen"
+        r"|je\s+hebt\s+(?:me|mij)\s+(?:echt\s+|enorm\s+)?geholpen|geholpen"
+        r"|je\s+bent|jij\s+bent|de\s+beste|je\s+antwoordt|(?:je|jouw)\s+antwoorden"
+        r"|goede\s+antwoorden|goed\s+antwoord|goed\s+gedaan|goed\s+zo"
+        r"|begrepen|(?:ik\s+)?snap\s+het|ik\s+begrijp\s+het|logisch|klinkt\s+goed"
+        # « goed uitgelegd », « precies wat ik zocht », « nu snap ik het » (pas « antwoord » :
+        # c'est aussi l'impératif, une consigne)
+        r"|uitleg|uitgelegd|(?:precies|net)\s+wat\s+ik\s+(?:zocht|nodig\s+had|wilde|bedoelde)"
+        r"|nu\s+(?:snap\s+ik\s+het|begrijp\s+ik\s+het|is\s+het\s+(?:me\s+)?duidelijk)"
+    ),
     all_projects=(
         r"(?:voor|in|bij)\s+(?:al\s+)?(?:mijn|onze|alle)\s+"
         r"(?:projecten|repo['’]?s|repositories)"
     ),
+    instruction=(
+        r"antwoord|spreek|praat|schrijf|noem|gebruik|vermijd|(?:stop|hou\s+op)\s+met|wees|blijf"
+        r"|tutoyeer|je\s+(?:moet|mag|zou\s+moeten)|ik\s+wil(?:\s+graag)?\s+dat\s+je"
+    ),
+    reply_verbs=r"antwoord|spreek|praat|schrijf|communiceer",
+    reply_in=_named(
+        r"(?<![\w'’])(?:in|spreek|praat)\s+(?:\S+\s+){{0,3}}?(?:het\s+)?(?:{})(?![\w'’])", (
+            ("en", r"engels"), ("es", r"spaans"), ("fr", r"frans"), ("de", r"duits"),
+            ("it", r"italiaans"), ("pt", r"portugees"), ("nl", r"nederlands|vlaams"),
+            ("ru", r"russisch"), ("zh", r"chinees|mandarijn"), ("ja", r"japans"),
+            ("ko", r"koreaans"), ("ar", r"arabisch"))),
     this_project=r"(?:voor|in|bij)\s+(?:dit|het)\s+(?:project|repo(?:sitory)?)",
 )
 
@@ -465,10 +671,47 @@ _RUSSIAN = _Words(
     momentary=r"(?:сегодня|вчера|этим\s+(?:утром|вечером))(?![\w'’])",
     lasting=(r"(?:всегда|никогда|отныне|впредь|с\s+этого\s+момента|с\s+сегодняшнего\s+дня"
              r"|каждый\s+раз|больше\s+не|во\s+всех\s+(?:своих|твоих)\s+ответах)(?![\w'’])"),
+    thanks=(
+        r"(?:большое\s+|огромное\s+)?спасибо(?:\s+большое|\s+огромное|\s+тебе|\s+вам)?"
+        r"|спасибочки|благодарю(?:\s+тебя|\s+вас)?"
+        r"|за\s+(?:помощь|ответы?|объяснени[ея]|советы?|терпение|вс[её]|подсказку|информацию"
+        r"|твою\s+помощь|вашу\s+помощь)"
+        r"|это|было|был|была|очень|так|всегда|правда|действительно|реально|просто|вс[её]"
+        r"|сильно|снова|опять"
+        r"|понятно|ясно|отлично|прекрасно|замечательно|здорово|круто|классно|класс|супер"
+        r"|хорошо|полезно|интересно|идеально|ч[её]тко|подробно|быстро"
+        r"|ты|вы|(?:мне\s+)?(?:очень\s+|так\s+)?(?:помогаешь|помогаете|помог(?:ла|ли|ло)?)"
+        r"|молодец|лучший|лучшая|умница|понял|поняла|понятненько|ладно|хорошие\s+ответы"
+        r"|отличный\s+ответ|твои\s+ответы"
+        # « понятно объяснил », « именно то, что нужно », « теперь понятно »
+        r"|объяснил[аи]?|объяснение|ответ"
+        r"|(?:именно|как\s+раз|ровно)\s+(?:то\s+)?что\s+(?:мне\s+)?(?:нужно|надо|нужно\s+было"
+        r"|я\s+искал[аи]?|я\s+хотел[аи]?)"
+        # « именно то, что нужно » : message_parts le coupe avant « что »
+        r"|(?:именно|как\s+раз|ровно)\s+то|что\s+(?:мне\s+)?(?:нужно|надо|нужно\s+было"
+        r"|я\s+искал[аи]?|я\s+хотел[аи]?)"
+        r"|теперь\s+(?:вс[её]\s+)?(?:понятно|ясно|понял[аи]?|я\s+понял[аи]?)"
+    ),
     all_projects=(
         r"(?:для|во|в)\s+вс(?:ех|ем)\s+(?:моих\s+|наших\s+)?"
         r"(?:проект(?:ах|ов)|репозитори(?:ях|ев))"
     ),
+    instruction=(
+        r"(?:отвечай|ответь|говори|разговаривай|пиши|называй|зови|обращайся|используй"
+        r"|употребляй|избегай|перестань|прекрати|будь)(?:те)?"
+        r"|не\s+(?:используй|употребляй|пиши|говори|называй|отвечай|ставь|добавляй)(?:те)?"
+        r"|ты\s+должн(?:а|ен)|тебе\s+(?:нужно|надо|следует)|я\s+хочу,?\s+чтобы\s+ты"
+    ),
+    reply_verbs=r"отвеча|ответ|говор|разговарива|пиш|общай",
+    reply_in=_named(r"(?<![\w'’-])(?:{})(?![\w'’])", (
+        ("en", r"по-английски|на\s+английском"), ("es", r"по-испански|на\s+испанском"),
+        ("fr", r"по-французски|на\s+французском"), ("de", r"по-немецки|на\s+немецком"),
+        ("it", r"по-итальянски|на\s+итальянском"),
+        ("pt", r"по-португальски|на\s+португальском"),
+        ("nl", r"по-(?:нидерландски|голландски)|на\s+(?:нидерландском|голландском)"),
+        ("ru", r"по-русски|на\s+русском"), ("zh", r"по-китайски|на\s+китайском"),
+        ("ja", r"по-японски|на\s+японском"), ("ko", r"по-корейски|на\s+корейском"),
+        ("ar", r"по-арабски|на\s+арабском"))),
     this_project=r"(?:для|в)\s+(?:этого|этом)\s+(?:проекта|проекте|репозитория|репозитории)",
 )
 
@@ -504,16 +747,49 @@ _CHINESE = _Words(
     requests=(
         r"告诉我|告訴我|给我|給我|帮我|幫我|推荐|推薦|建议|建議|搜索|解释|解釋|翻译|翻譯|计算|計算|生成|创建|創建|列出|说说|說說|讲讲|講講|写一|寫一"
         r"|描述|介绍|介紹|总结|總結|概括"
+        # Dans une langue : « 用英语给我写一首短诗 » (retenu sinon comme une consigne)
+        r"|(?:用|以)\S{1,6}?(?:给我|給我|帮我|幫我|为我|為我)?(?:写|寫|说(?!话)|說(?!話)"
+        r"|讲(?!话)|講(?!話)|解释|解釋|翻译|翻譯|介绍|介紹|描述|总结|總結|告诉我|告訴我)"
     ),
     search=r"在找|想找|要找|寻找|尋找",
     momentary=r"今天|今晚|今早|昨天|昨晚|刚才|剛才",
     lasting=(r"总是|總是|一直|永远|永遠|以后|以後|今后|今後|从现在起|從現在起|从今天起|從今天起"
+             r"|从现在开始|從現在開始|从今以后|從今以後|往后|往後"
              r"|每次|始终|始終|不要再|别再|別再"),
+    thanks=(
+        r"谢谢(?:你|您|啦|了)?|謝謝(?:你|您)?|多谢|多謝|感谢(?:你|您)?|感謝(?:你|您)?|非常感谢"
+        r"|非常感謝|太感谢了|太感謝了|辛苦(?:你)?了"
+        r"|很|非常|真的|真|太|好|特别|特別|超|挺|十分|总是|總是|一直|都|也|又"
+        r"|清楚|明白|清晰|详细|詳細|有用|有帮助|有幫助|帮助很大|幫助很大|帮了(?:我)?(?:大忙|很多)"
+        r"|幫了(?:我)?(?:大忙|很多)|帮大忙|幫大忙|棒|厉害|厲害|完美|好用|实用|實用|精彩|不错|不錯"
+        r"|了|啊|呀|哦|噢|的|呢|吧|嘛"
+        r"|我明白了|我懂了|懂了|知道了|收到|了解|没问题|沒問題|原来如此|原來如此"
+        r"|你|您|你的回答|你的解释|你的解釋|回答|解释|解釋|得"
+        # « 讲得很清楚 », « 正是我需要的 », « 现在明白了 »
+        r"|讲|講|说|說|耐心|正是我(?:需要|想要|要|在找)的|就是我(?:需要|想要|要|在找)的"
+        r"|这就是我(?:需要|想要|要)的|現在|现在|这|這|是"
+    ),
     spaced=False,
     all_projects=(
         r"(?:在|对|對|为|為|于|於)?(?:我的)?所有(?:我的)?(?:的)?"
         r"(?:项目|項目|仓库|倉庫|代码库|代碼庫)(?:中|里|裡|上)?"
     ),
+    instruction=(
+        r"(?:都|也|就)?(?:用|以|使用).{1,10}?(?:回答|回复|回覆|答复|答覆|说话|說話|讲话|講話"
+        r"|交流|沟通|溝通|聊天|跟我说|和我说|跟我說|和我說|对我说|對我說|写|寫|说|說)"
+        r"|(?:都|也|就)?(?:叫|称呼|稱呼|喊)我|(?:你|您)(?:就)?叫"
+        r"|(?:你|您)(?:要|必须|必需|应该|應該|应当|應當|得|只能)"
+        r"|(?:都|也|就)?(?:别|別|不要|不准|不许|不許)"
+        r"|(?:都|也|就)?(?:回答|回复|回覆)"
+    ),
+    reply_verbs=r"回答|回复|回覆|答复|答覆|说|說|讲|講|聊|交流|沟通|溝通|写|寫|对话|對話",
+    reply_in=_named(r"(?:用|以|使用|说|說|讲|講)\s*(?:{})", (
+        ("en", r"英语|英文|英語"), ("es", r"西班牙语|西班牙文|西班牙語"),
+        ("fr", r"法语|法文|法語"), ("de", r"德语|德文|德語"),
+        ("it", r"意大利语|意大利文|意大利語|義大利語"), ("pt", r"葡萄牙语|葡萄牙文|葡萄牙語"),
+        ("nl", r"荷兰语|荷兰文|荷蘭語"), ("ru", r"俄语|俄文|俄語"),
+        ("zh", r"中文|汉语|漢語|普通话|普通話|华语|華語"), ("ja", r"日语|日文|日語"),
+        ("ko", r"韩语|韩文|韓語|韓文|朝鲜语"), ("ar", r"阿拉伯语|阿拉伯文|阿拉伯語"))),
     this_project=r"(?:在|对|對|为|為|于|於)?(?:这个|這個|本|当前|當前)(?:项目|項目|仓库|倉庫)(?:中|里|裡|上)?",
 )
 
@@ -555,10 +831,39 @@ _JAPANESE = _Words(
     search=r"探して|探し中",
     momentary=r"今日|今晩|今夜|今朝|昨日|昨夜|さっき",
     lasting=r"いつも|常に|これから|今後|毎回|ずっと|二度と",
+    thanks=(
+        r"(?:どうも|本当に|ほんとうに|ほんとに)?ありがとう(?:ございます|ございました)?|どうも"
+        r"|感謝(?:します|しています|してます)?"
+        r"|いつも|本当に|ほんとうに|ほんとに|とても|すごく|大変|たいへん|めっちゃ|かなり|非常に"
+        r"|とっても"
+        r"|助か(?:ります|りました|る|った|ってます|っています)"
+        r"|(?:わかり|分かり|解り)やす(?:い|かった)(?:です)?|わかりました|分かりました"
+        r"|了解(?:です|しました)?|なるほど|納得(?:です|しました)?"
+        r"|完璧(?:です)?|すごい(?:です)?|素晴らしい(?:です)?|最高(?:です)?|さすが(?:です)?"
+        r"|(?:役に立ち|役立ち|参考になり|勉強になり)(?:ます|ました)"
+        r"|丁寧な(?:説明|回答)|説明|回答|ね|よ|です|でした"
+        # « いつも丁寧な説明をありがとう », « よくわかりました », « まさに探していた答えです »
+        # (les particules relient ces mots ; un fait a toujours un mot à lui : « 私は医者です »)
+        # (pas l'adverbe : « いつも詳しく », « 丁寧に » sont des consignes)
+        r"|を|は|が|も|の|よく|丁寧(?:な)?|詳しい"
+        r"|(?:まさに|ちょうど)?(?:探して|求めて)い(?:た|ました)(?:もの|こと|答え)?"
+    ),
     asks_end=r"(?:て|で|ください|下さい|くれ|ちょうだい|ほしい(?:です)?|欲しい(?:です)?)(?:ね|よ|な)?",
     verb_last=True,
     spaced=False,
     all_projects=r"(?:すべて|全て|全部)の(?:私の)?(?:プロジェクト|リポジトリ)(?:で|に|に対して|について|では)?",
+    instruction=(
+        r"(?:答え|応え|返事(?:を)?し|返信し|話し|喋っ|しゃべっ|書い|呼ん|使っ|使わない|使用し"
+        r"|やめ|止め|控え|し)(?:て|で)(?:ください|下さい|くれ|くれる|ね|よ|ほしい(?:です)?"
+        r"|欲しい(?:です)?|もらえる|もらえますか)*"
+        r"|(?:答え|話し|書き|呼び|使い|返事し)なさい|ように(?:して|お願いします|ください)+"
+    ),
+    reply_verbs=r"答え|応え|返事|返信|話|喋|しゃべ|書|説明|会話",
+    reply_in=_named(r"(?:{})(?:で|を使って)", (
+        ("en", r"英語"), ("es", r"スペイン語"), ("fr", r"フランス語"), ("de", r"ドイツ語"),
+        ("it", r"イタリア語"), ("pt", r"ポルトガル語"), ("nl", r"オランダ語"),
+        ("ru", r"ロシア語"), ("zh", r"中国語"), ("ja", r"日本語"), ("ko", r"韓国語|朝鮮語"),
+        ("ar", r"アラビア語"))),
     this_project=r"この(?:プロジェクト|リポジトリ)(?:で|に|に対して|について|では)?",
 )
 
@@ -599,11 +904,36 @@ _KOREAN = _Words(
     search=r"찾고\s?있|찾는\s?중",
     momentary=r"오늘(?!날)|어제|방금",
     lasting=r"항상|언제나|앞으로|이제부터|매번|다시는",
+    thanks=(
+        r"고마워(?:요)?|고맙습니다|감사(?:합니다|해요|드려요|드립니다)"
+        r"|정말|진짜|너무|항상|늘|많이|매우|아주|완전|역시"
+        r"|도움이|도움(?:이)?\s?(?:돼요|됐어요|되었어요|됩니다|됐습니다|되네요|되었습니다)"
+        r"|돼요|됐어요|되었어요|됩니다|됐습니다|되네요"
+        r"|이해(?:했어요|했습니다|가\s?돼요|가\s?됐어요)|알겠어요|알겠습니다|알았어요|알았어"
+        r"|좋아요|좋네요|좋습니다|완벽해요|최고예요|최고|명확해요|명확하네요|대단해요|훌륭해요"
+        r"|잘|설명|설명해\s?주셔서|답변|답변해\s?주셔서|덕분에|네|응|오케이"
+        # « 친절한 설명 », « 딱 제가 찾던 거예요 », « 이제 이해했어요 »
+        r"|친절한|자세한|이제\s?(?:알겠어요|알겠습니다|알았어요|이해(?:했어요"
+        r"|했습니다|가\s?돼요|가\s?됐어요))|(?:딱|바로|정확히)?\s?(?:제가\s?)?(?:찾던|원하던"
+        r"|필요했던)\s?(?:거예요|거였어요|것이에요|답이에요|답변이에요|거네요)"
+    ),
     asks_end=r"(?:줘|줘요|주세요|주십시오|줄래요?|주실래요|봐|봐요)",
     verb_last=True,
     all_projects=(
         r"(?:모든|전체)\s?(?:내\s?)?(?:프로젝트|저장소|레포)(?:에\s?대해서|에\s?대해|에서도|에서|에)?"
     ),
+    instruction=(
+        r"(?:대답|답변|답|말|얘기|이야기|반말|존댓말|설명)\s?(?:해|하)\s?(?:줘|줘요|주세요|주십시오|줄래)"
+        r"|(?:대답|답변|답|말|얘기|이야기|반말|존댓말)\s?하(?:세요|십시오|라)"
+        r"|불러\s?(?:줘|줘요|주세요|주십시오)|부르(?:세요|십시오)"
+        r"|(?:써|사용해)\s?(?:줘|줘요|주세요|주십시오)|(?:쓰|사용하)(?:세요|십시오)"
+        r"|(?:쓰|사용하|하|말하)지\s?(?:마|마요|마세요|마십시오|말아\s?(?:줘|줘요|주세요)?|마라)"
+    ),
+    reply_verbs=r"대답|답|말|얘기|이야기|써|쓰|설명|대화",
+    reply_in=_named(r"(?:{})\s?(?:로|으로)", (
+        ("en", r"영어"), ("es", r"스페인어"), ("fr", r"프랑스어|불어"), ("de", r"독일어"),
+        ("it", r"이탈리아어"), ("pt", r"포르투갈어"), ("nl", r"네덜란드어"), ("ru", r"러시아어"),
+        ("zh", r"중국어"), ("ja", r"일본어"), ("ko", r"한국어"), ("ar", r"아랍어"))),
     this_project=(
         r"(?:이|현재|지금)\s?(?:프로젝트|저장소|레포)(?:에\s?대해서|에\s?대해|에서는|에서|에)?"
     ),
@@ -646,7 +976,31 @@ _ARABIC = _Words(
                + "|" + _arabic(r"هذا\s+(?:الصباح|المساء)")),
     lasting=(_arabic(r"(?:و|ف)?(?:دائما|ابدا)") + r"(?![\w'’])"
              + "|" + _arabic(r"من\s+الان(?:\s+فصاعدا)?|من\s+اليوم|(?:في\s+)?كل\s+مرة|بعد\s+الان")),
+    thanks=_arabic(
+        r"شكرا(?:\s+جزيلا|\s+لك|\s+لكم|\s+كثيرا)?|الف\s+شكر|اشكرك|اشكركم|جزاك\s+الله\s+خيرا"
+        r"|على\s+(?:المساعدة|مساعدتك|الشرح|شرحك|الاجابة|اجابتك|ردك|وقتك|صبرك)"
+        r"|هذا|كان|كانت|جدا|حقا|فعلا|دائما|للغاية|كثيرا"
+        # Au féminin, ou à l'accusatif après « كان » (« كان واضحا »)
+        r"|(?:واضح|مفيد|ممتاز|رائع|جميل|عظيم|مذهل|مثالي)(?:ا|ة)?"
+        r"|(?:لقد\s+)?ساعدتني(?:\s+كثيرا)?|فهمت|مفهوم|تمام|حسنا|انت|الافضل|اجابتك|اجاباتك"
+        r"|اجابة|شرح"
+        # « فهمت الآن », « الشرح كان واضحا », « هذا بالضبط ما كنت أحتاجه »
+        r"|الان|الشرح|شرحك|بالضبط|ما\s+(?:كنت\s+)?(?:احتاجه|احتاج\s+اليه|اريده|ابحث\s+عنه)"
+    ),
     all_projects=_arabic(r"(?:ل|في)\s*(?:كل|جميع)\s+(?:مشاريعي|المشاريع|مستودعاتي|مشاريعنا)"),
+    instruction=_arabic(
+        r"(?:و|ف)?(?:اجب(?:ني)?|ردي?\s+علي|تحدث|تكلم|كلمني|حدثني|اكتب(?:\s+لي)?|ناد(?:ي)?ني"
+        r"|سمني|استخدم|استعمل|تجنب|توقف\s+عن|كف\s+عن|كن|لا\s+(?:تستخدم|تستعمل|تكتب|تتحدث"
+        r"|تتكلم|ترد|تجب|تنادني|تضع)|يجب\s+(?:عليك\s+)?ان|عليك\s+ان|اريدك\s+ان|اريد\s+منك\s+ان)"
+    ),
+    reply_verbs=_arabic(r"اجب|رد|تحدث|تكلم|كلم|حدث|اكتب|خاطب"),
+    reply_in=tuple((code, _arabic(pattern)) for code, pattern in _named(
+        r"(?:ب|باللغة\s+)(?:{})(?![\w'’])", (
+            ("en", r"الانجليزية|الانكليزية|الانقليزية"), ("es", r"الاسبانية"),
+            ("fr", r"الفرنسية"), ("de", r"الالمانية"), ("it", r"الايطالية"),
+            ("pt", r"البرتغالية"), ("nl", r"الهولندية"), ("ru", r"الروسية"),
+            ("zh", r"الصينية"), ("ja", r"اليابانية"), ("ko", r"الكورية"),
+            ("ar", r"العربية|الفصحى")))),
     this_project=_arabic(r"(?:ل|في)\s*(?:هذا|ذلك)\s+(?:المشروع|المستودع)"),
 )
 
@@ -699,7 +1053,13 @@ class _Language:
     asks_end: Optional[Pattern[str]]
     momentary: Optional[Pattern[str]]
     lasting: Optional[Pattern[str]]
+    # Remerciement, compliment, accusé de réception, avec la politesse
+    thanks: Optional[Pattern[str]]
     script: Tuple[Pattern[str], ...]
+    # Une consigne pour l'IA dans ses mots, et la langue qu'elle demande
+    instruction: Optional[Pattern[str]]
+    reply_verbs: Optional[Pattern[str]]
+    reply_in: Tuple[Tuple[str, Pattern[str]], ...]
 
     @property
     def code(self) -> str:
@@ -745,6 +1105,17 @@ def _compile(words: _Words) -> _Language:
         "ru": (_CYRILLIC_RE,), "ar": (_ARABIC_RE,), "zh": (_HAN_RE,), "ja": (_KANA_RE,),
         "ko": (_HANGUL_RE,),
     }.get(words.code, (_LATIN_RE,))
+    instruction = None
+    if words.instruction and words.verb_last:
+        instruction = re.compile(rf"(?:{words.instruction})[\s。！!.〜~♪…ー]*$", _FLAGS)
+    elif words.instruction:
+        # Après des mots d'introduction, de politesse ou de durée : « A partir de ahora, »,
+        # « Bitte », « 以后请… »
+        opener = "|".join(part for part in (lead_in, words.polite, words.lasting) if part)
+        gap = r"[\s,，、،:]+" if spaced else r"[\s,，、،:]*"
+        instruction = re.compile(
+            rf"^[\s\"'«“(¿¡]*(?:(?:{opener}){gap})*(?:{words.instruction})"
+            + (r"(?![\w'’])" if spaced else ""), _FLAGS)
     return _Language(
         words=words,
         remember=remember,
@@ -796,7 +1167,14 @@ def _compile(words: _Words) -> _Language:
         lasting=(re.compile((rf"(?<![\w'’-])(?:{words.lasting})" if spaced
                              else rf"(?:{words.lasting})"), _FLAGS)
                  if words.lasting else None),
+        # Sans les mots d'introduction : « Ahora siempre claro », « Immer kurz und klar »
+        # sont des consignes
+        thanks=(re.compile(_sequence(f"{words.thanks}|{words.polite}", spaced), _FLAGS)
+                if words.thanks else None),
         script=scripts,
+        instruction=instruction,
+        reply_verbs=re.compile(words.reply_verbs, _FLAGS) if words.reply_verbs else None,
+        reply_in=tuple((code, re.compile(pattern, _FLAGS)) for code, pattern in words.reply_in),
     )
 
 
@@ -1301,6 +1679,42 @@ def says_lasting(text: str) -> bool:
                for language in _languages_for(text))
 
 
+def gives_an_instruction(text: str) -> bool:
+    """
+    Le texte est-il, dans l'une des dix langues, une consigne pour l'IA dans les mots de
+    l'utilisateur : un verbe à l'impératif qui l'ouvre (« Respóndeme siempre en español »,
+    « Nenn mich ab jetzt Nico », « 以后叫我小李 »), ce qui la lui demande (« Siempre debes
+    responderme… »), ou, verbe en dernier, ce qui la ferme (« これからは英語で答えてくだ
+    さい », « 앞으로는 영어로 대답해 줘 ») ?
+
+    Sans « tú », « du » ni « 你 », ce qu'il retient ainsi passait pour un fait sur lui
+    (knowledge_base_manager.is_assistant_fact) : « Rispondimi sempre in inglese » n'était
+    pas lu comme une consigne. « Mi madre siempre me habla en inglés » n'en est pas une.
+    """
+    text = (text or "").strip()
+    return any(language.instruction is not None and bool(language.instruction.search(text))
+               for language in _languages_for(text))
+
+
+def instruction_language(text: str) -> Optional[str]:
+    """
+    La langue de réponse qu'une consigne dans ses mots demande (« Rispondimi sempre in
+    inglese » → "en", « Отвечай мне всегда по-английски » → "en", « 以后请用英语回答我 »
+    → "en"), ou None : il faut une consigne (gives_an_instruction), un verbe pour
+    répondre, parler ou écrire, et une langue, dans la même langue que le texte.
+    """
+    text = (text or "").strip()
+    for language in _languages_for(text):
+        if (language.instruction is None or not language.instruction.search(text)
+                or language.reply_verbs is None or not language.reply_verbs.search(text)):
+            continue
+        found = [(match.start(), code) for code, pattern in language.reply_in
+                 for match in [pattern.search(text)] if match]
+        if found:
+            return min(found)[1]
+    return None
+
+
 # ── Ce qu'un message dit, et ce qu'il demande (lecture sans demande) ─────────
 
 # Une phrase, avec sa ponctuation finale
@@ -1357,7 +1771,8 @@ def message_parts(message: str) -> List[Part]:
       - ce qui ne vaut que pour la journée (« Сегодня я опоздал на работу », « Hoje
         cheguei atrasado ») : le vrai modèle en tirait « je suis souvent en retard au
         travail » ou « j'ai travaillé aujourd'hui » ;
-      - celle qui n'est que salut ou politesse (« Привет », « 谢谢 »).
+      - celle qui n'est que salut, politesse, remerciement ou compliment (« Привет »,
+        « 谢谢 », « foi muito claro » : says_thanks).
     """
     message = message or ""
     languages = _languages_for(message)
@@ -1367,7 +1782,9 @@ def message_parts(message: str) -> List[Part]:
         for index, (start, end) in enumerate(spans):
             text = message[start:end]
             last = index == len(spans) - 1
-            asks = (question and last) or _asks(text, languages, question, last)
+            asks = (question and last) or (
+                _asks(text, languages, question, last)
+                and (question or not _lasting_instruction(text, sentence.group(0), languages)))
             parts.append(Part(start, end, text,
                               not asks and not _says_nothing_lasting(text, languages)))
     return parts
@@ -1393,12 +1810,52 @@ def _sentence_parts(message: str, sentence: Match[str]) -> Tuple[bool, List[Tupl
     return question, trimmed
 
 
+def _lasting_instruction(text: str, sentence: str, languages: List[_Language]) -> bool:
+    """
+    La proposition est-elle une consigne pour l'IA (gives_an_instruction) que sa phrase
+    dit durable (« siempre », « ab jetzt », « これから ») ? Elle dit alors ce qu'il veut,
+    même ouverte ou fermée comme une demande : « Escríbeme siempre en inglés », « Nenn
+    mich ab jetzt Nico », « これからは英語で答えてください » n'étaient jamais retenus.
+    """
+    return any(language.instruction is not None and language.instruction.search(text)
+               and language.lasting is not None and language.lasting.search(sentence)
+               for language in languages)
+
+
 def _says_nothing_lasting(text: str, languages: List[_Language]) -> bool:
-    """La proposition n'est-elle que salut, politesse, ou ce qui ne vaut que pour la
-    journée (message_parts) ?"""
+    """La proposition n'est-elle que salut, politesse, remerciement ou compliment
+    (_thanks_in), ou ce qui ne vaut que pour la journée (message_parts) ?"""
     return any(_only(text, language.lead_in) or _only(text, language.polite)
+               or _thanks_in(text, language)
                or (language.momentary is not None and bool(language.momentary.search(text)))
                for language in languages)
+
+
+def _thanks_in(text: str, language: _Language) -> bool:
+    """La proposition n'est-elle, dans cette langue, que remerciement, compliment ou
+    accusé de réception, sans être une consigne (« Sé siempre así de claro ») ?"""
+    if language.thanks is None or not _only(text, language.thanks):
+        return False
+    instruction = language.instruction.search(text) if language.instruction else None
+    # « 回答得很好 » (tu as très bien répondu) décrit la réponse : « 得 » suit le verbe
+    return instruction is None or (language.code == "zh"
+                                   and text[instruction.end():].startswith("得"))
+
+
+def says_thanks(text: str) -> bool:
+    """
+    Le texte (une proposition) n'est-il, dans l'une des dix langues, que remerciement,
+    compliment ou simple accusé de réception : « Muchas gracias », « foi muito claro »,
+    « das war immer sehr hilfreich », « Je antwoordt altijd zo snel », « ты всегда очень
+    помогаешь », « 很清楚 », « とても助かります », « 정말 도움이 돼요 » ?
+
+    Lu sans demande, le vrai modèle proposait un fait pour ces messages quand rien n'était
+    encore retenu (« tu dois toujours me tutoyer », recopié de ses exemples, « je parle
+    couramment le japonais ») ; leurs parties le remplaçaient ensuite par ses mots
+    (chat_memory._in_his_words) : « foi muito claro » était retenu.
+    """
+    text = (text or "").strip()
+    return any(_thanks_in(text, language) for language in _languages_for(text))
 
 
 def forgets_a_fact(message: str) -> bool:

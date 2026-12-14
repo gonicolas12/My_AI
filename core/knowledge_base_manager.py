@@ -325,6 +325,11 @@ def is_assistant_fact(text: str, language: Optional[str] = None) -> bool:
         me = _OTHER_ME_RE[code].search(text)
         if you is not None and (me is None or you.start() < me.start()):
             return True
+        # Une consigne à l'impératif, sans « tú » ni « du » : « Rispondimi sempre in
+        # inglese », « Nenn mich ab jetzt Nico », « 以后请用英语回答我 », gardés dans ses
+        # mots, passaient pour des faits sur lui
+        if memory_languages.gives_an_instruction(text):
+            return True
         if message_language(text):
             return False
     you = _YOU_SUBJECT_RE.search(text)
@@ -462,14 +467,17 @@ def reply_language(text: str) -> Optional[str]:
     """
     Code de la langue de réponse que le fait impose à l'IA (« tu dois me
     répondre en anglais » → "en"), ou None.
+
+    Dans les dix autres langues, la consigne est gardée dans ses mots (« Rispondimi
+    sempre in inglese ») : memory_languages la lit. Sans elle, la mémoire n'imposait
+    aucune langue, et la réponse suivait celle du message.
     """
-    if not _ADDRESSEE_RE.search(text or ""):
-        return None
-    for match in _REPLY_LANGUAGE_RE.finditer(text):
-        code = _LANGUAGE_CODES.get(_normalize(match.group("language")))
-        if code:
-            return code
-    return None
+    if _ADDRESSEE_RE.search(text or ""):
+        for match in _REPLY_LANGUAGE_RE.finditer(text):
+            code = _LANGUAGE_CODES.get(_normalize(match.group("language")))
+            if code:
+                return code
+    return memory_languages.instruction_language(text or "")
 
 
 # « je » ou « tu » + négation + pronoms + verbe : la proposition change de personne
@@ -694,7 +702,16 @@ def fact_for_prompt(text: str) -> str:
     Consigne pour l'IA : à la deuxième personne, comme le reste du prompt
     système qui s'adresse à elle (« Tu t'appelles Jarvis ») ; citée comme
     une demande de l'utilisateur si elle parle aussi de lui (« me », « mon »).
+
+    Dans les dix autres langues, une consigne gardée dans ses mots est toujours citée
+    comme sa demande, à la première personne : nue, « Nenn mich ab jetzt Nico » faisait
+    répondre « you prefer me to be called Nico » à « Wie heiße ich? ». Bout en bout,
+    consigne de nom en allemand, espagnol, chinois, russe, italien puis trois questions
+    sur son nom : 4 réponses justes sur 18 avant (rangée avec les faits sur lui, ou
+    pas retenue), 8 citée comme sa demande, 12 en disant qu'il parle de lui.
     """
+    if message_language(text) and memory_languages.gives_an_instruction(text):
+        return f"The user asked you, speaking of themselves in the first person: « {text} »"
     if not is_assistant_fact(text):
         return user_fact_for_prompt(text)
     if _FIRST_PERSON_RE.search(text):

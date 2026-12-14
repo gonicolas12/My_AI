@@ -34,7 +34,7 @@ from core.chat_orchestrator import ChatOrchestrator
 from core.chat_memory import ChatMemory, ChatMemoryReader
 from core.code_memory import MemoryUpdate, Reading, Remembered
 from core.i18n import tr
-from core.knowledge_base_manager import KnowledgeBaseManager
+from core.knowledge_base_manager import KnowledgeBaseManager, reply_language
 from core.modelfile import with_modelfile
 from models.custom_ai_model import CustomAIModel
 from models.local_llm import LocalLLM
@@ -1716,6 +1716,104 @@ def test_a_fact_about_the_user_keeps_the_user_words(kb):
         "tu me tutoies"]
 
 
+def test_a_lasting_instruction_in_the_model_wording_is_kept(kb):
+    """Sans demande, le vrai modèle écrit une consigne dans la tournure de sa consigne,
+    en français même d'un message anglais : « tu dois toujours me répondre en anglais »
+    de « Réponds-moi en anglais. » n'avait qu'un mot sur quatre du message, « tu dois
+    toujours répondre en anglais » de « Always answer me in English. » aucun ; la moitié
+    devait en venir, et ni l'une ni l'autre n'était retenue (11 consignes durables sur 32,
+    mesuré le 10/12/2026). Pas un détail qu'il invente, ni ce qu'il dit d'un autre, ni
+    une consigne qu'aucun mot du message ne dit."""
+    reader = _Reader({
+        "Réponds-moi en anglais.": (["tu dois toujours me répondre en anglais"], []),
+        "Tutoie-moi, s'il te plaît.": (["tu dois toujours me tutoyer"], []),
+        "Je veux que tu me vouvoies à chaque fois.": (["tu dois toujours me vouvoyer"], []),
+        "Always answer me in English.": (["tu dois toujours répondre en anglais"], []),
+        "From now on, keep your answers short.": (["tu dois toujours répondre brièvement"],
+                                                  []),
+        "Your name is Jarvis.": (["tu dois t'appeler Jarvis"], []),
+        "Dorénavant, n'utilise plus d'émojis.": (
+            ["tu dois toujours éviter d'utiliser des émojis"], []),
+        "Je préfère des réponses détaillées, à chaque fois.": (
+            ["tu dois toujours me répondre de manière détaillée"], []),
+        # Un détail inventé : « en français »
+        "Désormais, fais-moi des réponses courtes.": (
+            ["tu dois toujours me répondre en français de manière courte"], []),
+        # Ce qu'il dit d'un autre
+        "Mon fils me répond en anglais.": (["tu dois toujours me répondre en anglais"], []),
+        # Une consigne qu'aucun mot du message ne dit, ou sa demande du moment
+        "Merci beaucoup, c'était très clair !": (["tu dois toujours être clair"], []),
+        "Explain in English, in three sentences, what a vector database is.": (
+            ["tu dois toujours me répondre en anglais"], []),
+    })
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in reader.answers:
+        memory.update(message, (), _READER_LLM, False)
+
+    kept = sorted(fact["value"] for fact in kb.get_all_facts())
+    assert kept == [
+        "tu dois t'appeler Jarvis", "tu dois toujours me répondre de manière détaillée",
+        "tu dois toujours me répondre en anglais", "tu dois toujours me tutoyer",
+        "tu dois toujours me vouvoyer", "tu dois toujours répondre brièvement",
+        "tu dois toujours répondre en anglais",
+        "tu dois toujours éviter d'utiliser des émojis"]
+    # Des consignes pour l'IA, et la langue qu'elles imposent à toutes ses réponses
+    assert all(KnowledgeBaseManager.is_about_assistant({"value": fact}) for fact in kept)
+    assert {reply_language(fact) for fact in kept} == {None, "en"}
+
+
+@pytest.mark.parametrize(("fact", "message", "said"), [
+    ("tu dois toujours me répondre en anglais", "Réponds-moi en anglais.", True),
+    ("tu dois toujours me parler en italien", "À partir d'aujourd'hui, parle-moi en italien.",
+     True),
+    ("tu dois ne jamais utiliser d'émojis dans tes réponses",
+     "Dorénavant, n'utilise plus d'émojis dans tes réponses.", True),
+    ("tu dois toujours répondre en moins de trois phrases",
+     "Always keep your answers under three sentences.", True),
+    ("tu dois m'appeler Nico", "From now on, call me Nico.", True),
+    ("tu dois t'appeler Jarvis", "Ton nom est Jarvis.", True),
+    ("tu dois toujours me répondre en quelques mots", "Désormais, fais-moi des réponses courtes.",
+     True),
+    ("tu dois toujours éviter d'utiliser des émojis", "Never use emojis in your answers.",
+     True),
+    ("tu dois toujours me tutoyer", "Arrête de me vouvoyer, tutoie-moi.", True),
+    # Pas un fait sur lui, ni une consigne qui en inverse le sens ou ajoute un mot
+    ("je parle anglais", "Réponds-moi toujours en anglais.", False),
+    ("tu dois toujours éviter les réponses courtes",
+     "Fais-moi des réponses plus courtes, désormais.", False),
+    ("tu dois toujours me vouvoyer", "Arrête de me vouvoyer, tutoie-moi.", False),
+    ("tu dois toujours utiliser des émojis", "Dorénavant, n'utilise plus d'émojis.", False),
+    ("tu dois toujours répondre en français",
+     "Ne réponds plus en français, réponds-moi en anglais.", False),
+    ("tu dois toujours me répondre sous forme de tableau", "Fais-moi toujours des listes.",
+     False),
+    # Ni une question, ni ce qui ne s'adresse pas à l'IA
+    ("tu dois toujours me répondre en anglais", "Tu parles anglais ?", False),
+    ("tu dois toujours me parler en italien", "Ma femme me parle toujours en italien.", False),
+    ("tu dois toujours me répondre en anglais",
+     "Je parle anglais avec mes collègues tous les jours.", False),
+])
+def test_what_says_an_instruction_in_other_words(fact, message, said):
+    """Une consigne pour l'IA écrite dans la tournure du modèle : chacun de ses mots, hors
+    de cette tournure, est dans le message, à sa forme près (« tutoyer », « tutoie ») ou
+    par un mot de même sens sur la façon de répondre (« answer », « répondre »)."""
+    assert chat_memory._instruction_said(fact, message) is said  # pylint: disable=protected-access
+
+
+def test_a_short_lasting_instruction_is_read(kb):
+    """« Vouvoie-moi désormais. » (deux mots) n'était jamais lu : moins de trois mots.
+    Une consigne courte qui se dit durable l'est ; « Ok merci » non plus qu'avant."""
+    reader = _Reader({"Vouvoie-moi désormais.": (["tu dois toujours me vouvoyer"], [])})
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in ("Vouvoie-moi désormais.", "Ok merci", "Tutoie-moi."):
+        memory.update(message, (), _READER_LLM, False)
+
+    assert [call["message"] for call in reader.calls] == ["Vouvoie-moi désormais."]
+    assert [fact["value"] for fact in kb.get_all_facts()] == ["tu dois toujours me vouvoyer"]
+
+
 def test_a_message_read_as_a_request_only_is_read_again_without_its_question(kb):
     """Le vrai modèle ne tirait parfois de « Je travaille de nuit, tu as des conseils pour
     dormir ? » que sa demande du moment, écartée : le message est relu sans sa question.
@@ -1880,13 +1978,148 @@ def test_what_asks_is_not_kept_in_another_language(kb):
         "Есть советы, как спать, если я работаю по ночам?"]
 
 
+def test_a_thanks_or_a_compliment_keeps_nothing(kb):
+    """Sans demande, un remerciement, un compliment ou un simple accusé de réception ne
+    retient rien, dans les douze langues. Quand rien n'était encore retenu, le vrai modèle
+    en tirait un fait : le compliment recopié (« c'est toujours un plaisir de discuter
+    avec toi »), l'exemple de sa consigne (« tu dois toujours me tutoyer »), une invention
+    (« je parle couramment le japonais ») ; dans les dix autres langues, les parties du
+    message le remplaçaient par ses mots : « foi muito claro » était retenu. Le message
+    n'est plus lu."""
+    reader = _Reader({
+        "Merci beaucoup, c'était très clair !": (["c'était très clair"], []),
+        "C'est toujours un plaisir de discuter avec toi.": (
+            ["c'est toujours un plaisir de discuter avec toi"], []),
+        "Thanks, that helps a lot!": (["that helps a lot"], []),
+        "You always give great answers, thanks!": (["you always give great answers"], []),
+        "Siempre me das buenas respuestas, gracias.": (
+            ["siempre me das buenas respuestas"], []),
+        "Danke, das war immer sehr hilfreich.": (["danke, das war immer sehr hilfreich"], []),
+        "Grazie mille, è stato molto chiaro.": (["c'était très clair"], []),
+        "Obrigado, foi muito claro!": (["tu dois toujours me tutoyer"], []),
+        "Je antwoordt altijd zo snel, dank je!": (
+            ["je dois toujours répondre aussi vite que possible"], []),
+        "Спасибо, ты всегда очень помогаешь.": (["tu m'aides toujours beaucoup"], []),
+        "谢谢，很清楚。": (["c'est très clair"], []),
+        "いつもありがとう、とても助かります。": (["je parle couramment le japonais"], []),
+        "항상 고마워요, 정말 도움이 돼요.": (["tu dois toujours me tutoyer"], []),
+        "شكرا جزيلا، كان واضحا جدا.": (["c'était très clair"], []),
+    }, parts={
+        "Danke, das war immer sehr hilfreich.": [[1]],
+        "Grazie mille, è stato molto chiaro.": [[1]],
+        "Obrigado, foi muito claro!": [[1]],
+        "Je antwoordt altijd zo snel, dank je!": [[1]],
+        "Спасибо, ты всегда очень помогаешь.": [[1]],
+        "谢谢，很清楚。": [[1]],
+        "いつもありがとう、とても助かります。": [[1, 2]],
+        "항상 고마워요, 정말 도움이 돼요.": [[1]],
+        "شكرا جزيلا، كان واضحا جدا.": [[1]],
+    })
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in reader.answers:
+        assert memory.update(message, (), _READER_LLM, False) is None
+
+    assert kb.get_all_facts() == []
+    assert reader.calls == []
+
+
+def test_what_follows_a_thanks_is_still_kept(kb):
+    """Ce qu'il dit après un remerciement reste : une information sur lui, une consigne.
+    Ce que le modèle tire du remerciement lui-même, non. Dans les dix autres langues, le
+    remerciement ne compte pas : « Moro em Lisboa » est tout ce que dit le message, gardé
+    sans demander au modèle quelle partie le dit. Seule partie proposée, il répondait
+    qu'elle ne disait pas le fait qu'il avait mal écrit (la mémoire recopiée), et rien
+    n'était retenu."""
+    reader = _Reader({
+        "Merci, c'était très clair ! Je pars vivre à Rome le mois prochain.": (
+            ["c'était très clair", "je pars vivre à Rome le mois prochain"], []),
+        "Thanks, that helps! From now on, always answer in Spanish.": (
+            ["tu dois toujours me répondre en espagnol"], []),
+        "Obrigado, foi muito claro! Moro em Lisboa.": (
+            ["je m'appelle Camille", "je suis infirmière"], []),
+    }, parts={"Obrigado, foi muito claro! Moro em Lisboa.": [[], []]})
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in reader.answers:
+        memory.update(message, (), _READER_LLM, False)
+
+    assert sorted(fact["value"] for fact in kb.get_all_facts()) == [
+        "Moro em Lisboa", "je pars vivre à Rome le mois prochain",
+        "tu dois toujours me répondre en espagnol"]
+    assert reader.part_calls == []
+
+
+@pytest.mark.parametrize(
+    ("message", "thanks"),
+    [
+        ("Merci, c'est clair.", True),
+        ("Parfait, j'ai compris, merci beaucoup.", True),
+        ("Tu es génial, ça m'aide vraiment.", True),
+        ("Got it, thanks a lot.", True),
+        ("Great answer, very helpful.", True),
+        ("Perfecto, entendido, gracias.", True),
+        ("Super, alles klar, danke!", True),
+        ("Sei fantastico, mi hai aiutato tanto.", True),
+        ("Entendi, valeu pela ajuda.", True),
+        ("Top, begrepen, bedankt.", True),
+        ("Отлично, понял, спасибо!", True),
+        ("你真棒，回答得很好。", True),
+        ("なるほど、助かりました！", True),
+        ("알겠어요, 고마워요!", True),
+        ("ممتاز، فهمت، شكرا!", True),
+        # « Bien expliqué », « exactement ce que je cherchais », « maintenant je comprends »
+        ("Awesome, thanks! That makes sense now.", True),
+        ("¡Qué buena explicación! Gracias.", True),
+        ("Perfekt, genau das habe ich gesucht, danke.", True),
+        ("Danke schön, sehr verständlich erklärt.", True),
+        ("Super bedankt, dit is precies wat ik zocht.", True),
+        ("助かります、いつも丁寧な説明をありがとう。", True),
+        ("فهمت الآن، شكرا جزيلا على الشرح.", True),
+        ("Отлично, именно то, что нужно.", True),
+        ("Genau das, was ich gesucht habe, danke.", True),
+        # Une consigne, un fait sur lui, une demande : il y a autre chose à lire
+        ("Sois toujours aussi clair.", False),
+        ("Always give me great answers.", False),
+        ("Merci de toujours me répondre en anglais.", False),
+        ("Ma femme est super sympa.", False),
+        ("Je suis toujours très rapide.", False),
+        ("Merci beaucoup ! Au fait, je suis infirmière à Lyon.", False),
+        ("Tes réponses sont trop longues.", False),
+        ("Gracias, muy claro. Por cierto, vivo en Valencia.", False),
+        ("Danke! Antworte mir ab jetzt immer auf Englisch.", False),
+        ("回答得简短一点。", False),
+        ("以后都用英语回答。", False),
+        ("ありがとう、助かりました。これからは英語で答えてください。", False),
+        ("Merci, tu peux m'en dire plus ?", False),
+        ("私は大阪に住んでいます。", False),
+        ("いつも丁寧に", False),
+        ("Jetzt immer kurz und klar.", False),
+        ("Ahora entiendo por qué mi jefe está enfadado.", False),
+        ("Ich wohne jetzt in Hamburg.", False),
+        ("¡Qué buena explicación! Por cierto, tengo dos gatos.", False),
+        ("Я знаю, что нужно делать.", False),
+        ("Спасибо! Именно то, что мне нужно было. Я живу в Казани.", False),
+    ],
+)
+def test_what_only_thanks(message, thanks):
+    """Chaque proposition remercie, complimente ou accuse réception : le message n'a rien
+    à retenir. Pas une consigne, même faite de ces mots (« Sois toujours aussi clair »)."""
+    assert chat_memory._only_thanks(message) is thanks  # pylint: disable=protected-access
+
+
 def test_a_request_for_this_answer_in_another_language_keeps_nothing(kb):
     """Dans les dix autres langues, le vrai modèle lisait « tu dois toujours me répondre en
     anglais » de « Explícame en inglés, en tres frases, qué es una base de datos
     vectorial. », et les parties du message en faisaient « qué es una base de datos
     vectorial », retenu ; « Descreva em inglês, em três frases, o que é um buraco negro. »
-    était retenu en entier. Une consigne dite durable reste, avec ses mots."""
+    était retenu en entier. Une consigne dite durable reste, avec ses mots. Le vrai modèle
+    gardait aussi « respóndeme en inglés », recopié du message, et « 用英语给我写一首短诗 »
+    (« écris-moi un court poème en anglais ») était retenu de ses mots."""
     reader = _Reader({
+        "Respóndeme en inglés: ¿cuántos habitantes tiene Madrid?": (
+            ["respóndeme en inglés"], []),
+        "用英语给我写一首短诗。": (["tu dois toujours me tutoyer"], []),
         "Explícame en inglés, en tres frases, qué es una base de datos vectorial.": (
             ["tu dois toujours me répondre en anglais"], []),
         # Le « du » de l'allemand, dans la phrase française du modèle
@@ -1911,8 +2144,65 @@ def test_a_request_for_this_answer_in_another_language_keeps_nothing(kb):
         memory.update(message, (), _READER_LLM, False)
 
     assert [fact["value"] for fact in kb.get_all_facts()] == ["Respóndeme siempre en español"]
-    assert [message for message, _said, _facts in reader.part_calls] == [
-        "Respóndeme siempre en español, ¿vale?"]
+    # « ¿vale? » n'est que de la politesse : la consigne est tout ce que dit le message,
+    # gardée sans demander au modèle quelle partie la dit
+    assert reader.part_calls == []
+
+
+@pytest.mark.parametrize(
+    ("message", "read", "chosen", "kept", "code", "language"),
+    [
+        # Ouverte comme une demande (« Escríbeme », « Nenn »), ou fermée (« …てください »,
+        # « …해 줘 ») : ses parties n'en disaient rien, et rien n'était retenu
+        ("Escríbeme siempre en inglés, por favor.", "tu dois toujours m'écrire en anglais",
+         [[1]], "Escríbeme siempre en inglés", "es", "en"),
+        ("Nenn mich ab jetzt Nico.", "tu dois m'appeler Nico", None,
+         "Nenn mich ab jetzt Nico", "de", None),
+        ("これからは英語で答えてください。", "tu dois toujours répondre en anglais", None,
+         "これからは英語で答えてください", "ja", "en"),
+        ("앞으로는 영어로 대답해 줘.", "tu dois toujours répondre en anglais", None,
+         "앞으로는 영어로 대답해 줘", "ko", "en"),
+        # Retenue, mais rangée avec les faits sur lui, sans langue imposée
+        ("Rispondimi sempre in inglese.", "tu dois toujours me répondre en anglais", None,
+         "Rispondimi sempre in inglese", "it", "en"),
+        ("Отныне отвечай мне только на русском.", "tu dois toujours me répondre en russe",
+         None, "Отныне отвечай мне только на русском", "ru", "ru"),
+        ("以后叫我小李。", "tu dois m'appeler Xiao Li", None, "以后叫我小李", "zh", None),
+        ("من الآن فصاعدا، أجبني دائما بالإنجليزية.", "tu dois toujours me répondre en anglais",
+         [[2]], "أجبني دائما بالإنجليزية", "ar", "en"),
+    ],
+)
+def test_a_lasting_instruction_in_another_language_is_kept_as_an_instruction(
+        kb, message, read, chosen, kept, code, language):
+    """Dans les dix autres langues, le vrai modèle lisait une consigne durable (« tu dois
+    toujours m'écrire en anglais ») ; ce qui est retenu, ses mots, ne passait pas pour une
+    consigne : rangé avec les faits sur lui, sans langue de réponse imposée, quand il était
+    retenu. Banc de 20 consignes dans les dix langues, deux lectures chacune : 2 retenues
+    comme des consignes sur 40."""
+    reader = _Reader({message: ([read], [])}, parts={message: chosen} if chosen else None)
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    memory.update(message, (), _READER_LLM, False)
+
+    assert [fact["value"] for fact in kb.get_all_facts()] == [kept]
+    assert KnowledgeBaseManager.is_about_assistant(kb.get_all_facts()[0], code) is True
+    assert reply_language(kept) == language
+
+
+def test_an_instruction_kept_in_another_language_sets_the_reply_language(kb):
+    """« Rispondimi sempre in inglese », gardé dans ses mots, n'imposait aucune langue :
+    la réponse suivait celle du message, et la consigne était rangée avec les faits sur
+    l'utilisateur."""
+    kb.remember("Rispondimi sempre in inglese", source="conversation", scope="chat")
+    kb.remember("Mio marito mi chiama sempre Giuli", source="conversation", scope="chat")
+    engine = _engine(kb)
+
+    # pylint: disable=protected-access
+    assert engine._language_instruction("Ciao, come stai oggi?") == "Always respond in English."
+    block = engine._knowledge_base_context("Ciao, come stai oggi?")
+    instructions = block.split("User's instructions for you")[1].split("About the user")[0]
+    assert "Rispondimi sempre in inglese" in instructions
+    assert "Giuli" in block.split("About the user")[1]
 
 
 def test_a_fact_already_in_his_words_stays(kb):
