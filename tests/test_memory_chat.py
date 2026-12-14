@@ -1978,6 +1978,136 @@ def test_what_asks_is_not_kept_in_another_language(kb):
         "Есть советы, как спать, если я работаю по ночам?"]
 
 
+def test_a_thanks_or_a_compliment_keeps_nothing(kb):
+    """Sans demande, un remerciement, un compliment ou un simple accusé de réception ne
+    retient rien, dans les douze langues. Quand rien n'était encore retenu, le vrai modèle
+    en tirait un fait : le compliment recopié (« c'est toujours un plaisir de discuter
+    avec toi »), l'exemple de sa consigne (« tu dois toujours me tutoyer »), une invention
+    (« je parle couramment le japonais ») ; dans les dix autres langues, les parties du
+    message le remplaçaient par ses mots : « foi muito claro » était retenu. Le message
+    n'est plus lu."""
+    reader = _Reader({
+        "Merci beaucoup, c'était très clair !": (["c'était très clair"], []),
+        "C'est toujours un plaisir de discuter avec toi.": (
+            ["c'est toujours un plaisir de discuter avec toi"], []),
+        "Thanks, that helps a lot!": (["that helps a lot"], []),
+        "You always give great answers, thanks!": (["you always give great answers"], []),
+        "Siempre me das buenas respuestas, gracias.": (
+            ["siempre me das buenas respuestas"], []),
+        "Danke, das war immer sehr hilfreich.": (["danke, das war immer sehr hilfreich"], []),
+        "Grazie mille, è stato molto chiaro.": (["c'était très clair"], []),
+        "Obrigado, foi muito claro!": (["tu dois toujours me tutoyer"], []),
+        "Je antwoordt altijd zo snel, dank je!": (
+            ["je dois toujours répondre aussi vite que possible"], []),
+        "Спасибо, ты всегда очень помогаешь.": (["tu m'aides toujours beaucoup"], []),
+        "谢谢，很清楚。": (["c'est très clair"], []),
+        "いつもありがとう、とても助かります。": (["je parle couramment le japonais"], []),
+        "항상 고마워요, 정말 도움이 돼요.": (["tu dois toujours me tutoyer"], []),
+        "شكرا جزيلا، كان واضحا جدا.": (["c'était très clair"], []),
+    }, parts={
+        "Danke, das war immer sehr hilfreich.": [[1]],
+        "Grazie mille, è stato molto chiaro.": [[1]],
+        "Obrigado, foi muito claro!": [[1]],
+        "Je antwoordt altijd zo snel, dank je!": [[1]],
+        "Спасибо, ты всегда очень помогаешь.": [[1]],
+        "谢谢，很清楚。": [[1]],
+        "いつもありがとう、とても助かります。": [[1, 2]],
+        "항상 고마워요, 정말 도움이 돼요.": [[1]],
+        "شكرا جزيلا، كان واضحا جدا.": [[1]],
+    })
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in reader.answers:
+        assert memory.update(message, (), _READER_LLM, False) is None
+
+    assert kb.get_all_facts() == []
+    assert reader.calls == []
+
+
+def test_what_follows_a_thanks_is_still_kept(kb):
+    """Ce qu'il dit après un remerciement reste : une information sur lui, une consigne.
+    Ce que le modèle tire du remerciement lui-même, non. Dans les dix autres langues, le
+    remerciement ne compte pas : « Moro em Lisboa » est tout ce que dit le message, gardé
+    sans demander au modèle quelle partie le dit. Seule partie proposée, il répondait
+    qu'elle ne disait pas le fait qu'il avait mal écrit (la mémoire recopiée), et rien
+    n'était retenu."""
+    reader = _Reader({
+        "Merci, c'était très clair ! Je pars vivre à Rome le mois prochain.": (
+            ["c'était très clair", "je pars vivre à Rome le mois prochain"], []),
+        "Thanks, that helps! From now on, always answer in Spanish.": (
+            ["tu dois toujours me répondre en espagnol"], []),
+        "Obrigado, foi muito claro! Moro em Lisboa.": (
+            ["je m'appelle Camille", "je suis infirmière"], []),
+    }, parts={"Obrigado, foi muito claro! Moro em Lisboa.": [[], []]})
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in reader.answers:
+        memory.update(message, (), _READER_LLM, False)
+
+    assert sorted(fact["value"] for fact in kb.get_all_facts()) == [
+        "Moro em Lisboa", "je pars vivre à Rome le mois prochain",
+        "tu dois toujours me répondre en espagnol"]
+    assert reader.part_calls == []
+
+
+@pytest.mark.parametrize(
+    ("message", "thanks"),
+    [
+        ("Merci, c'est clair.", True),
+        ("Parfait, j'ai compris, merci beaucoup.", True),
+        ("Tu es génial, ça m'aide vraiment.", True),
+        ("Got it, thanks a lot.", True),
+        ("Great answer, very helpful.", True),
+        ("Perfecto, entendido, gracias.", True),
+        ("Super, alles klar, danke!", True),
+        ("Sei fantastico, mi hai aiutato tanto.", True),
+        ("Entendi, valeu pela ajuda.", True),
+        ("Top, begrepen, bedankt.", True),
+        ("Отлично, понял, спасибо!", True),
+        ("你真棒，回答得很好。", True),
+        ("なるほど、助かりました！", True),
+        ("알겠어요, 고마워요!", True),
+        ("ممتاز، فهمت، شكرا!", True),
+        # « Bien expliqué », « exactement ce que je cherchais », « maintenant je comprends »
+        ("Awesome, thanks! That makes sense now.", True),
+        ("¡Qué buena explicación! Gracias.", True),
+        ("Perfekt, genau das habe ich gesucht, danke.", True),
+        ("Danke schön, sehr verständlich erklärt.", True),
+        ("Super bedankt, dit is precies wat ik zocht.", True),
+        ("助かります、いつも丁寧な説明をありがとう。", True),
+        ("فهمت الآن، شكرا جزيلا على الشرح.", True),
+        ("Отлично, именно то, что нужно.", True),
+        ("Genau das, was ich gesucht habe, danke.", True),
+        # Une consigne, un fait sur lui, une demande : il y a autre chose à lire
+        ("Sois toujours aussi clair.", False),
+        ("Always give me great answers.", False),
+        ("Merci de toujours me répondre en anglais.", False),
+        ("Ma femme est super sympa.", False),
+        ("Je suis toujours très rapide.", False),
+        ("Merci beaucoup ! Au fait, je suis infirmière à Lyon.", False),
+        ("Tes réponses sont trop longues.", False),
+        ("Gracias, muy claro. Por cierto, vivo en Valencia.", False),
+        ("Danke! Antworte mir ab jetzt immer auf Englisch.", False),
+        ("回答得简短一点。", False),
+        ("以后都用英语回答。", False),
+        ("ありがとう、助かりました。これからは英語で答えてください。", False),
+        ("Merci, tu peux m'en dire plus ?", False),
+        ("私は大阪に住んでいます。", False),
+        ("いつも丁寧に", False),
+        ("Jetzt immer kurz und klar.", False),
+        ("Ahora entiendo por qué mi jefe está enfadado.", False),
+        ("Ich wohne jetzt in Hamburg.", False),
+        ("¡Qué buena explicación! Por cierto, tengo dos gatos.", False),
+        ("Я знаю, что нужно делать.", False),
+        ("Спасибо! Именно то, что мне нужно было. Я живу в Казани.", False),
+    ],
+)
+def test_what_only_thanks(message, thanks):
+    """Chaque proposition remercie, complimente ou accuse réception : le message n'a rien
+    à retenir. Pas une consigne, même faite de ces mots (« Sois toujours aussi clair »)."""
+    assert chat_memory._only_thanks(message) is thanks  # pylint: disable=protected-access
+
+
 def test_a_request_for_this_answer_in_another_language_keeps_nothing(kb):
     """Dans les dix autres langues, le vrai modèle lisait « tu dois toujours me répondre en
     anglais » de « Explícame en inglés, en tres frases, qué es una base de datos
@@ -2014,8 +2144,9 @@ def test_a_request_for_this_answer_in_another_language_keeps_nothing(kb):
         memory.update(message, (), _READER_LLM, False)
 
     assert [fact["value"] for fact in kb.get_all_facts()] == ["Respóndeme siempre en español"]
-    assert [message for message, _said, _facts in reader.part_calls] == [
-        "Respóndeme siempre en español, ¿vale?"]
+    # « ¿vale? » n'est que de la politesse : la consigne est tout ce que dit le message,
+    # gardée sans demander au modèle quelle partie la dit
+    assert reader.part_calls == []
 
 
 @pytest.mark.parametrize(

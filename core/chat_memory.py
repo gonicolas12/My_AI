@@ -8,8 +8,9 @@ qu'un message change dans la mémoire, retenir, remplacer ou oublier.
   - Sans demande : ce qu'il dit de durable sur lui ou sur la façon dont il veut
     qu'on lui réponde (« j'habite à Lyon », « réponds-moi plus court ») est retenu,
     lu pendant la réponse, sans la retarder ; pas la langue ni la forme qu'il veut
-    pour cette seule réponse (« explique-le en anglais, en trois phrases »). Un fait
-    qu'il contredit est remplacé ; rien d'autre n'est supprimé.
+    pour cette seule réponse (« explique-le en anglais, en trois phrases »), ni un
+    remerciement ou un compliment (« merci, c'était très clair »). Un fait qu'il
+    contredit est remplacé ; rien d'autre n'est supprimé.
   - Seul son message compte, jamais une page web, un fichier lu ni un résultat
     d'outil : le modèle n'a plus d'outil pour écrire dans la mémoire.
 
@@ -46,7 +47,7 @@ from core.knowledge_base_manager import (
     project_name,
 )
 from core.memory_languages import (Part, gives_an_instruction, is_request, message_parts,
-                                   says_lasting, word_count)
+                                   says_lasting, says_thanks, word_count)
 from utils.text_fold import fold
 
 logger = logging.getLogger(__name__)
@@ -201,6 +202,66 @@ _SEARCH_RE = re.compile(
     r"|(?<![\w'’])[àa]\s+la\s+recherche\s+d",
     re.IGNORECASE,
 )
+# Sans demande, un remerciement, un compliment ou un simple accusé de réception ne dit
+# rien à retenir : « Merci beaucoup, c'était très clair ! », « C'est toujours un plaisir de
+# discuter avec toi. », « Thanks, that helps a lot! ». Quand rien n'était encore retenu, le
+# vrai modèle en recopiait le compliment (« c'est toujours un plaisir de discuter avec
+# toi ») ou l'exemple de sa consigne (« tu dois toujours me tutoyer »). Une proposition
+# faite de ces seuls mots (texte replié par fold) en est un (_thanks_part) ; pas un fait
+# sur lui, qui a toujours un mot à lui (« Ma femme est super sympa »), ni une consigne
+# (« Sois toujours aussi clair »). Les dix autres langues : memory_languages.says_thanks
+_THANKS_WORDS = (
+    # Remercier, saluer
+    r"(?:un\s+grand\s+|mille\s+)?mercis?(?:\s+(?:beaucoup|bien|infiniment|encore|mille\s+fois"
+    r"|a\s+toi|a\s+vous))*|je\s+te\s+remercie|je\s+vous\s+remercie"
+    r"|(?:pour|de)\s+(?:ta|votre|ton|tes|vos|cette|ces|la|les|l')\s*(?:reponses?|aide"
+    r"|explications?|conseils?|patience|temps|travail|precisions?|infos?|informations?|idees?)"
+    r"|pour\s+(?:tout|ca|cela)|salut|bonjour|bonsoir"
+    r"|thanks?(?:\s+(?:you|u|a\s+lot|a\s+bunch|a\s+ton|so\s+much|very\s+much|again))*"
+    r"|many\s+thanks|thx|tysm|ty|cheers|much\s+appreciated|appreciated"
+    r"|(?:i\s+)?(?:really\s+)?appreciate\s+(?:it|that|this|your\s+help|the\s+help)"
+    r"|for\s+(?:the|your|this|that|all\s+the|all\s+your)\s+(?:help|answers?|explanations?"
+    r"|replies|reply|time|tips?|advice|info|information|patience|effort|support)"
+    r"|for\s+(?:everything|that|this)|hello|hi|hey"
+    # Ce qu'il dit de la réponse, ou de l'IA
+    r"|c'est|c'etait|c'etaient|ce\s+sont|ca|cela|tout|est|etait|sont|etaient|a\s+ete|ont\s+ete"
+    r"|tres|vraiment|super|hyper|ultra|tellement|si|trop|toujours|bien|tout\s+a\s+fait"
+    r"|absolument|franchement|carrement|encore|beaucoup|enormement|pile|exactement"
+    r"|claire?s?|limpides?|parfaite?s?|parfaitement|geniale?s?|top|nickel|impec(?:cable)?s?"
+    r"|excellente?s?|utiles?|pratiques?|interessante?s?|formidables?|extra|incroyables?|cool"
+    r"|chouettes?|sympa|efficaces?|rapides?|precise?s?|complete?s?|bravo|magnifiques?"
+    r"|superbes?|bien\s+(?:explique|vu|joue)|bonne?s?|belles?|beaux?|jolie?s?"
+    r"|(?:ca|cela|tu|vous)\s+m'(?:aides?|aidez|a|as|avez)(?:\s+(?:bien|beaucoup|vraiment))*"
+    r"(?:\s+(?:aide|servi|ete\s+utile|rendu\s+service))?|ca\s+aide"
+    r"|tu\s+es|t'es|vous\s+etes|tu\s+as\s+ete|vous\s+avez\s+ete|le\s+meilleur|la\s+meilleure"
+    r"|un\s+(?:genie|crack|chef|amour|ange)|(?:un|quel|que\s+du)\s+(?:plaisir|bonheur)|plaisir"
+    r"|de\s+(?:discuter|parler|echanger)\s+avec\s+(?:toi|vous)"
+    r"|(?:tes|ta|ton|vos|votre|une|des|cette)\s+(?:reponses?|explications?|conseils?|aide)"
+    r"|reponses?|explications?|(?:exactement|pile)\s+ce\s+qu'il\s+(?:me\s+)?fallait"
+    r"|ce\s+que\s+je\s+(?:voulais|cherchais)"
+    r"|that's|that\s+is|that\s+was|it's|it\s+is|it\s+was|this\s+is|this\s+was|that|it|this"
+    r"|is|was|were|are|everything|all|so|very|really|extremely|truly|totally|always|just"
+    r"|quite|pretty|incredibly|again|indeed|definitely"
+    r"|great|perfect|perfectly|awesome|amazing|excellent|brilliant|fantastic|wonderful|nice"
+    r"|neat|helpful|useful|clear|crystal\s+clear|informative|interesting|insightful"
+    r"|spot\s+on|exactly|good|fast|quick|thorough|superb|impressive|incredible|outstanding"
+    r"|lovely|(?:helps|helped)(?:\s+(?:me|a\s+lot|so\s+much|a\s+ton|tons))*|a\s+lot|so\s+much"
+    r"|a\s+ton|lots|you|you're|you\s+are|you've\s+been|you\s+have\s+been|the\s+best"
+    r"|a\s+(?:lifesaver|star|genius|legend)|(?:give|gives|gave)(?:\s+me)?"
+    r"|answers?|explanations?|responses?|replies"
+    r"|(?:your|the|such|an?)\s+(?:answers?|explanations?|responses?|replies|help|advice|work"
+    r"|job)|(?:good|great|nice)\s+(?:job|work)|well\s+(?:done|explained)|nicely\s+done"
+    r"|(?:i\s+)?love\s+it|exactly\s+what\s+i\s+(?:needed|wanted|was\s+looking\s+for)"
+    r"|(?:always\s+)?a\s+pleasure"
+    # Accuser réception
+    r"|ok|okay|d'accord|dac|compris|j'ai\s+compris|je\s+comprends|c'est\s+compris|entendu|vu"
+    r"|je\s+vois|ah|oh|bon|ben|alors|eh\s+bien|oui|c'est\s+note|note|ca\s+marche|ca\s+roule"
+    r"|ca\s+me\s+va|c'est\s+bon|(?:that\s+)?makes\s+sense|(?:i\s+)?got\s+it|i\s+see"
+    r"|understood|i\s+understand|alright|all\s+right|sure|fine|noted|sounds\s+good|yes|yeah"
+    r"|yep|wow|now|maintenant|mieux|explained"
+)
+_THANKS_RE = re.compile(rf"(?:(?:{_THANKS_WORDS})(?:\s+|$))+")
+_THANKS_PUNCTUATION_RE = re.compile(r"[^\w'\s-]+")
 # Les parties d'un message : ses propositions, et ce que relient « et », « mais »,
 # « qui »…
 _PART_RE = re.compile(r"[.!?;:,()\[\]«»\"“”\n]+|\s(?:et|mais|car|donc|qui|parce\s+que|puisque)\s",
@@ -559,6 +620,53 @@ def _from_a_search(fact: str, message: str) -> bool:
                             if shared == best)
 
 
+def _thanks_part(text: str) -> bool:
+    """La proposition n'est-elle, en français ou en anglais, que remerciement, compliment
+    ou accusé de réception (_THANKS_WORDS) : « merci beaucoup », « c'était très clair »,
+    « that helps a lot », « you always give great answers » ? Pas une consigne à
+    l'impératif ni un souhait (« sois toujours aussi clair », « give me great answers »)."""
+    folded = " ".join(_THANKS_PUNCTUATION_RE.sub(" ", fold(text).replace("’", "'")).split())
+    if not folded or _IMPERATIVE_RE.search(folded) or _WISH_RE.search(folded):
+        return False
+    return bool(_THANKS_RE.fullmatch(folded))
+
+
+def _says_thanks(text: str) -> bool:
+    """La proposition n'est-elle, dans l'une des douze langues, que remerciement,
+    compliment ou accusé de réception (_thanks_part, memory_languages.says_thanks) ?"""
+    return _thanks_part(text) or says_thanks(text)
+
+
+def _worded_parts(message: str) -> List[str]:
+    """Les propositions du message qui ont des mots (pas « 😊 » ni « !!! »)."""
+    return [part.text for part in message_parts(message)
+            if re.search(r"\w", _THANKS_PUNCTUATION_RE.sub(" ", part.text))]
+
+
+def _only_thanks(message: str) -> bool:
+    """Le message ne fait-il que remercier, complimenter ou accuser réception, chacune de
+    ses propositions (« Merci beaucoup, c'était très clair ! », « Obrigado, foi muito
+    claro! », « 谢谢，很清楚 ») ?"""
+    parts = _worded_parts(message)
+    return bool(parts) and all(map(_says_thanks, parts))
+
+
+def _from_thanks(fact: str, message: str) -> bool:
+    """
+    Le fait vient-il d'un remerciement ou d'un compliment, dans un message qui dit aussi
+    autre chose (« c'était très clair », de « Merci, c'était très clair ! Je pars vivre à
+    Rome. ») ? Oui si les parties du message qui ont le plus de ses mots n'en sont que.
+    """
+    parts = _worded_parts(message)
+    thanks = [_says_thanks(part) for part in parts]
+    if not any(thanks):
+        return False
+    wanted = set(content_words(fact))
+    shares = [len(wanted & set(content_words(part))) for part in parts]
+    best = max(shares, default=0)
+    return best > 0 and all(said for shared, said in zip(shares, thanks) if shared == best)
+
+
 def _read(reader: Any, text: str, message: str, context: Sequence[Tuple[str, str]],
           lines: Sequence[Tuple[str, str]], asked: bool, how: str) -> Reading:
     """Ce que le modèle lit de text (le message, ou ce qu'il dit de lui), ce qu'il dit de
@@ -691,7 +799,8 @@ def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False) -> L
     """
     Sans demande, retire de reading ce qui ne se retient pas : la consigne tirée d'une
     demande du moment qui ne la dit pas durable (_for_now, _instruction_for_now), ce qui
-    vient de ce qu'il cherche, un code ou un mot de passe. Renvoie ces consignes.
+    vient de ce qu'il cherche ou d'un remerciement, un code ou un mot de passe. Renvoie ces
+    consignes.
 
     elsewhere : le message est dans l'une des dix autres langues. Le vrai modèle y
     écrivait à la deuxième personne ce qu'il dit de lui (« tu travailles la nuit comme
@@ -714,6 +823,10 @@ def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False) -> L
         elif _from_a_search(fact, message):
             logger.info("Chat : « %s » vient de ce qu'il cherche, sa demande du moment : "
                         "pas retenu", fact[:80])
+            reading.remember.remove(fact)
+        elif _from_thanks(fact, message):
+            logger.info("Chat : « %s » vient d'un remerciement ou d'un compliment : pas retenu",
+                        fact[:80])
             reading.remember.remove(fact)
         elif _SECRET_RE.search(fact):
             logger.info("Chat : « %s » est un code, retenu seulement sur demande", fact[:80])
@@ -753,8 +866,8 @@ def _in_his_words(reading: Reading, message: str, reader: Any) -> None:
     demandée comme le poème à écrire (rien à retenir : 15 messages sur 80, contre 77).
 
     Il décide donc comme avant ; ce qu'il retient est repris des parties du message qui
-    le disent, sans ce qu'elles demandent (message_parts) : la seule, ou celles qu'il
-    désigne (ChatMemoryReader.parts). Un fait qu'il a déjà écrit avec ses mots reste.
+    le disent, sans ce qu'elles demandent (message_parts) : la seule (un remerciement à
+    côté ne compte pas), ou celles qu'il désigne (ChatMemoryReader.parts). Un fait qu'il a déjà écrit avec ses mots reste.
     Mêmes messages : 64 sur 64, rien à retenir 80 sur 80 ; lot écrit ensuite, aux
     tournures nouvelles : 66 sur 66 (12 avant), rien à retenir 46 sur 46.
     """
@@ -768,8 +881,12 @@ def _in_his_words(reading: Reading, message: str, reader: Any) -> None:
                     for fact in reading.remember):
         return
     facts: List[str] = []
-    if len(parts) == 1 and said:
-        # Le message ne dit que cela : « Я врач », « 我吃素已经十年了 »
+    if len(said) == 1 and all(part.says or _says_thanks(part.text) for part in parts):
+        # Le message ne dit que cela : « Я врач », « 我吃素已经十年了 ». Un remerciement à
+        # côté ne dit rien (« Obrigado, foi muito claro! Moro em Lisboa. ») : seule partie
+        # proposée, le vrai modèle répondait qu'elle ne disait pas le fait qu'il avait mal
+        # écrit (la mémoire recopiée, « je vis au Caire » de « أنا أعيش في الرباط »), et rien
+        # n'était retenu
         facts = [said[0].text]
     elif said:
         chooser = getattr(reader, "parts", None)
@@ -863,6 +980,14 @@ class ChatMemory:
                     elsewhere or not _LASTING_RE.search(message)):
             # Sauf une consigne courte qui se dit durable : « Vouvoie-moi désormais. »
             # n'était jamais lu
+            return None
+        if not asked and _only_thanks(message):
+            # Un remerciement, un compliment, un simple accusé de réception : rien à lire.
+            # Quand rien n'était encore retenu, le vrai modèle en tirait un fait, que ses
+            # mots laissaient passer (« c'est toujours un plaisir de discuter avec toi ») ;
+            # dans les dix autres langues, les parties du message remplaçaient le sien
+            # (« tu dois toujours me tutoyer ») : « foi muito claro » était retenu
+            logger.info("Chat : « %s » remercie ou complimente : rien à retenir", message[:80])
             return None
         if not asked and names_a_skill(message):
             # Ce qu'on demande à un skill va dans le skill (core/skill_tools.py). Lu, le
