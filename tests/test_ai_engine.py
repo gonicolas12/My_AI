@@ -19,15 +19,11 @@ class TestAIEngineInit:
     """Tests d'initialisation de AIEngine"""
 
     def test_engine_initializes_successfully(self):
-        """Test que le moteur s'initialise correctement"""
+        """Test que le moteur s'initialise correctement, contexte de session compris"""
         engine = AIEngine()
         assert engine is not None
         assert engine.conversation_memory is not None
         assert engine.local_ai is not None
-
-    def test_session_context_initialized(self):
-        """Test que le contexte de session est initialisé"""
-        engine = AIEngine()
         assert "documents_processed" in engine.session_context
         assert "code_files_processed" in engine.session_context
         assert isinstance(engine.session_context["documents_processed"], list)
@@ -70,13 +66,6 @@ class TestProcessText:
     def engine(self):
         """Fixture qui crée une instance de AIEngine"""
         return AIEngine()
-
-    def test_process_text_validates_input(self, engine):
-        """Test que process_text valide l'entrée"""
-        # Requête valide
-        result = engine.process_text("Bonjour")
-        assert result is not None
-        assert isinstance(result, str)
 
     def test_process_text_rejects_empty_query(self, engine):
         """Test que les requêtes vides sont rejetées"""

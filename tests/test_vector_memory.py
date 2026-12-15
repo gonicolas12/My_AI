@@ -93,15 +93,17 @@ class TestChunking:
         assert len(chunks) > 1  # Doit être divisé en plusieurs chunks
 
     def test_chunks_have_overlap(self, memory):
-        """Test que les chunks ont du chevauchement"""
-        text = "Un deux trois quatre cinq six sept huit neuf dix. " * 20
+        """Chaque morceau reprend la fin du précédent (chunk_overlap) : rien ne manque entre deux"""
+        text = " ".join(f"mot{i}" for i in range(200))  # chaque mot une seule fois
         chunks = memory.split_into_chunks(text)
 
-        if len(chunks) > 1:
-            # Vérifier qu'il y a du contenu partagé entre chunks adjacents
-            # (simplifié: juste vérifier qu'ils ne sont pas complètement disjoints)
-            assert len(chunks[0]) > 0
-            assert len(chunks[1]) > 0
+        assert len(chunks) > 2
+        assert chunks[0].split()[0] == "mot0" and chunks[-1].split()[-1] == "mot199"
+        for previous, current in zip(chunks, chunks[1:]):
+            # Le plus long début du morceau qui termine aussi le précédent
+            shared = next((size for size in range(len(current), 0, -1)
+                           if previous.endswith(current[:size])), 0)
+            assert len(current[:shared].split()) >= 2, (previous[-40:], current[:40])
 
 
 class TestDocumentManagement:
@@ -293,24 +295,17 @@ class TestSearch:
         assert len(context) > 0
 
 
-class TestEncryption:
+class TestEncryption:  # pylint: disable=too-few-public-methods
     """Tests de chiffrement"""
-
-    def test_encryption_enabled(self):
-        """Test que le chiffrement peut être activé"""
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
-            memory = VectorMemory(enable_encryption=True, storage_dir=tmpdir)
-
-            # Vérifier que le chiffrement est activé si cryptography disponible
-            if memory.enable_encryption:
-                assert memory.cipher is not None
 
     def test_encrypt_decrypt(self):
         """Test chiffrement/déchiffrement"""
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmpdir:
             memory = VectorMemory(enable_encryption=True, storage_dir=tmpdir)
 
+            # Chiffrement activé si cryptography est là : sa clé est alors prête
             if memory.enable_encryption:
+                assert memory.cipher is not None
                 original = "Texte secret"
                 # Access the encryption methods via getattr to avoid direct protected-member access
                 _encrypt = getattr(memory, "_encrypt", None)
