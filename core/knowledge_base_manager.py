@@ -254,6 +254,28 @@ def gives_their_name(text: str) -> bool:
     return bool(_THEIR_NAME_RE.search(text)) or name_to_call_them(text) is not None
 
 
+def gives_their_russian_name(text: str) -> bool:
+    """Le fait dit-il son nom en russe (« Меня зовут Саша », « Моё имя — Саша ») ou comment
+    l'appeler (russian_name_to_call_them) ? Voir AIEngine._knowledge_base_context."""
+    return bool(_THEIR_NAME_RU_RE.search(text)) or russian_name_to_call_them(text) is not None
+
+
+def russian_name_to_call_them(text: str) -> Optional[str]:
+    """
+    Le nom qu'il demande en russe qu'on lui donne : « Всегда называй меня Саша. » →
+    « Саша », « Зови меня Сашей » → « Сашей ». None si le fait ne le dit pas (un nom a
+    sa majuscule), ou dit autre chose (« Называй меня Саша и говори со мной на ты »).
+    """
+    call = _CALL_ME_RU_RE.match(text or "")
+    if not call:
+        return None
+    name = _CALL_ME_RU_TAIL_RE.sub("", call.group("name"))
+    words = name.split()
+    if not words or len(words) > 3 or not all(word[0].isupper() for word in words):
+        return None
+    return name
+
+
 def user_fact_for_prompt(text: str) -> str:
     """
     Un fait tel que le modèle doit le lire, à la troisième personne s'il est
@@ -273,6 +295,9 @@ def user_fact_for_prompt(text: str) -> str:
     called = name_to_call_them(text)  # avant la langue : « call me Nico » passait pour de l'italien
     if called:
         return called
+    called = russian_name_to_call_them(text)
+    if called:
+        return f"The user's name is {called}: they told you « {text} »"
     if message_language(text):
         return f"The user told you: « {text} »"
     if not _FIRST_PERSON_RE.search(text):
@@ -323,6 +348,20 @@ _THEIR_NAME_RE = re.compile(
     r"|i\s+am\s+called|i['’]m\s+called)\s+[^\W\d_]",
     re.IGNORECASE,
 )
+# Le même en russe : « Меня зовут Саша », « Моё имя — Саша »
+_THEIR_NAME_RU_RE = re.compile(
+    r"(?<![\w'’])(?:меня\s+зовут|мо[её]\s+имя)(?:\s*[—–-])?\s+[^\W\d_]",
+    re.IGNORECASE,
+)
+# Comment l'appeler, en russe : « Всегда называй меня Саша », « Отныне зови меня Сашей »
+_FROM_NOW_ON_RU = (r"(?:всегда|теперь|отныне|впредь|дальше|далее|просто|пожалуйста"
+                   r"|с\s+(?:этого|сегодняшнего)\s+(?:момента|дня))")
+_CALL_ME_RU_RE = re.compile(
+    r"^\s*(?:" + _FROM_NOW_ON_RU + r"[\s,]*)*(?:называй|зови)(?:те)?\s+меня\s+"
+    r"(?:" + _FROM_NOW_ON_RU + r"[\s,]+)*(?:по\s+имени\s+)?(?P<name>[^\W\d_].*)$",
+    re.IGNORECASE | re.DOTALL,
+)
+_CALL_ME_RU_TAIL_RE = re.compile(r"(?:[\s,]+" + _FROM_NOW_ON_RU + r")*[\s.!]*$", re.IGNORECASE)
 
 
 # Les mêmes mots dans les dix autres langues de My_AI : ceux de la deuxième personne
@@ -770,7 +809,15 @@ def fact_for_prompt(text: str) -> str:
     consigne de nom en allemand, espagnol, chinois, russe, italien puis trois questions
     sur son nom : 4 réponses justes sur 18 avant (rangée avec les faits sur lui, ou
     pas retenue), 8 citée comme sa demande, 12 en disant qu'il parle de lui.
+
+    Sauf, en russe, comment l'appeler (« Всегда называй меня Саша. ») : son nom, avec les
+    faits sur lui (user_fact_for_prompt, KnowledgeBaseManager.is_about_assistant). Citée
+    comme sa demande, parmi les consignes que les règles du bloc mémoire disent de suivre
+    en parlant de soi, elle faisait répondre « Меня зовут Саша » ou « Твоя Саша » à « Как
+    меня зовут? » (voir AIEngine._knowledge_base_context).
     """
+    if russian_name_to_call_them(text):
+        return user_fact_for_prompt(text)
     if message_language(text) and memory_languages.gives_an_instruction(text):
         return f"The user asked you, speaking of themselves in the first person: « {text} »"
     if not is_assistant_fact(text):
@@ -1939,13 +1986,20 @@ class KnowledgeBaseManager:
 
     @classmethod
     def is_about_assistant(cls, fact: Dict, language: Optional[str] = None) -> bool:
-        """Le fait est-il une consigne pour l'IA (voir is_assistant_fact) ?"""
-        return is_assistant_fact(cls._fact_text(fact), language)
+        """Le fait est-il une consigne pour l'IA (voir is_assistant_fact) ? Pas comment
+        l'appeler, en russe : son nom (voir fact_for_prompt)."""
+        text = cls._fact_text(fact)
+        return russian_name_to_call_them(text) is None and is_assistant_fact(text, language)
 
     @classmethod
     def gives_their_name(cls, fact: Dict) -> bool:
         """Le fait dit-il son nom ou comment l'appeler (gives_their_name) ?"""
         return gives_their_name(cls._fact_text(fact))
+
+    @classmethod
+    def gives_their_russian_name(cls, fact: Dict) -> bool:
+        """Le fait dit-il son nom en russe (gives_their_russian_name) ?"""
+        return gives_their_russian_name(cls._fact_text(fact))
 
     @classmethod
     def prompt_text(cls, fact: Dict) -> str:

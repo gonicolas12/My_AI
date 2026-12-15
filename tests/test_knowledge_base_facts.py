@@ -21,12 +21,14 @@ from core.knowledge_base_manager import (
     extract_remember_request,
     fact_for_prompt,
     gives_their_name,
+    gives_their_russian_name,
     is_assistant_fact,
     is_only_remember_request,
     memorization_confirmation,
     name_to_call_them,
     remember_block,
     reply_language,
+    russian_name_to_call_them,
     spoken_to_user,
     user_fact_for_prompt,
 )
@@ -370,6 +372,68 @@ def test_name_to_call_them(value, shown):
 def test_gives_their_name(value, their_name):
     """L'exemple « 'comment je m'appelle ?' → 'Tu t'appelles...' » vient avec son nom."""
     assert gives_their_name(value) is their_name
+
+
+@pytest.mark.parametrize(
+    ("value", "their_name"),
+    [
+        ("Меня зовут Саша", True),
+        ("Меня зовут Саша, я живу в Казани.", True),
+        ("Моё имя — Саша.", True),
+        ("мое имя Саша", True),
+        ("Меня не зовут Саша", False),
+        ("Моего сына зовут Артём.", False),
+        ("Друзья зовут меня Шурой.", False),
+        # Comment l'appeler : son nom (russian_name_to_call_them)
+        ("Всегда называй меня Саша.", True),
+        ("Называй меня Саша и говори со мной на ты", False),
+        ("je m'appelle Nico", False),
+    ],
+)
+def test_gives_their_russian_name(value, their_name):
+    """L'exemple « 'Как меня зовут?' → 'Тебя зовут...' » vient avec son nom en russe."""
+    assert gives_their_russian_name(value) is their_name
+
+
+@pytest.mark.parametrize(
+    "value, name",
+    [
+        ("Всегда называй меня Саша.", "Саша"),
+        ("Зови меня Сашей", "Сашей"),
+        ("Отныне зови меня просто Саша!", "Саша"),
+        ("Называй меня Саша, пожалуйста.", "Саша"),
+        ("С этого момента называй меня Саша", "Саша"),
+        ("Называйте меня по имени Александр Сергеевич.", "Александр Сергеевич"),
+        # Autre chose qu'un nom, ou en plus
+        ("Называй меня Саша и говори со мной на ты", None),
+        ("Называй меня на ты", None),
+        ("Не называй меня Сашей", None),
+        ("Меня зовут Саша", None),
+        ("Всегда отвечай мне по-русски.", None),
+        ("Appelle-moi Nico", None),
+    ],
+)
+def test_russian_name_to_call_them(value, name):
+    """Le nom qu'il demande en russe qu'on lui donne (« Всегда называй меня Саша »)."""
+    assert russian_name_to_call_them(value) == name
+
+
+def test_russian_name_to_call_them_is_a_fact_about_them():
+    """Son nom, avec les faits sur lui, et ses mots cités ; la lecture de la mémoire la
+    tient toujours pour une consigne (is_assistant_fact)."""
+    fact = {"value": "Всегда называй меня Саша.", "key": "", "category": "general"}
+
+    assert fact_for_prompt("Всегда называй меня Саша.") == (
+        "The user's name is Саша: they told you « Всегда называй меня Саша. »")
+    assert not KnowledgeBaseManager.is_about_assistant(fact)
+    assert KnowledgeBaseManager.gives_their_russian_name(fact)
+    assert is_assistant_fact("Всегда называй меня Саша.")
+    # Une autre consigne russe, ou une consigne de nom dans une autre langue : inchangées
+    assert fact_for_prompt("Отвечай мне кратко.") == (
+        "The user asked you, speaking of themselves in the first person: « Отвечай мне кратко. »")
+    assert fact_for_prompt("Nenn mich ab jetzt Nico.") == (
+        "The user asked you, speaking of themselves in the first person: "
+        "« Nenn mich ab jetzt Nico. »")
 
 
 @pytest.mark.parametrize(

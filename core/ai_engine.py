@@ -82,6 +82,7 @@ try:
         memorization_confirmation,
         message_language,
         reply_language,
+        russian_name_to_call_them,
     )
     from .chat_memory import chat_memory_for
     from .memory_languages import request_languages
@@ -3064,6 +3065,13 @@ Que voulez-vous que je fasse pour vous ?""",
             ),
         },
     }
+    # L'exemple 3 d'une question en russe sur son nom (_knowledge_base_context) : sa
+    # tournure à elle
+    _RUSSIAN_EXAMPLE_3 = (
+        "'Как меня зовут?' → 'Тебя зовут...' followed by the user's name, never yours"
+    )
+    _RUSSIAN_NAME_QUESTION_RE = _re.compile(
+        r"(?<![\w])(?:меня\s+зовут|зовут\s+меня|мо[её]\s+имя|кто\s+я)(?![\w])", _re.IGNORECASE)
 
     def _knowledge_base_context(self, query: str) -> str:
         """
@@ -3205,9 +3213,26 @@ Que voulez-vous que je fasse pour vous ?""",
             # m'appelle My_AI » (requête du vrai chat rejouée dans 6 dossiers : 3 réponses
             # justes sur 18, 18 ainsi ; « Appelle-moi Nico désormais » : 0 sur 24, 22).
             # Pas sans son nom : il en inventait un (« Tu t'appelles Nicolas »)
-            if (about_user and for_assistant) or any(
+            # Son nom dit en russe (« Меня зовут Саша »), une question en russe sur son nom, à
+            # laquelle il répond en russe : l'exemple dans sa tournure. « Your name is… »,
+            # calqué mot à mot (« Твоя… », « Твой… »), appelait un nom féminin, et le modèle
+            # inventait son nom de famille (« Твоя фамилия — Гусев »). Vrai chat, 4 dossiers,
+            # avec ou sans « Я живу в Казани » : 13 réponses justes sur 32 avant (4 noms de
+            # famille), 32 ainsi, dont 3 qui écrivent « Тёбя ». Pas pour une autre question : « Как
+            # зовут моего сына? » commençait par « Тебя зовут Саша… » (rejeu, 24 sur 24 avant,
+            # 14 ainsi). « Всегда называй меня Саша » en est aussi, devenue « The user's name is
+            # Саша: they told you « … » » parmi les faits sur lui (fact_for_prompt). Laissée dans
+            # les consignes pour l'IA, l'exemple russe y faisait répondre « Меня зовут Саша » (12
+            # fois sur 24) ; ainsi, vrai chat, 4 dossiers, seule ou avec un fils : 12 réponses
+            # justes sur 32 avant (4 noms de famille), 32, dont 3 qui écrivent « Тёбя »
+            russian_name = (
+                other_language == "ru" and language in (None, "ru")
+                and self._RUSSIAN_NAME_QUESTION_RE.search(query or "") is not None
+                and any(kb.gives_their_russian_name(fact) for fact in about_user))
+            if russian_name or (about_user and for_assistant) or any(
                     kb.gives_their_name(fact) for fact in about_user):
-                block += f"\n- Example 3: {examples['example_3']}"
+                example_3 = self._RUSSIAN_EXAMPLE_3 if russian_name else examples["example_3"]
+                block += f"\n- Example 3: {example_3}"
 
         memorized = getattr(self, "_turn_memorized", None)
         if memorized:
@@ -3217,7 +3242,8 @@ Que voulez-vous que je fasse pour vous ?""",
             # consigne de répondre en anglais
             confirmation = memorization_confirmation(memorized, reply)
             example = f" (for example: « {confirmation} »)" if confirmation else ""
-            if is_assistant_fact(memorized):
+            # Comment l'appeler, en russe : son nom, un fait sur lui (fact_for_prompt)
+            if is_assistant_fact(memorized) and not russian_name_to_call_them(memorized):
                 what = "this instruction for you"
                 how = (
                     f"speaking about yourself in the first person{example}, without repeating their "
