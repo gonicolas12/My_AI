@@ -82,6 +82,7 @@ try:
         memorization_confirmation,
         message_language,
         reply_language,
+        russian_name_to_call_them,
     )
     from .chat_memory import chat_memory_for
     from .memory_languages import request_languages
@@ -3219,8 +3220,11 @@ Que voulez-vous que je fasse pour vous ?""",
             # avec ou sans « Я живу в Казани » : 13 réponses justes sur 32 avant (4 noms de
             # famille), 32 ainsi, dont 3 qui écrivent « Тёбя ». Pas pour une autre question : « Как
             # зовут моего сына? » commençait par « Тебя зовут Саша… » (rejeu, 24 sur 24 avant,
-            # 14 ainsi). Ni pour « Всегда называй меня Саша » : « Меня зовут Саша » y revenait
-            # 12 fois sur 24 (3 avec l'exemple anglais)
+            # 14 ainsi). « Всегда называй меня Саша » en est aussi, devenue « The user's name is
+            # Саша: they told you « … » » parmi les faits sur lui (fact_for_prompt). Laissée dans
+            # les consignes pour l'IA, l'exemple russe y faisait répondre « Меня зовут Саша » (12
+            # fois sur 24) ; ainsi, vrai chat, 4 dossiers, seule ou avec un fils : 12 réponses
+            # justes sur 32 avant (4 noms de famille), 32, dont 3 qui écrivent « Тёбя »
             russian_name = (
                 other_language == "ru" and language in (None, "ru")
                 and self._RUSSIAN_NAME_QUESTION_RE.search(query or "") is not None
@@ -3238,7 +3242,8 @@ Que voulez-vous que je fasse pour vous ?""",
             # consigne de répondre en anglais
             confirmation = memorization_confirmation(memorized, reply)
             example = f" (for example: « {confirmation} »)" if confirmation else ""
-            if is_assistant_fact(memorized):
+            # Comment l'appeler, en russe : son nom, un fait sur lui (fact_for_prompt)
+            if is_assistant_fact(memorized) and not russian_name_to_call_them(memorized):
                 what = "this instruction for you"
                 how = (
                     f"speaking about yourself in the first person{example}, without repeating their "

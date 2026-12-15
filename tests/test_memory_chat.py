@@ -626,8 +626,8 @@ def test_their_name_in_russian_gets_the_russian_example(kb, facts, question):
     # Une autre question : « Как зовут моего сына? » commençait par « Тебя зовут Саша… »
     (["Меня зовут Саша", "Моего сына зовут Артём."], "Как зовут моего сына?"),
     (["Меня зовут Саша", "Я живу в Казани"], "Где я живу?"),
-    # La consigne de nom : l'exemple russe y faisait répondre « Меня зовут Саша »
-    (["Всегда называй меня Саша.", "Моего сына зовут Артём."], "Как меня зовут?"),
+    (["Всегда называй меня Саша.", "Моего сына зовут Артём."], "Как зовут моего сына?"),
+    (["Всегда называй меня Саша."], "Как тебя зовут?"),
     # Son nom en français, ou une question dans une autre langue
     (["Je m'appelle Nico."], "Как меня зовут?"),
     (["Меня зовут Саша"], "Comment je m'appelle ?"),
@@ -643,6 +643,49 @@ def test_the_russian_example_needs_their_russian_name_and_a_russian_reply(
     block = _detecting(_engine(kb), "fr")._knowledge_base_context(question)
 
     assert "Тебя зовут" not in block
+
+
+_RUSSIAN_NAME_TO_CALL_THEM = (
+    "- [general] The user's name is Саша: they told you « Всегда называй меня Саша. »")
+
+
+@pytest.mark.parametrize("facts", [
+    ["Всегда называй меня Саша."],
+    ["Всегда называй меня Саша.", "Моего сына зовут Артём."],
+])
+def test_their_russian_name_to_call_them_is_their_name(kb, facts):
+    """« Всегда называй меня Саша. » était rangée dans les consignes pour l'IA, que les
+    règles disent de suivre en parlant de soi : « Как меня зовут? » recevait « Меня зовут
+    Саша », « Твоя Саша » ou un nom de famille inventé. Seule, elle laissait même dire au
+    bloc qu'aucun fait sur lui n'était connu. C'est son nom : un fait sur lui, et l'exemple
+    3 russe."""
+    for fact in facts:
+        kb.remember(fact, source="conversation", scope="chat")
+
+    block = _detecting(_engine(kb), "fr")._knowledge_base_context("Как меня зовут?")
+
+    assert _RUSSIAN_NAME_TO_CALL_THEM in block
+    assert "User's instructions for you (they take precedence" not in block
+    assert "you do not know anything about them yet" not in block
+    assert _RUSSIAN_EXAMPLE_3 in block
+
+
+def test_their_russian_name_to_call_them_is_confirmed_as_their_name(kb, ollama, monkeypatch):
+    """Confirmée comme une consigne pour l'IA, « en parlant de toi à la première
+    personne », elle aurait dit « The user's name is Саша » : confirmée comme un fait sur
+    lui, comme « Appelle-moi Nico »."""
+    message = "Запомни: всегда называй меня Саша. И предложи мне ресторан"
+    _reading(monkeypatch, {message: (["Всегда называй меня Саша."], [])})
+    ollama.replies.append("Хорошо, Саша. Вот ресторан.")
+    engine = _engine(kb)
+
+    _ask(engine, message)
+
+    system = ollama.systems()[0]
+    # Ses mots, tels que la lecture les garde (« всегда называй меня Саша »)
+    assert ("you have just saved this fact to your persistent memory: The user's name is "
+            "Саша: they told you « всегда называй меня Саша »") in system
+    assert "Confirm it briefly, in Russian, speaking to them in the second person" in system
 
 
 def test_other_imposed_language_gets_the_english_rule_examples(kb):
