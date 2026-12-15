@@ -83,6 +83,7 @@ try:
         message_language,
         reply_language,
         russian_name_to_call_them,
+        wants_vous,
     )
     from .chat_memory import chat_memory_for
     from .memory_languages import request_languages
@@ -3072,6 +3073,23 @@ Que voulez-vous que je fasse pour vous ?""",
     )
     _RUSSIAN_NAME_QUESTION_RE = _re.compile(
         r"(?<![\w])(?:меня\s+зовут|зовут\s+меня|мо[её]\s+имя|кто\s+я)(?![\w])", _re.IGNORECASE)
+    # Au « vous », pour qui le demande (« Vouvoie-moi désormais. ») ; ses questions et
+    # ses consignes restent dans ses mots
+    _MEMORY_RULE_EXAMPLES["fr_vous"] = {
+        **_MEMORY_RULE_EXAMPLES["fr"],
+        "to_user": "« L'utilisateur s'appelle… » → « Vous vous appelez… »",
+        "user_answers": "« Vous êtes… », « Vous vous appelez… »",
+        "second_person": "« Vous… »",
+        "example_1": "'qui est mon manager ?' → 'Votre manager est...' (nothing more)",
+        "example_2": (
+            "after saying 'Votre manager est...', if you are asked 'tu es sûr ?' → "
+            "'Oui, c'est bien vous qui me l'avez indiqué.'"
+        ),
+        "example_3": (
+            "'comment je m'appelle ?' → 'Vous vous appelez...' followed by the user's name, "
+            "never yours"
+        ),
+    }
 
     def _knowledge_base_context(self, query: str) -> str:
         """
@@ -3132,6 +3150,15 @@ Que voulez-vous que je fasse pour vous ?""",
             spoken = request or message_language(query) or reply
             about_user = [fact for fact in facts if not kb.is_about_assistant(fact, spoken)]
             for_assistant = [fact for fact in facts if kb.is_about_assistant(fact, spoken)]
+            # Le vouvoiement, si sa consigne la plus récente le demande. Avec les exemples
+            # au tutoiement, « Vouvoie-moi désormais. » n'était jamais appliqué (vrai chat,
+            # 4 dossiers : « Où j'habite ? », « Comment je m'appelle ? », avec « Vouvoie-moi
+            # désormais », « Ne me tutoie pas » ou « Arrête de me tutoyer » : au « vous » 0
+            # fois sur 64, 64 ainsi ; « Tu peux me conseiller un livre ? » 2 sur 16, 14)
+            forms = [form for form in (wants_vous(fact["value"]) for fact in for_assistant)
+                     if form is not None]
+            if forms and forms[0] and examples is self._MEMORY_RULE_EXAMPLES["fr"]:
+                examples = self._MEMORY_RULE_EXAMPLES["fr_vous"]
             # Les consignes d'abord, les faits sur l'utilisateur ensuite, au plus près de sa
             # question. Avec « Tu t'appelles Jarvis » en dernier, « Comment je m'appelle ? »
             # recevait « Je m'appelle Jarvis » (premier mot de la réponse, lu dans les

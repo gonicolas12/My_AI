@@ -31,6 +31,7 @@ from core.knowledge_base_manager import (
     russian_name_to_call_them,
     spoken_to_user,
     user_fact_for_prompt,
+    wants_vous,
 )
 
 
@@ -225,6 +226,24 @@ def test_user_fact_for_prompt(value, shown):
         ("je m'appelle Nicolas", False),
         ("Mon chat s'appelle Félix", False),
         ("Le chat de l'utilisateur s'appelle Félix", False),
+        # Une consigne à l'impératif, sans « tu » : « Tutoie-moi désormais » était
+        # rangé avec les faits sur lui, réécrit « Tutoie-l'utilisateur désormais »
+        ("Tutoie-moi désormais.", True),
+        ("Désormais, vouvoie-moi.", True),
+        ("Réponds-moi toujours en une seule phrase.", True),
+        ("Ne me tutoie pas.", True),
+        ("Write to me in English from now on.", True),
+        ("Always answer me in one sentence.", True),
+        ("Don't call me Nick.", True),
+        ("Arrête de me vouvoyer, tutoie-moi.", True),
+        ("Cesse de m'appeler Nicolas.", True),
+        ("Stop calling me Nick.", True),
+        # Sauf le nom qu'il veut qu'on lui donne, et ce qui ne demande rien
+        ("Appelle-moi Nico désormais.", False),
+        ("Call me Nico from now on.", False),
+        ("Ma mère m'appelle Nico.", False),
+        ("chez moi il fait froid", False),
+        ("Siempre me llaman Nico.", False),
     ],
 )
 def test_facts_about_the_assistant_are_recognized(value, for_assistant):
@@ -315,6 +334,15 @@ def test_is_about_assistant_forwards_the_language_of_the_turn():
         ("Appelle-moi Nico désormais.", "L'utilisateur veut que tu l'appelles Nico"),
         ("désormais, appelle-moi Nico", "L'utilisateur veut que tu l'appelles Nico"),
         ("Call me Nico from now on.", "The user wants you to call them Nico"),
+        # Une autre consigne à l'impératif est citée comme sa demande : « Tutoie-moi
+        # désormais » devenait « Tutoie-l'utilisateur désormais »
+        ("Tutoie-moi désormais.", "The user asked you: « Tutoie-moi désormais. »"),
+        ("Réponds-moi toujours en une seule phrase.",
+         "The user asked you: « Réponds-moi toujours en une seule phrase. »"),
+        ("Ne me tutoie pas.", "The user asked you: « Ne me tutoie pas. »"),
+        ("Arrête de me tutoyer.", "The user asked you: « Arrête de me tutoyer. »"),
+        ("Write to me in English from now on.",
+         "The user asked you: « Write to me in English from now on. »"),
         # Ce qui ne demande rien reste comme avant
         ("Ma mère m'appelle Nico.", "The user told you: « Ma mère m'appelle Nico. »"),
         ("Du heißt Jarvis", "Du heißt Jarvis"),
@@ -437,6 +465,31 @@ def test_russian_name_to_call_them_is_a_fact_about_them():
 
 
 @pytest.mark.parametrize(
+    ("value", "vous"),
+    [
+        ("Vouvoie-moi désormais.", True),
+        ("Ne me tutoie pas.", True),
+        ("Ne me tutoie plus.", True),
+        ("tu dois toujours me vouvoyer", True),
+        ("Pas de tutoiement.", True),
+        ("Je n'aime pas qu'on me tutoie.", True),
+        ("Tutoie-moi désormais.", False),
+        ("Ne me vouvoie pas.", False),
+        ("Arrête de me vouvoyer, tutoie-moi.", False),
+        ("Tu peux me tutoyer.", False),
+        # Dans le doute, rien : les exemples restent au tutoiement
+        ("Avant tu me vouvoyais, tutoie-moi.", None),
+        ("Vouvoie-moi au lieu de me tutoyer.", None),
+        ("J'habite à Lyon.", None),
+        ("tu t'appelles Jarvis", None),
+    ],
+)
+def test_wants_vous(value, vous):
+    """Le vouvoiement voulu fait passer les exemples des règles au « vous »."""
+    assert wants_vous(value) is vous
+
+
+@pytest.mark.parametrize(
     ("value", "language"),
     [
         ("tu dois toujours me répondre en anglais", "en"),
@@ -532,6 +585,12 @@ def test_spoken_to_user(value, spoken):
         # appelle-toi Nico. », « C'est noté : call te Nico. »
         ("appelle-moi Nico", None),
         ("call me Nico", None),
+        # « C'est noté : Write to te in English from now on.. », « C'est noté : Ne te
+        # tutoie pas.. », « C'est noté : Arrête de te tutoyer.. »
+        ("Write to me in English from now on.", None),
+        ("Talk to me like a friend.", None),
+        ("Ne me tutoie pas.", None),
+        ("Arrête de me tutoyer.", None),
     ],
 )
 def test_memorization_confirmation_in_the_language_of_the_fact(value, confirmation):
