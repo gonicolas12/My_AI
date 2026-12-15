@@ -76,6 +76,7 @@ except ImportError:
 try:
     from .knowledge_base_manager import (
         KnowledgeBaseManager,
+        address_request,
         asked_reply_language,
         fact_for_prompt,
         is_assistant_fact,
@@ -2582,6 +2583,33 @@ Que voulez-vous que je fasse pour vous ?""",
                 + f".{kept_for} Confirm it briefly{in_language or ','} speaking to them in "
                 "the second person" + then)
 
+    @staticmethod
+    def _address_note(message: str) -> str:
+        """
+        Consigne du tour pour un message qui ne fait que demander le tutoiement ou le
+        vouvoiement (address_request) : « Tutoie-moi désormais. », « Ne me vouvoie
+        plus », « Tu peux me tutoyer ? ». Chaîne vide pour tout autre message.
+
+        Sans « retiens », la demande n'est lue qu'après la réponse (_read_memory_later) :
+        rien ne l'expliquait au modèle, qui la prenait pour une question sur lui ou sur
+        son créateur. Premier tour d'une conversation, requête du vrai chat rejouée dans
+        ses deux dossiers : « Tutoie-moi désormais. » recevait « Tu t'appelles Nicolas
+        Gouy… », « Salut ! Je suis My_AI… » (aucune confirmation en 8) ; 12 réponses sur 12
+        sur le tutoiement ainsi (« D'accord, je vais te tutoyer dès maintenant. »). Avec
+        « Tutoie-moi désormais » en mémoire, « Vouvoie-moi désormais. » recevait un refus
+        (« Je dois continuer à te tutoyer… », 3 fois sur 4) ; « Je vais désormais vous
+        vouvoyer » 4 fois sur 4 ainsi.
+        """
+        vous = address_request(message) if _KB_AVAILABLE else None
+        if vous is None:
+            return ""
+        form, word = ("vous", "vouvoiement") if vous else ("tu", "tutoiement")
+        return (
+            f"Their message asks you to address them as « {form} » ({word}) from now on; it "
+            "is not a question about them or about you: tell them in one short sentence that "
+            f"you will, already using « {form} », without introducing yourself."
+        )
+
     def _fixed_memory_answer(self, user_input: str, on_token=None) -> str:
         """
         Une demande de mémoire seule dont la réponse est connue, donnée sans le modèle :
@@ -4605,6 +4633,9 @@ Que voulez-vous que je fasse pour vous ?""",
             # Outils intégrés, serveurs MCP légers, et d'un gros serveur ce qui sert
             # ce message (mcp_routing) ; mcp_note : un service nommé indisponible
             tools, mcp_note = self._offered_tools(user_input)
+            # Consigne propre au tour : un service indisponible, puis une demande de
+            # tutoiement ou de vouvoiement seule dans son message (_address_note)
+            call_note = "\n\n".join(filter(None, (mcp_note, self._address_note(user_input))))
             if self._turn_alone():
                 # Rien d'autre à faire que confirmer : sans outils, une seule
                 # génération (le modèle « vérifiait » sinon la mémoire avec
@@ -4638,7 +4669,7 @@ Que voulez-vous que je fasse pour vous ?""",
             # de ceux que le message nomme
             skills_note = self._skills_context(user_input, tools_offered)
             turn_context = self._turn_context(
-                blocks, doc_sections, note=mcp_note, reply_code=reply_code,
+                blocks, doc_sections, note=call_note, reply_code=reply_code,
                 tools=tools_offered, skills=skills_note)
 
             # ----------------------------------------------------------------
@@ -4853,7 +4884,7 @@ Que voulez-vous que je fasse pour vous ?""",
                 orch_result = self._retry_without_heavy_tools(
                     user_input=effective_input, tool_executor=tool_executor, llm=llm,
                     system_prompt=system_prompt, blocks=blocks, doc_sections=doc_sections,
-                    mcp_note=mcp_note, reply_code=reply_code, answer_context=answer_context,
+                    mcp_note=call_note, reply_code=reply_code, answer_context=answer_context,
                     on_token=on_token, on_thinking_token=on_thinking_token,
                     on_thinking_complete=on_thinking_complete,
                     is_interrupted_callback=is_interrupted_callback,
@@ -4873,7 +4904,7 @@ Que voulez-vous que je fasse pour vous ?""",
                     prompt=effective_input,
                     system_prompt=drop_tools_section(system_prompt),
                     context=self._turn_context(blocks, doc_sections,
-                                               "\n\n".join(filter(None, (mcp_note, _NO_TOOLS_NOTE))),
+                                               "\n\n".join(filter(None, (call_note, _NO_TOOLS_NOTE))),
                                                reply_code,
                                                skills=self._skills_context(user_input, False)),
                     on_token=on_token,

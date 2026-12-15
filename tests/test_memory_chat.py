@@ -681,6 +681,41 @@ def test_an_imperative_is_applied_from_its_own_reply(kb):
 
 
 @pytest.mark.parametrize(
+    ("message", "form"),
+    [
+        ("Tutoie-moi désormais.", "tu"),
+        ("Tu peux me tutoyer ?", "tu"),
+        ("Ne me vouvoie plus !", "tu"),
+        ("Vouvoie-moi désormais.", "vous"),
+        ("Je préfère que tu me vouvoies.", "vous"),
+        ("Ne me tutoie pas.", "vous"),
+        # Pas une demande, ou pas seulement
+        ("Pourquoi tu me tutoies ?", None),
+        ("Mon prof me tutoie.", None),
+        ("Est-ce que je dois tutoyer mon patron ?", None),
+        ("Tu me tutoies ou tu me vouvoies ?", None),
+        ("Tutoie-moi et explique-moi les trous noirs.", None),
+    ],
+)
+def test_a_message_that_only_asks_for_tu_or_vous_is_explained(kb, ollama, message, form):
+    """Sans « retiens », « Tutoie-moi désormais. » n'est lu qu'après la réponse : rien ne
+    l'expliquait au modèle, qui répondait « Tu t'appelles Nicolas Gouy » ou « Salut ! »
+    au premier tour d'une conversation."""
+    ollama.replies.append("D'accord, je te tutoie désormais.")
+    engine = _engine(kb)
+
+    engine.process_query_stream(message, on_token=lambda _t: None)
+
+    context = _context(ollama.requests[0])
+    if form is None:
+        assert "address them as" not in context
+    else:
+        assert f"Their message asks you to address them as « {form} » (" in context
+        assert f"already using « {form} », without introducing yourself." in context
+        assert context.endswith("\n\nRéponds toujours en français.")
+
+
+@pytest.mark.parametrize(
     ("fact", "third_example"),
     [
         # Seul aussi, et avec la forme que garde le lecteur de mémoire
