@@ -10,8 +10,7 @@ utils/file_processor.py, lui, passe à pypdf puis à pdfplumber quand
 PDFProcessor échoue sur un fichier.
 """
 
-import os
-import subprocess
+import importlib.util
 import sys
 from pathlib import Path
 
@@ -42,28 +41,18 @@ def test_reads_with_pymupdf_when_available(pdf_path):
     assert TEXT in result["content"]["text"]
 
 
-def test_falls_back_to_pypdf_without_pymupdf(pdf_path):
-    """Interpréteur neuf où `import pymupdf` échoue, comme sur un poste sans PyMuPDF."""
-    code = (
-        "import sys\n"
-        "sys.modules['pymupdf'] = None\n"
-        "from processors.pdf_processor import PDFProcessor\n"
-        f"result = PDFProcessor().read_pdf({str(pdf_path)!r})\n"
-        "print(result['file_info']['processor'])\n"
-        "print(result['content']['text'])\n"
-    )
-    run = subprocess.run(
-        [sys.executable, "-c", code],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        encoding="utf-8",
-        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
-        timeout=120,
-        check=False,
-    )
-    assert run.returncode == 0, run.stderr
-    assert run.stdout.splitlines()[0] == "pypdf"
-    assert TEXT in run.stdout
+def test_falls_back_to_pypdf_without_pymupdf(pdf_path, monkeypatch):
+    """Copie neuve du module où `import pymupdf` échoue, comme sur un poste sans PyMuPDF
+    (seul pdf_processor l'importe à son chargement : processors.ocr ne le fait pas)."""
+    monkeypatch.setitem(sys.modules, "pymupdf", None)
+    spec = importlib.util.spec_from_file_location(
+        "pdf_processor_without_pymupdf", PROJECT_ROOT / "processors" / "pdf_processor.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.pymupdf is None
+    result = module.PDFProcessor().read_pdf(str(pdf_path))
+    assert result["file_info"]["processor"] == "pypdf"
+    assert TEXT in result["content"]["text"]
 
 
 def test_reports_when_no_pdf_library(pdf_path, monkeypatch):

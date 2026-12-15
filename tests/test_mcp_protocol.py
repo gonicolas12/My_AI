@@ -659,16 +659,23 @@ def serve_fixture(tmp_path):
         port = _free_port()
         script = tmp_path / f"serveur_{len(processes)}.py"
         script.write_text(source, encoding="utf-8")
-        processes.append(subprocess.Popen(  # pylint: disable=consider-using-with
-            [sys.executable, "-I", str(script), str(port), *args],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        errors = script.with_suffix(".err")
+        with open(errors, "wb") as stderr:
+            process = subprocess.Popen(  # pylint: disable=consider-using-with
+                [sys.executable, "-I", str(script), str(port), *args],
+                stdout=subprocess.DEVNULL, stderr=stderr)
+        processes.append(process)
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             with socket.socket() as sock:
                 if sock.connect_ex(("127.0.0.1", port)) == 0:
                     return f"http://127.0.0.1:{port}"
+            # Arrêté avant d'écouter (module manquant…) : le port n'ouvrira plus
+            if process.poll() is not None:
+                break
             time.sleep(0.1)
-        raise AssertionError("serveur MCP non démarré")
+        tail = errors.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
+        raise AssertionError("serveur MCP non démarré : " + (" | ".join(tail) or "sans message"))
 
     yield serve
     for process in processes:
