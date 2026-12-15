@@ -320,6 +320,72 @@ def test_word_exports_from_an_instance_of_its_own_then_quits_it(monkeypatch, tmp
         assert log[-2:] == [("close", SOURCE, 0), ("quit",)]
 
 
+class FakeWordBasic:
+    """WordBasic de Word, vu de comtypes : un IDispatch, sans paramètres nommés."""
+
+    def __init__(self, app, refuse=False):
+        self.app, self.refuse = app, refuse
+        self._comobj = self
+
+    @staticmethod
+    def GetIDsOfNames(*names):  # pylint: disable=invalid-name
+        """Comme Word : la méthode, puis la place de chacun de ses paramètres."""
+        places = {"FilePrintSetup": 97, "Printer": 0, "DoNotSetAsSysDefault": 3}
+        return [places[name] for name in names]
+
+    def Invoke(self, dispid, *args):  # pylint: disable=invalid-name
+        """Appel par place : FilePrintSetup, noté avec ses paramètres."""
+        if self.refuse:
+            raise OSError("Word ne trouve pas cette imprimante")
+        self.app.log.append(("FilePrintSetup", dispid) + args)
+
+
+class FakeWord(FakeApp):
+    """Instance de Word : son imprimante ne se change que par WordBasic."""
+
+    def __init__(self, refuse=False):
+        super().__init__()
+        self.WordBasic = FakeWordBasic(self, refuse)  # pylint: disable=invalid-name
+
+    @property
+    def ActivePrinter(self):  # pylint: disable=invalid-name
+        """Celle de Windows."""
+        return "HP LaserJet @ iMac"
+
+    @ActivePrinter.setter
+    def ActivePrinter(self, name):  # pylint: disable=invalid-name
+        raise AssertionError(f"{name} : l'ActivePrinter de Word change celle de Windows")
+
+
+MISSING = object()  # paramètre laissé de côté d'un appel COM (VARIANT.missing)
+
+
+def test_word_lays_out_its_pages_for_the_pdf_printer(monkeypatch, tmp_path):
+    # Celle de Windows peut être une imprimante réseau éteinte : chaque export de Word
+    # l'attendait 50 s. Changée pour cette instance seulement, Windows garde la sienne
+    monkeypatch.setattr(office_pdf, "_printer_port", lambda name: "Ne00:")
+    monkeypatch.setattr(office_pdf, "_com_missing", lambda: MISSING)
+    app = FakeWord()
+    # pylint: disable-next=protected-access
+    log = _run(office_pdf._export_word, app, "Word.Application", False, monkeypatch, tmp_path)
+    # Avant l'ouverture : le document est mis en page pour elle dès le départ
+    assert log[0] == ("FilePrintSetup", 97, "Microsoft Print to PDF", MISSING, MISSING, 1)
+    assert log[1][0] == "open" and ("export", SOURCE, 17) in log
+    assert log[-1] == ("quit",)
+
+
+@pytest.mark.parametrize("port, refuse", [(None, False), ("Ne00:", True)])
+def test_word_keeps_the_windows_printer_without_the_pdf_one(monkeypatch, tmp_path, port, refuse):
+    # « Microsoft Print to PDF » retirée de Windows, ou refusée par Word : l'export a lieu
+    monkeypatch.setattr(office_pdf, "_printer_port", lambda name: port)
+    monkeypatch.setattr(office_pdf, "_com_missing", lambda: MISSING)
+    app = FakeWord(refuse=refuse)
+    # pylint: disable-next=protected-access
+    log = _run(office_pdf._export_word, app, "Word.Application", False, monkeypatch, tmp_path)
+    assert log[0][0] == "open" and ("export", SOURCE, 17) in log
+    assert log[-1] == ("quit",)
+
+
 PPT = r"C:\docs\bilan.pptx"
 
 
