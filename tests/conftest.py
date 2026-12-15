@@ -1,10 +1,64 @@
 """Réglages communs aux tests."""
 
+import asyncio
+import errno
+import socket
+
 import pytest
 
 import core.chat_memory as chat_memory
 from core import mcp_client, mcp_oauth, mcp_servers, skill_scripts, skills
 from interfaces.desktop import skills as desktop_skills
+
+# ── Le vrai Ollama hors d'atteinte ─────────────────────────────────────────
+# Connexions à son port sur la machine refusées, comme s'il était arrêté : le premier
+# AIEngine de la suite ne préchauffe plus le vrai modèle (keep_alive d'une heure, num_ctx
+# de l'appli), aucun test ne génère pour de bon, et les résultats ne dépendent plus de
+# l'Ollama de la machine ni ne gênent ce qu'il fait. Les faux Ollama des tests écoutent
+# sur un port libre.
+OLLAMA_PORT = 11434
+_LOOPBACK = {"127.0.0.1", "localhost", "::1", "0.0.0.0", "::"}
+_REFUSED = "Ollama hors d'atteinte pendant les tests (tests/conftest.py)"
+_connect, _connect_ex = socket.socket.connect, socket.socket.connect_ex
+
+
+def _to_ollama(address) -> bool:
+    try:
+        host, port = address[0], address[1]
+    except (TypeError, IndexError):  # adresse sans port (socket Unix)
+        return False
+    return port == OLLAMA_PORT and str(host).lower() in _LOOPBACK
+
+
+def _refusing_connect(self, address):
+    if _to_ollama(address):
+        raise ConnectionRefusedError(errno.ECONNREFUSED, _REFUSED)
+    return _connect(self, address)
+
+
+def _refusing_connect_ex(self, address):
+    return errno.ECONNREFUSED if _to_ollama(address) else _connect_ex(self, address)
+
+
+def _refuse_in(loop_class):
+    """asyncio (httpx asynchrone…) ouvre ses connexions par sock_connect de sa boucle."""
+    original = loop_class.sock_connect
+
+    async def sock_connect(self, sock, address):
+        if _to_ollama(address):
+            raise ConnectionRefusedError(errno.ECONNREFUSED, _REFUSED)
+        return await original(self, sock, address)
+
+    loop_class.sock_connect = sock_connect
+
+
+socket.socket.connect = _refusing_connect
+socket.socket.connect_ex = _refusing_connect_ex
+for _module, _name in (("proactor_events", "BaseProactorEventLoop"),
+                       ("selector_events", "BaseSelectorEventLoop")):
+    _loop_class = getattr(getattr(asyncio, _module, None), _name, None)
+    if _loop_class is not None:  # la boucle proactor n'est chargée que sous Windows
+        _refuse_in(_loop_class)
 
 
 @pytest.fixture(autouse=True)

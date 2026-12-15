@@ -242,7 +242,9 @@ def _ollama(monkeypatch):
     server.daemon_threads = True
     server.received, server.statuses = [], []
     server.reading, server.release, server.gone = (threading.Event() for _ in range(3))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # shutdown() attend la fin d'un intervalle de serve_forever (0,5 s par défaut)
+    thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01},
+                              daemon=True)
     thread.start()
     monkeypatch.setattr(LocalLLM, "_prime_think", {})
     monkeypatch.setattr(LocalLLM, "_advance_token", 0)

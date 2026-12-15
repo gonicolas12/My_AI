@@ -518,7 +518,9 @@ def test_probe_is_the_router_page_test(monkeypatch):
     for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy"):
         monkeypatch.delenv(name, raising=False)
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Health)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    # shutdown() attend la fin d'un intervalle de serve_forever (0,5 s par défaut)
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01},
+                     daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         probe = RelayServer._probe_tunnel_url
@@ -599,7 +601,8 @@ def test_direct_probe_goes_to_the_address_under_the_tunnel_name(tmp_path, monkey
     context.sni_callback = lambda sock, server_name, ctx: server_names.append(server_name)
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _HealthWithHost)
     httpd.socket = context.wrap_socket(httpd.socket, server_side=True)
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01},
+                     daemon=True).start()
     port = httpd.server_address[1]
     _HealthWithHost.hosts = []
     probe = RelayServer._probe_tunnel_at

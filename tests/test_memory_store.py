@@ -7,10 +7,7 @@ embeddings / ChromaDB ne sont pas disponibles sur la machine.
 """
 
 import copy
-import gc
 import os
-import shutil
-import tempfile
 from datetime import datetime
 from types import SimpleNamespace
 
@@ -62,9 +59,10 @@ class FakeSessionManager:
 class TestFactsCRUD:
 
     @pytest.fixture
-    def store(self):
-        tmp = tempfile.mkdtemp()
-        kb = KnowledgeBaseManager(db_path=os.path.join(tmp, "facts.db"))
+    def store(self, tmp_path):
+        # Dossier du test, que pytest garde : ni gc.collect() ni rmtree (0,3 s chacun
+        # dans la suite complète) pour libérer les fichiers avant de les effacer
+        kb = KnowledgeBaseManager(db_path=os.path.join(tmp_path, "facts.db"))
         try:
             yield MemoryStore(knowledge_base=kb)
         finally:
@@ -72,8 +70,6 @@ class TestFactsCRUD:
                 kb.close()
             except Exception:
                 pass
-            gc.collect()
-            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_add_and_list(self, store):
         for i in range(5):
@@ -129,13 +125,11 @@ class TestFactsCRUD:
 class TestVectorDocuments:
 
     @pytest.fixture
-    def store(self):
+    def store(self, tmp_path):
         from memory.vector_memory import VectorMemory
-        tmp = tempfile.mkdtemp()
-        vm = VectorMemory(max_tokens=100000, storage_dir=os.path.join(tmp, "vec"))
+        vm = VectorMemory(max_tokens=100000, storage_dir=os.path.join(tmp_path, "vec"))
         if not vm.embedding_model or not vm.document_collection:
             vm.cleanup()
-            shutil.rmtree(tmp, ignore_errors=True)
             pytest.skip("Embeddings/ChromaDB non disponibles")
         vm.add_document("Le ciel est bleu et lumineux. " * 40, "doc_test")
         try:
@@ -145,8 +139,6 @@ class TestVectorDocuments:
                 vm.cleanup()
             except Exception:
                 pass
-            gc.collect()
-            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_list_and_count(self, store):
         items, total = store.list_vectors("document")
@@ -369,18 +361,16 @@ class TestVectorDocuments:
 class TestConversationsAtSource:
 
     @pytest.fixture
-    def setup(self):
+    def setup(self, tmp_path):
         from memory.vector_memory import VectorMemory
         try:
             from core.conversation_search import ConversationSearch
         except Exception:
             pytest.skip("ConversationSearch indisponible")
 
-        tmp = tempfile.mkdtemp()
-        vm = VectorMemory(max_tokens=100000, storage_dir=os.path.join(tmp, "vec"))
+        vm = VectorMemory(max_tokens=100000, storage_dir=os.path.join(tmp_path, "vec"))
         if not vm.embedding_model or not vm.conversation_collection:
             vm.cleanup()
-            shutil.rmtree(tmp, ignore_errors=True)
             pytest.skip("Embeddings/ChromaDB non disponibles")
 
         sm = FakeSessionManager()
@@ -391,7 +381,6 @@ class TestConversationsAtSource:
         cs = ConversationSearch(session_manager=sm, vector_memory=vm)
         if not cs.is_available():
             vm.cleanup()
-            shutil.rmtree(tmp, ignore_errors=True)
             pytest.skip("Recherche conversations indisponible")
         cs.reindex(force=True)
 
@@ -407,8 +396,6 @@ class TestConversationsAtSource:
                 vm.cleanup()
             except Exception:
                 pass
-            gc.collect()
-            shutil.rmtree(tmp, ignore_errors=True)
 
     def _find_user_entry(self, store):
         items, _ = store.list_vectors("conversation")
