@@ -677,6 +677,25 @@ def _for_the_moment(fact: str, message: str) -> bool:
     return bool(parts) and all(_MOMENT_RE.search(fold(part)) for part in parts)
 
 
+def _invented_name(fact: str, message: str, known: Sequence[str]) -> str:
+    """
+    Le nom propre du fait (une majuscule hors début de phrase : « Nantes », « Félix »)
+    que ni son message ni les faits déjà retenus ne disent, ou "".
+
+    Sans demande, la moitié des mots d'un fait doit venir du message : avec « J'habite à
+    Lyon » retenu, le vrai modèle lisait dans « Où j'habite ? » l'exemple de sa consigne
+    (« j'habite à Nantes », qui remplace « j'habite à Lyon »), et « habite » le laissait
+    passer. Lyon était oublié, et les réponses suivantes disaient Nantes.
+    """
+    said = set(re.findall(r"[^\W\d_]+", fold(" ".join([message, *known]))))
+    for word in re.finditer(r"[^\W\d_]+", fact):
+        before = fact[:word.start()].rstrip()
+        if (word.group()[0].isupper() and word.group() != "I" and before
+                and before[-1] not in ".!?…:" and fold(word.group()) not in said):
+            return word.group()
+    return ""
+
+
 def _thanks_part(text: str) -> bool:
     """La proposition n'est-elle, en français ou en anglais, que remerciement, compliment
     ou accusé de réception (_THANKS_WORDS) : « merci beaucoup », « c'était très clair »,
@@ -852,13 +871,15 @@ def _instruction_said(fact: str, message: str) -> bool:
         (negated and word in _AVOID_WORDS) or _said_as(word, said) for word in words)
 
 
-def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False) -> List[str]:
+def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False,
+                   known: Sequence[str] = ()) -> List[str]:
     """
     Sans demande, retire de reading ce qui ne se retient pas : la consigne tirée d'une
     demande du moment qui ne la dit pas durable (_for_now, _instruction_for_now), ce qui
     vient de ce qu'il cherche ou d'un remerciement, en français et en anglais son besoin
     du moment (_NEED_RE) et ce qui ne vaut que pour l'instant (_for_the_moment), un code
-    ou un mot de passe. Renvoie ces consignes.
+    ou un mot de passe, un nom que ni le message ni les faits déjà retenus (known) ne
+    disent. Renvoie ces consignes.
 
     elsewhere : le message est dans l'une des dix autres langues. Le vrai modèle y
     écrivait à la deuxième personne ce qu'il dit de lui (« tu travailles la nuit comme
@@ -894,6 +915,12 @@ def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False) -> L
             reading.remember.remove(fact)
         elif _SECRET_RE.search(fact):
             logger.info("Chat : « %s » est un code, retenu seulement sur demande", fact[:80])
+            reading.remember.remove(fact)
+        elif not elsewhere and _invented_name(fact, message, known):
+            # Pas dans les dix autres langues : le fait y est écrit en français (« Masha »,
+            # de « Маша »), puis repris des parties du message (_in_his_words)
+            logger.info("Chat : « %s » : « %s » ne vient ni du message ni de la mémoire, "
+                        "pas retenu", fact[:80], _invented_name(fact, message, known))
             reading.remember.remove(fact)
     return momentary
 
@@ -979,7 +1006,8 @@ def _kept_without_request(reader: Any, reading: Reading, message: str,
     (_drop_unwanted), relue sans sa question s'il le faut ; dans les dix autres langues
     (elsewhere), avec ses mots (_in_his_words).
     """
-    momentary = _drop_unwanted(reading, message, elsewhere)
+    known = [value for _where, value in lines]
+    momentary = _drop_unwanted(reading, message, elsewhere, known)
     said = _said_of_himself(message) if momentary and not reading.remember else ""
     if len(said.split()) >= _MIN_SPONTANEOUS_WORDS:
         # « Je travaille de nuit, tu as des conseils pour dormir ? » : le modèle n'en
@@ -987,7 +1015,7 @@ def _kept_without_request(reader: Any, reading: Reading, message: str,
         # dormir »), écartée. Relu sans sa question, il ne reste que ce qu'il dit de lui
         # (« Je travaille de nuit. »)
         again = _read(reader, said, message, [], lines, False, "relu sans sa question")
-        _drop_unwanted(again, message)
+        _drop_unwanted(again, message, known=known)
         if again.remember:
             reading = again
     if elsewhere:
