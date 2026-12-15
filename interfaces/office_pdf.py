@@ -19,10 +19,11 @@ Office ouvre le fichier comme l'utilisateur le ferait, avec ses précautions :
     quittée (Word ne part pas seul : sans Quit, il restait en mémoire). Dans
     Excel, chaque feuille tient en largeur sur une page à l'italienne, grille et
     en-têtes de lignes et de colonnes imprimés (la copie n'est jamais enregistrée) ;
-  - Excel met en page pour « Microsoft Print to PDF », locale et toujours là, et
-    non pour l'imprimante de Windows, qui peut être une imprimante réseau éteinte
-    (Windows garde la sienne). Bloqué malgré tout, il est fermé passé le délai :
-    l'instance de l'export, repérée par sa fenêtre, jamais un Excel de l'utilisateur ;
+  - Word et Excel mettent en page pour « Microsoft Print to PDF », locale et
+    toujours là, et non pour l'imprimante de Windows, qui peut être une imprimante
+    réseau éteinte (Windows garde la sienne). Excel bloqué malgré tout est fermé
+    passé le délai : l'instance de l'export, repérée par sa fenêtre, jamais un
+    Excel de l'utilisateur ;
   - PowerPoint n'a qu'une instance, que la visionneuse de la fenêtre occupe
     peut-être déjà (« -Embedding », ses présentations refusent
     l'automatisation) et où l'utilisateur peut avoir ouvert le fichier : celui-là
@@ -76,7 +77,7 @@ _EXCEL_PDF, _EXCEL_LANDSCAPE = 0, 2  # xlTypePDF, xlLandscape
 _PPT_PDF, _PPT_SCREEN = 2, 1  # ppFixedFormatTypePDF, ppFixedFormatIntentScreen
 # Mot de passe factice : un fichier protégé échoue au lieu d'attendre sa saisie
 _NO_PASSWORD = "my_ai-apercu"
-# Imprimante de la mise en page d'Excel : locale, installée avec Windows
+# Imprimante de la mise en page de Word et d'Excel : locale, installée avec Windows
 _PDF_PRINTER = "Microsoft Print to PDF"
 _PRINTERS_KEY = r"Software\Microsoft\Windows NT\CurrentVersion\Devices"
 _SOFFICE_PATHS = (
@@ -197,12 +198,43 @@ def _quit(app, name: str) -> None:
         logger.debug("%s laissé ouvert : %s", name, exc)
 
 
+def _com_missing():
+    """Valeur d'un paramètre laissé de côté dans un appel COM (VT_ERROR)."""
+    from comtypes.automation import VARIANT  # pylint: disable=import-outside-toplevel
+
+    return VARIANT.missing
+
+
+def _word_print_to_pdf(app) -> None:
+    """Word met en page pour « Microsoft Print to PDF », et non pour l'imprimante de Windows.
+
+    Réseau et injoignable, celle-ci faisait attendre chaque export 50 s : Word
+    calcule la mise en page pour l'imprimante active. Son ActivePrinter changerait
+    aussi celle de Windows ; FilePrintSetup de WordBasic, avec DoNotSetAsSysDefault,
+    ne change que celle de cette instance. comtypes ne passe pas de paramètres
+    nommés : Word donne lui-même leur place (GetIDsOfNames), les autres restent absents.
+    """
+    if _printer_port(_PDF_PRINTER) is None:  # retirée de Windows : celle de Windows reste
+        return
+    try:
+        basic = app.WordBasic
+        raw = getattr(basic, "_comobj", basic)  # objet dynamique de comtypes, ou IDispatch
+        method, printer, not_default = raw.GetIDsOfNames(
+            "FilePrintSetup", "Printer", "DoNotSetAsSysDefault")
+        arguments = [_com_missing()] * (max(printer, not_default) + 1)
+        arguments[printer], arguments[not_default] = _PDF_PRINTER, 1
+        raw.Invoke(method, *arguments)
+    except Exception as exc:  # pylint: disable=broad-except
+        logger.debug("Word garde l'imprimante de Windows : %s", exc)
+
+
 def _export_word(client, source: str, target: str) -> bool:
     # Word lance une instance à lui à chaque CreateObject : jamais celle de l'utilisateur
     app = client.CreateObject("Word.Application")
     try:
         app.DisplayAlerts = 0  # wdAlertsNone : aucun dialogue
         _macros_off(app)
+        _word_print_to_pdf(app)
         document = app.Documents.Open(
             FileName=source, ConfirmConversions=False, ReadOnly=True,
             AddToRecentFiles=False, PasswordDocument=_NO_PASSWORD, Visible=False)
