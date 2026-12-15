@@ -571,6 +571,80 @@ def test_their_name_with_another_fact_gets_the_third_example(kb):
     assert "- Example 3: 'comment je m'appelle ?' → 'Tu t'appelles...'" in block
 
 
+def test_an_imperative_is_an_instruction_for_you(kb):
+    """« Vouvoie-moi désormais » était rangé avec les faits sur lui et réécrit
+    « Vouvoie-l'utilisateur désormais » : une consigne, citée comme sa demande."""
+    kb.add_fact("general", key="Vouvoie-moi désormais.", value="Vouvoie-moi désormais.")
+    kb.add_fact("general", key="J'habite à Lyon.", value="J'habite à Lyon.")
+
+    block = _engine(kb)._knowledge_base_context("Où j'habite ?")
+
+    instructions, about_user = block.split("About the user:", 1)
+    assert "- [general] The user asked you: « Vouvoie-moi désormais. »" in instructions
+    assert "User's instructions for you (they take precedence" in instructions
+    assert "- [general] L'utilisateur habite à Lyon." in about_user
+    assert "Vouvoie" not in about_user
+    assert "l'utilisateur désormais" not in block
+
+
+@pytest.mark.parametrize(
+    ("instructions", "vous"),
+    [
+        (["Vouvoie-moi désormais."], True),
+        (["Ne me tutoie pas."], True),
+        (["Tutoie-moi désormais."], False),
+        # La plus récente l'emporte
+        (["Vouvoie-moi désormais.", "Arrête de me vouvoyer, tutoie-moi."], False),
+        (["Tutoie-moi désormais.", "Vouvoie-moi désormais."], True),
+    ],
+)
+def test_the_examples_follow_the_wanted_address(kb, instructions, vous):
+    """Avec les exemples au tutoiement (« Tu t'appelles… »), « Vouvoie-moi désormais »
+    n'était jamais appliqué : « Tu habites à Lyon. »"""
+    for instruction in instructions:
+        kb.add_fact("general", key=instruction, value=instruction)
+    kb.add_fact("general", key="Je m'appelle Nico.", value="Je m'appelle Nico.")
+
+    block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
+
+    rules = block.split("STRICT rules", 1)[1]
+    if vous:
+        assert "« L'utilisateur s'appelle… » → « Vous vous appelez… »" in rules
+        assert "'qui est mon manager ?' → 'Votre manager est...'" in rules
+        assert "'comment je m'appelle ?' → 'Vous vous appelez...'" in rules
+        assert "Tu t'appelles..." not in rules and "Ton manager" not in rules
+    else:
+        assert "'comment je m'appelle ?' → 'Tu t'appelles...'" in rules
+        assert "Vous vous appelez" not in rules and "Votre manager" not in rules
+    # Ses questions et ses consignes restent dans ses mots
+    assert "« Tu t'appelles… » → « Je m'appelle… »" in rules
+    assert "'tu es sûr ?'" in rules
+
+
+def test_the_address_of_an_english_reply_does_not_change(kb):
+    """Le vouvoiement ne vaut que pour une réponse en français."""
+    kb.add_fact("general", key="Vouvoie-moi désormais.", value="Vouvoie-moi désormais.")
+    kb.add_fact("general", key="My name is Nico.", value="My name is Nico.")
+
+    block = _engine(kb)._knowledge_base_context("What's my name?")
+
+    assert "'what's my name?' → 'Your name is...'" in block
+    assert "Vous" not in block.split("STRICT rules", 1)[1]
+
+
+def test_an_imperative_is_applied_from_its_own_reply(kb):
+    """« Retiens : vouvoie-moi désormais » était confirmé comme un fait sur lui, à la
+    deuxième personne, au lieu d'être appliqué dès cette réponse."""
+    engine = _engine(kb)
+
+    engine.process_query_stream("Retiens : vouvoie-moi désormais.", on_token=lambda _t: None)
+
+    system = engine.local_ai.local_llm.streamed_systems[0]
+    assert "you have just saved this instruction for you" in system
+    assert "apply it from this very reply" in system
+    assert "l'utilisateur désormais" not in system
+
+
 @pytest.mark.parametrize(
     ("fact", "third_example"),
     [

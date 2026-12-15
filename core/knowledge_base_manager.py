@@ -276,6 +276,33 @@ def russian_name_to_call_them(text: str) -> Optional[str]:
     return name
 
 
+# Le vouvoiement et le tutoiement, sous toutes leurs formes : « vouvoie-moi », « tu dois
+# me vouvoyer », « pas de tutoiement »
+_VOUS_RE = re.compile(r"(?<![\w'’])vouvo[iy]\w*", re.IGNORECASE)
+_TU_RE = re.compile(r"(?<![\w'’])tuto[iy]\w*", re.IGNORECASE)
+_ADDRESS_NEGATION_RE = re.compile(
+    r"(?<![\w'’])(?:n['’]|(?:ne|pas|plus|jamais|sans|arr[êe]t\w*|cess\w*|[ée]vit\w*)(?![\w'’]))",
+    re.IGNORECASE,
+)
+_ADDRESS_PART_RE = re.compile(r"[.!?;:,()«»\"“”\n]+|\s(?:et|mais|ou)\s", re.IGNORECASE)
+
+
+def wants_vous(text: str) -> Optional[bool]:
+    """
+    Le fait demande-t-il qu'on le vouvoie (True), qu'on le tutoie (False), ou ni l'un
+    ni l'autre (None) ? « Vouvoie-moi désormais », « Ne me tutoie pas » : True ;
+    « Arrête de me vouvoyer, tutoie-moi » : False. Des parties de phrase qui se
+    contredisent (« Avant tu me vouvoyais, tutoie-moi ») : None, dans le doute.
+    """
+    wanted = set()
+    for part in _ADDRESS_PART_RE.split(text or ""):
+        vous, tu = _VOUS_RE.search(part), _TU_RE.search(part)
+        if bool(vous) == bool(tu):  # ni l'un ni l'autre, ou les deux (« au lieu de »)
+            continue
+        wanted.add(bool(vous) != bool(_ADDRESS_NEGATION_RE.search(part)))
+    return wanted.pop() if len(wanted) == 1 else None
+
+
 def user_fact_for_prompt(text: str) -> str:
     """
     Un fait tel que le modèle doit le lire, à la troisième personne s'il est
@@ -325,14 +352,19 @@ _I_SUBJECT_RE = re.compile(r"(?i:(?<![\w'’])(?:je\b|j['’]))|(?<![\w'’])I\b
 # Sans sujet : « ton nom est Jarvis », « your name is Jarvis »
 _YOUR_RE = re.compile(r"(?<![\w'’])(?:ton|ta|tes|toi|tien(?:ne)?s?|your|yours)\b", re.IGNORECASE)
 # Une consigne à l'impératif, dans ses mots, sans « tu » ni « je » : « Appelle-moi Nico
-# désormais », « Tutoie-moi », « Call me Nico from now on ». Le lecteur de mémoire la
-# garde parfois ainsi (« appelle-moi Nico »)
+# désormais », « Tutoie-moi », « Ne me tutoie pas », « Arrête de me vouvoyer », « Call me
+# Nico from now on », « Write to me in English ». Le lecteur de mémoire la garde parfois ainsi (« appelle-moi
+# Nico »). En anglais, des verbes nommés : « Siempre me llaman Nico » n'en est pas une
 _FROM_NOW_ON = (r"(?:d[ée]sormais|dor[ée]navant|[àa]\s+partir\s+de\s+maintenant|maintenant"
                 r"|toujours|s['’]il\s+te\s+pla[îi]t|stp|please|always|from\s+now\s+on|now)")
 _IMPERATIVE_LEAD = r"^\s*(?:" + _FROM_NOW_ON + r"[\s,]*)*"
 _IMPERATIVE_FACT_RE = re.compile(
     _IMPERATIVE_LEAD + r"(?:[^\W\d_]+-(?:moi|nous)(?![\w'’-])"
-    r"|(?:call|answer|reply|respond|speak|talk|write|address)\s+(?:me|us)\b)",
+    r"|ne\s+(?:me\s+|m['’]|nous\s+)[^\W\d_]+"
+    r"|(?:arr[êe]te|cesse|[ée]vite)\s+de\s+(?:me\s+|m['’]|nous\s+)[^\W\d_]+"
+    r"|stop\s+[^\W\d_]+ing\s+(?:to\s+)?(?:me|us)\b"
+    r"|(?:(?:do\s+not|don['’]t|never)\s+)?(?:call|answer|reply|respond|speak|talk|write"
+    r"|address|tell|explain|show|give|remind|teach|warn|correct)\s+(?:to\s+)?(?:me|us)\b)",
     re.IGNORECASE,
 )
 # Parmi elles, le nom qu'il veut qu'on lui donne : « Appelle-moi Nico désormais »
@@ -413,7 +445,14 @@ def is_assistant_fact(text: str, language: Optional[str] = None) -> bool:
 
     language : la langue du tour, pour un fait trop court pour que la sienne
     soit reconnue (« Te llamas Jarvis » : aucune). Celle du fait prime.
+
+    Une consigne à l'impératif, sans « tu », en est une aussi : « Tutoie-moi
+    désormais », « Ne me tutoie pas », « Write to me in English ». Rangée avec
+    les faits sur lui, elle était réécrite « Tutoie-l'utilisateur désormais ».
+    Sauf le nom qu'il veut qu'on lui donne, un fait sur lui (name_to_call_them).
     """
+    if _IMPERATIVE_FACT_RE.search(text):  # avant la langue : « Call me sir » passait pour de l'italien
+        return name_to_call_them(text) is None
     code = message_language(text)
     if not code and language in _OTHER_YOU_RE and not _FIRST_PERSON_RE.search(text):
         code = language
