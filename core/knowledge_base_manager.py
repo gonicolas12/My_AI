@@ -308,6 +308,45 @@ def wants_vous(text: str) -> Optional[bool]:
     return wanted.pop() if len(wanted) == 1 else None
 
 
+# Une demande de tutoiement ou de vouvoiement, seule dans son message (address_request)
+_ADDRESS_FILLER = (r"(?:désormais|dorénavant|à\s+partir\s+de\s+maintenant|maintenant|à\s+présent"
+                   r"|toujours|stp|svp|s['’]il\s+(?:te|vous)\s+pla[iî]t|merci|alors|ok|bon"
+                   r"|d['’]accord|plutôt|aussi)")
+_ADDRESS_REQUEST_RE = re.compile(
+    r"^[\s,]*(?:" + _ADDRESS_FILLER + r"[\s,]+)*(?:"
+    # « Tutoie-moi », « Vouvoyez-moi »
+    r"(?:tutoie|tutoyez|vouvoie|vouvoyez)[-\s]+moi"
+    # « Ne me tutoie pas », « Ne me vouvoie plus »
+    r"|ne\s+me\s+(?:tutoie|tutoyez|vouvoie|vouvoyez)\s+(?:pas|plus)"
+    # « Arrête de me vouvoyer »
+    r"|(?:arr[êe]te|arr[êe]tez|cesse|cessez|[ée]vite|[ée]vitez)\s+de\s+me\s+(?:tutoyer|vouvoyer)"
+    # « Tu peux me tutoyer », « Tu dois toujours me vouvoyer »
+    r"|(?:tu|vous)\s+(?:peux|pouvez|pourrais|pourriez|dois|devez|devrais|devriez|veux|voulez)"
+    r"\s+(?:bien\s+)?(?:" + _ADDRESS_FILLER + r"\s+)?me\s+(?:tutoyer|vouvoyer)"
+    # « Je préfère que tu me vouvoies », « Je préfère être tutoyé »
+    r"|je\s+(?:pr[ée]f[èe]re|pr[ée]f[ée]rerais|voudrais|veux|aimerais|souhaite)\s+(?:bien\s+)?"
+    r"(?:que\s+(?:tu|vous)\s+me\s+(?:tutoies|vouvoies|tutoyiez|vouvoyiez)|être\s+(?:tutoy|vouvoy)ée?)"
+    # « On peut se tutoyer ? », « Tutoyons-nous »
+    r"|on\s+(?:(?:peut|pourrait)\s+)?se\s+(?:tutoyer|tutoie|vouvoyer|vouvoie)"
+    r"|(?:tutoyons|vouvoyons)[-\s]+nous"
+    r")(?:[\s,]+" + _ADDRESS_FILLER + r")*[\s.!?…]*$",
+    re.IGNORECASE,
+)
+
+
+def address_request(text: str) -> Optional[bool]:
+    """
+    Le message ne fait-il que demander qu'on le vouvoie (True) ou qu'on le tutoie
+    (False) ? « Tutoie-moi désormais. », « Ne me vouvoie plus », « Tu peux me
+    tutoyer ? » ; None sinon, et pour ce qui n'en est pas une demande (« Mon prof me
+    tutoie. », « Pourquoi tu me tutoies ? », « Tutoie-moi et explique-moi… »). Voir
+    AIEngine._address_note.
+    """
+    if not _ADDRESS_REQUEST_RE.match(text or ""):
+        return None
+    return wants_vous(text)
+
+
 def user_fact_for_prompt(text: str) -> str:
     """
     Un fait tel que le modèle doit le lire, à la troisième personne s'il est
