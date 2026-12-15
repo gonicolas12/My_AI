@@ -254,6 +254,12 @@ def gives_their_name(text: str) -> bool:
     return bool(_THEIR_NAME_RE.search(text)) or name_to_call_them(text) is not None
 
 
+def gives_their_russian_name(text: str) -> bool:
+    """Le fait dit-il son nom en russe (« Меня зовут Саша », « Моё имя — Саша ») ?
+    Voir AIEngine._knowledge_base_context."""
+    return bool(_THEIR_NAME_RU_RE.search(text))
+
+
 def user_fact_for_prompt(text: str) -> str:
     """
     Un fait tel que le modèle doit le lire, à la troisième personne s'il est
@@ -321,6 +327,11 @@ _CALL_ME_TAIL_RE = re.compile(r"(?:[\s,]+" + _FROM_NOW_ON + r")*[\s.!]*$", re.IG
 _THEIR_NAME_RE = re.compile(
     r"(?<![\w'’])(?:je\s+m['’]appelle|mon\s+(?:pré)?nom\s+(?:est|c['’]est)|my\s+name\s+is"
     r"|i\s+am\s+called|i['’]m\s+called)\s+[^\W\d_]",
+    re.IGNORECASE,
+)
+# Le même en russe : « Меня зовут Саша », « Моё имя — Саша »
+_THEIR_NAME_RU_RE = re.compile(
+    r"(?<![\w'’])(?:меня\s+зовут|мо[её]\s+имя)(?:\s*[—–-])?\s+[^\W\d_]",
     re.IGNORECASE,
 )
 
@@ -1946,6 +1957,11 @@ class KnowledgeBaseManager:
     def gives_their_name(cls, fact: Dict) -> bool:
         """Le fait dit-il son nom ou comment l'appeler (gives_their_name) ?"""
         return gives_their_name(cls._fact_text(fact))
+
+    @classmethod
+    def gives_their_russian_name(cls, fact: Dict) -> bool:
+        """Le fait dit-il son nom en russe (gives_their_russian_name) ?"""
+        return gives_their_russian_name(cls._fact_text(fact))
 
     @classmethod
     def prompt_text(cls, fact: Dict) -> str:

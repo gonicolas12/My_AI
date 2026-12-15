@@ -596,6 +596,55 @@ def test_the_third_example_comes_with_their_name(kb, fact, third_example):
     assert ("- Example 3:" in block) is third_example
 
 
+_RUSSIAN_EXAMPLE_3 = ("- Example 3: 'Как меня зовут?' → 'Тебя зовут...' followed by the "
+                      "user's name, never yours")
+
+
+@pytest.mark.parametrize(("facts", "question"), [
+    (["Меня зовут Саша"], "Как меня зовут?"),
+    (["Меня зовут Саша", "Я живу в Казани"], "Как меня зовут?"),
+    (["Моё имя — Саша."], "Как меня зовут?"),
+    (["Меня зовут Саша", "Я живу в Казани"], "Кто я?"),
+])
+def test_their_name_in_russian_gets_the_russian_example(kb, facts, question):
+    """« Как меня зовут? », avec « Меня зовут Саша » en mémoire : le vrai modèle calquait
+    le « Your name is… » des règles (« Твоя… », « Твой… »), puis inventait son nom de
+    famille pour le nom féminin qui suivait (« Твоя фамилия — Гусев »). Son nom dit en
+    russe compte, et l'exemple 3 vient dans la tournure russe."""
+    for fact in facts:
+        kb.remember(fact, source="conversation", scope="chat")
+
+    block = _detecting(_engine(kb), "fr")._knowledge_base_context(question)
+
+    assert _RUSSIAN_EXAMPLE_3 in block
+    assert "'what's my name?' →" not in block
+    # Le reste des règles reste en anglais
+    assert "« Who am I? », « What's my name? » are about the user" in block
+
+
+@pytest.mark.parametrize(("facts", "question"), [
+    # Une autre question : « Как зовут моего сына? » commençait par « Тебя зовут Саша… »
+    (["Меня зовут Саша", "Моего сына зовут Артём."], "Как зовут моего сына?"),
+    (["Меня зовут Саша", "Я живу в Казани"], "Где я живу?"),
+    # La consigne de nom : l'exemple russe y faisait répondre « Меня зовут Саша »
+    (["Всегда называй меня Саша.", "Моего сына зовут Артём."], "Как меня зовут?"),
+    # Son nom en français, ou une question dans une autre langue
+    (["Je m'appelle Nico."], "Как меня зовут?"),
+    (["Меня зовут Саша"], "Comment je m'appelle ?"),
+    (["Меня зовут Саша"], "¿Cómo me llamo?"),
+    # Une réponse demandée dans une autre langue
+    (["Меня зовут Саша", "Réponds-moi toujours en anglais."], "Как меня зовут?"),
+])
+def test_the_russian_example_needs_their_russian_name_and_a_russian_reply(
+        kb, facts, question):
+    for fact in facts:
+        kb.remember(fact, source="conversation", scope="chat")
+
+    block = _detecting(_engine(kb), "fr")._knowledge_base_context(question)
+
+    assert "Тебя зовут" not in block
+
+
 def test_other_imposed_language_gets_the_english_rule_examples(kb):
     # Les exemples français ne servent qu'à une réponse en français : dans toute autre
     # langue, ce sont ceux de l'anglais, comme le reste du bloc

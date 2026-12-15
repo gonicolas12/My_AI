@@ -21,6 +21,7 @@ from core.knowledge_base_manager import (
     extract_remember_request,
     fact_for_prompt,
     gives_their_name,
+    gives_their_russian_name,
     is_assistant_fact,
     is_only_remember_request,
     memorization_confirmation,
@@ -370,6 +371,26 @@ def test_name_to_call_them(value, shown):
 def test_gives_their_name(value, their_name):
     """L'exemple « 'comment je m'appelle ?' → 'Tu t'appelles...' » vient avec son nom."""
     assert gives_their_name(value) is their_name
+
+
+@pytest.mark.parametrize(
+    ("value", "their_name"),
+    [
+        ("Меня зовут Саша", True),
+        ("Меня зовут Саша, я живу в Казани.", True),
+        ("Моё имя — Саша.", True),
+        ("мое имя Саша", True),
+        ("Меня не зовут Саша", False),
+        ("Моего сына зовут Артём.", False),
+        ("Друзья зовут меня Шурой.", False),
+        # La consigne de nom n'en est pas un : voir _knowledge_base_context
+        ("Всегда называй меня Саша.", False),
+        ("je m'appelle Nico", False),
+    ],
+)
+def test_gives_their_russian_name(value, their_name):
+    """L'exemple « 'Как меня зовут?' → 'Тебя зовут...' » vient avec son nom en russe."""
+    assert gives_their_russian_name(value) is their_name
 
 
 @pytest.mark.parametrize(
