@@ -2044,6 +2044,84 @@ def test_what_the_user_looks_for_is_not_kept(kb):
         "ma sœur vit à Madrid", "mon frère adore la pêche"]
 
 
+def test_what_the_user_looks_for_in_english_is_not_kept(kb):
+    """En anglais aussi : « I'm looking for a birthday gift for my sister. » était retenu
+    tel quel, depuis que le modèle écrit en anglais ce qu'en dit un message anglais. Ce
+    qu'il dit à côté reste, et « looking forward to » n'est pas une recherche."""
+    reader = _Reader({
+        "I'm looking for a birthday gift for my sister.": (
+            ["I'm looking for a birthday gift for my sister"], []),
+        "We are searching for a flat in Lisbon, my wife works there.": (
+            ["we are searching for a flat in Lisbon", "my wife works in Lisbon"], []),
+        "I'm looking forward to my holidays in Crete every summer.": (
+            ["I go to Crete every summer"], []),
+    })
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+    llm = {"chat_url": "http://127.0.0.1:9/api/chat", "model": "my_ai", "num_ctx": 2048}
+
+    for message in reader.answers:
+        memory.update(message, (), llm, False)
+
+    assert sorted(fact["value"] for fact in kb.get_all_facts()) == [
+        "I go to Crete every summer", "my wife works in Lisbon"]
+
+
+def test_a_need_of_the_moment_or_what_holds_for_now_is_not_kept(kb):
+    """Sans demande, ni le besoin d'une chose dit dans une demande (« I need a recipe for
+    tonight's dinner. »), ni ce qui ne vaut que pour l'instant (« I'm at the airport right
+    now… », « Je suis fatigué ce soir. ») : le vrai modèle les retenait, depuis qu'il écrit
+    en anglais ce qu'en dit un message anglais. Un besoin de faire reste, et ce qu'il dit
+    de lui à côté d'un moment aussi."""
+    reader = _Reader({
+        "I need a recipe for tonight's dinner.": (["I need a recipe for tonight's dinner"], []),
+        "J'ai besoin d'une recette pour le dîner de ce soir.": (
+            ["j'ai besoin d'une recette pour le dîner de ce soir"], []),
+        "I'm at the airport right now, what can I do for two hours?": (
+            ["I am at the airport"], []),
+        "Je suis fatigué ce soir.": (["je suis fatigué"], []),
+        "Today I have a job interview, any last tips?": (
+            ["I am having a job interview today"], []),
+        "I need to wear glasses to read, which font size is best?": (
+            ["I need to wear glasses to read"], []),
+        "I work nights, and tonight I'm off, any film to suggest?": (["I work nights"], []),
+    })
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+    llm = {"chat_url": "http://127.0.0.1:9/api/chat", "model": "my_ai", "num_ctx": 2048}
+
+    for message in reader.answers:
+        memory.update(message, (), llm, False)
+
+    assert sorted(fact["value"] for fact in kb.get_all_facts()) == [
+        "I need to wear glasses to read", "I work nights"]
+
+
+def test_the_reader_writes_an_english_message_in_english():
+    """« My wife Sarah and I just moved to Boston. » : avec les seuls « je… », « mon… » de
+    sa consigne, le vrai modèle l'écrivait en français (« ma femme s'appelle Sarah »), que
+    la règle des mots du message écartait : rien n'était retenu (20 faits sur 72 ; 72
+    ainsi). Même quand ce qui est déjà retenu est en français. Un message français garde
+    sa consigne : donnée à tous, elle faisait écrire « my dog is named Rex » de « J'ai un
+    chien qui s'appelle Rex. », avec des faits anglais déjà retenus."""
+    posted = []
+
+    def post(_url, json, timeout):  # pylint: disable=redefined-outer-name
+        del timeout
+        posted.append(json)
+        return _Answer()
+
+    reader = ChatMemoryReader("http://127.0.0.1:9/api/chat", "my_ai", 32768, post=post)
+    reader("My wife Sarah and I just moved to Boston.", [], [("chat", "j'habite à Lyon")], "",
+           False)
+    reader("J'ai un chien qui s'appelle Rex.", [], [("chat", "I'm a night nurse")], "", False)
+
+    english, french = (call["messages"][0]["content"] for call in posted)
+    assert "in English if their message is in English" in english
+    assert "even when « Already remembered » is in French" in english
+    assert "(« I… », « my… » in English)" in english
+    assert "would say it: « je… », « mon… » when they talk about themselves;" in french
+    assert "in English" not in french
+
+
 @pytest.mark.parametrize("fact, message, kept", [
     ("tu es végétarien", "Je suis végétarien depuis dix ans. Une recette ?", "je suis végétarien"),
     ("tu as deux bergers australiens", "J'ai deux bergers australiens. Quels jeux ?",

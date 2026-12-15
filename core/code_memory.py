@@ -521,6 +521,12 @@ class MemoryReader:
         """Ce que le modèle lit : faits retenus, numérotés, échanges, message."""
         return _read_prompt(message, context, known, project)
 
+    def spontaneous_system(self, message: str) -> str:
+        """La consigne d'une lecture sans demande, pour ce message (le chat : selon sa
+        langue)."""
+        del message
+        return self.SPONTANEOUS_SYSTEM
+
     def __init__(self, chat_url: str, model: str, num_ctx: int,
                  post: Optional[Callable[..., Any]] = None):
         self._chat_url = chat_url
@@ -548,7 +554,7 @@ class MemoryReader:
             (self.prompt(said, (), facts, ""), answer)
             for facts, said, answer in self.SPONTANEOUS_EXAMPLES
         ]
-        data = self._ask(self.ASKED_SYSTEM if asked else self.SPONTANEOUS_SYSTEM,
+        data = self._ask(self.ASKED_SYSTEM if asked else self.spontaneous_system(message),
                          self.prompt(message, context, known, project), _READ_SCHEMA, 400,
                          examples)
         remember = [fact for fact in (_clean_fact(item) for item in data.get("remember") or []
