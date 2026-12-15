@@ -571,6 +571,41 @@ def test_their_name_with_another_fact_gets_the_third_example(kb):
     assert "- Example 3: 'comment je m'appelle ?' → 'Tu t'appelles...'" in block
 
 
+_NAME_UNKNOWN = ("If no fact above gives their name and they ask for it, tell them that you do "
+                 "not know it yet, never give yours.")
+
+
+@pytest.mark.parametrize(
+    ("facts", "told"),
+    [
+        # Ni son nom ni comment l'appeler parmi ses faits
+        (["tu dois toujours me tutoyer", "j'habite à Lyon"], True),
+        (["j'habite à Lyon"], True),
+        (["I live in Lyon."], True),
+        # Son nom est là
+        (["je m'appelle Nico", "j'habite à Lyon"], False),
+        (["Appelle-moi Nico désormais.", "J'habite à Lyon."], False),
+        (["My name is Nico.", "I live in Lyon."], False),
+        (["Меня зовут Саша", "Я живу в Казани"], False),
+        # Un nom dit dans une autre langue ne se reconnaît pas : la phrase faisait répondre
+        # « Non conosco il tuo nome » à « Come mi chiamo? »
+        (["Chiamami Giulia, d'ora in poi", "Abito a Roma"], False),
+        # Aucun fait sur lui : la règle dit déjà qu'il ne sait rien de lui
+        (["tu dois toujours me tutoyer"], False),
+    ],
+)
+def test_without_their_name_they_are_told_it_is_not_known(kb, facts, told):
+    """« Comment je m'appelle ? », avec « Tutoie-moi désormais » et « J'habite à Lyon » en
+    mémoire, recevait parfois « Je m'appelle My_AI » : rien ne disait quoi répondre quand
+    son nom n'est pas parmi ses faits."""
+    for fact in facts:
+        kb.add_fact("general", key=fact, value=fact)
+
+    block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
+
+    assert (_NAME_UNKNOWN in block) is told
+
+
 def test_an_imperative_is_an_instruction_for_you(kb):
     """« Vouvoie-moi désormais » était rangé avec les faits sur lui et réécrit
     « Vouvoie-l'utilisateur désormais » : une consigne, citée comme sa demande."""

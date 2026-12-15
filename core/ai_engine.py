@@ -3178,6 +3178,18 @@ Que voulez-vous que je fasse pour vous ?""",
                     f"answer with their facts ({examples['user_answers']}), never "
                     f"{examples['not_user_answers']}."
                 )
+                # Sans son nom parmi ses faits, « Comment je m'appelle ? » recevait « Je
+                # m'appelle My_AI » (« Tutoie-moi désormais » et « J'habite à Lyon » en mémoire,
+                # requête du vrai chat rejouée dans ses deux dossiers : 4 fois sur 6, aucune
+                # ainsi). Seulement si ses faits sont en français ou en anglais, où un nom se
+                # reconnaît : avec « Chiamami Giulia, d'ora in poi », « Come mi chiamo? »
+                # recevait « Non conosco il tuo nome » (2 fois sur 4)
+                if not any(kb.gives_their_name(fact) or kb.gives_their_russian_name(fact)
+                           or message_language(fact["value"]) for fact in about_user):
+                    user_rule += (
+                        " If no fact above gives their name and they ask for it, tell them that "
+                        "you do not know it yet, never give yours."
+                    )
             else:
                 # Sans fait sur lui, le modèle lui attribuait ses propres
                 # consignes (« You are an AI user whose name is Friday »)
