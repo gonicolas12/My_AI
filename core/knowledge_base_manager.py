@@ -223,6 +223,11 @@ def message_language(text: str) -> str:
     return code if code in memory_languages.LANGUAGES else ""
 
 
+def is_english(text: str) -> bool:
+    """Le texte est-il en anglais ? Dans le doute, non (le français)."""
+    return _detector().detect(text or "") == "en"
+
+
 def name_to_call_them(text: str) -> Optional[str]:
     """
     Le nom qu'il veut qu'on lui donne, tel que le modèle doit le lire : « Appelle-moi

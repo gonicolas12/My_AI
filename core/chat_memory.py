@@ -42,6 +42,7 @@ from core.knowledge_base_manager import (
     extract_remember_request,
     fact_scope,
     is_assistant_fact,
+    is_english,
     message_language,
     names_a_skill,
     project_name,
@@ -196,11 +197,33 @@ _CLAUSE_END_RE = re.compile(r"[.!?;:,()\[\]«»\"“”\n]+")
 # roman en espagnol pour ma sœur », ou en tirait « ma sœur aime les romans en
 # espagnol ». Rien de ce qui vient de cette partie du message n'est retenu ; ce qu'il
 # dit à côté (« …pour ma sœur, qui vit à Madrid ») reste (_from_a_search). « Je cherche
-# à… » (j'essaie de) n'est pas une recherche
+# à… » (j'essaie de) n'est pas une recherche. En anglais aussi, depuis que le modèle
+# écrit en anglais ce qu'en dit un message anglais : « I'm looking for a birthday gift
+# for my sister. » était retenu tel quel (4 fois sur 4)
 _SEARCH_RE = re.compile(
     r"(?<![\w'’])(?:(?:je|on)\s+(?:re)?cherche|nous\s+(?:re)?cherchons)\b(?!\s+[àa]\s)"
-    r"|(?<![\w'’])[àa]\s+la\s+recherche\s+d",
+    r"|(?<![\w'’])[àa]\s+la\s+recherche\s+d"
+    r"|(?<![\w'’])(?:i['’]m|i\s+am|we['’]re|we\s+are)\s+(?:looking|searching|hunting)\s+for\b",
     re.IGNORECASE,
+)
+# De même, le besoin d'une chose, dit dans une demande du moment (_for_now), est cette
+# demande : « I need a recipe for tonight's dinner. » était retenu tel quel (4 fois sur
+# 4). Pas un besoin de faire (« I need to wear glasses to read », « j'ai besoin de porter
+# des lunettes »). Dans le texte replié (fold)
+_NEED_RE = re.compile(
+    r"^(?:i\s+(?:really\s+|just\s+)?need|il\s+me\s+faut"
+    r"|j['’]ai\s+(?:juste\s+|vraiment\s+)?besoin\s+(?:d['’]une?|du|des|de\s+la))"
+    r"(?![\w'’])(?!\s+to(?![\w'’]))"
+)
+# Et ce qui ne vaut que pour l'instant (« je suis fatigué ce soir ») : « I am at the
+# airport », de « I'm at the airport right now, what can I do for two hours? », était
+# retenu (4 fois sur 4), comme « I am having a job interview today », de « Today I have a
+# job interview, any last tips? ». Un fait tiré d'une partie du message qui le dit du
+# moment (_for_the_moment), dans le texte replié. Pas « aujourd'hui », qui dit aussi « de
+# nos jours » (« aujourd'hui, je suis à la retraite »)
+_MOMENT_RE = re.compile(
+    r"(?<![\w'’])(?:tonight|today|this\s+(?:morning|afternoon|evening)|right\s+now"
+    r"|at\s+the\s+moment|ce\s+soir|ce\s+matin|cet\s+apres-midi|en\s+ce\s+moment)(?![\w'’])"
 )
 # Sans demande, un remerciement, un compliment ou un simple accusé de réception ne dit
 # rien à retenir : « Merci beaucoup, c'était très clair ! », « C'est toujours un plaisir de
@@ -414,6 +437,22 @@ _CHAT_SPONTANEOUS_SYSTEM = (
     "Most messages contain nothing to remember: {\"remember\": [], "
     "\"forget\": []}."
 )
+# Pour un message en anglais (is_english), ce qu'il dit de lui en anglais. Avec les seuls
+# « je… », « mon… », le modèle l'écrivait en français (« ma femme s'appelle Sarah », de
+# « My wife Sarah and I just moved to Boston. »), et la règle des mots du message
+# (_grounded) l'écartait : rien n'était retenu. Même quand ce qui est déjà retenu est en
+# français, que le modèle suivait sinon (« je suis allergique aux arachides », de « I'm
+# allergic to peanuts… »). Sonde de 18 faits dits en anglais, 4 fois chacun : 20 retenus
+# sur 72 avant, 72 ainsi ; « for a message in English » seul : 56 (« je suis
+# végétarien », recopié de cette consigne). Un exemple anglais parmi les échanges : 31
+# sur 52, et « Où j'habite ? » retenait « je habite à Lyon ». Donnée à tout message, elle
+# faisait écrire « my dog is named Rex » de « J'ai un chien qui s'appelle Rex. », avec
+# trois faits en anglais déjà retenus
+_CHAT_ENGLISH_SYSTEM = _CHAT_SPONTANEOUS_SYSTEM.replace(
+    "would say it: « je… », « mon… » when they talk about themselves;",
+    "would say it, in English if their message is in English, even when « Already "
+    "remembered » is in French: « je… », « mon… » when they talk about themselves "
+    "(« I… », « my… » in English);")
 # Ses exemples, lus comme des échanges (faits connus, message, réponse) avant le vrai
 # message (MemoryReader.SPONTANEOUS_EXAMPLES). Écrits dans la consigne, sous « with
 # « 1. (chat) j'habite à Lyon » in « Already remembered » », ils se confondaient avec la
@@ -512,6 +551,10 @@ class ChatMemoryReader(MemoryReader):
     def prompt(message: str, context: Sequence[Tuple[str, str]],
                known: Sequence[Tuple[str, str]], project: str) -> str:
         return _chat_prompt(message, context, known, project)
+
+    def spontaneous_system(self, message: str) -> str:
+        """En anglais, ce qu'il dit de lui est écrit en anglais (_CHAT_ENGLISH_SYSTEM)."""
+        return _CHAT_ENGLISH_SYSTEM if is_english(message) else self.SPONTANEOUS_SYSTEM
 
     def parts(self, message: str, said: Sequence[str], facts: Sequence[str]) -> List[List[int]]:
         """
@@ -612,12 +655,26 @@ def _from_a_search(fact: str, message: str) -> bool:
     """
     if not _SEARCH_RE.search(message):
         return False
+    parts = _parts_saying(fact, message)
+    return bool(parts) and all(_SEARCH_RE.search(part) for part in parts)
+
+
+def _parts_saying(fact: str, message: str) -> List[str]:
+    """Les parties du message (_PART_RE) qui ont le plus de mots du fait ; aucune quand
+    il n'en a aucun."""
     wanted = set(content_words(fact))
     shares = [(len(wanted & set(content_words(part))), part)
               for part in _PART_RE.split(message) if part.strip()]
     best = max((shared for shared, _part in shares), default=0)
-    return best > 0 and all(_SEARCH_RE.search(part) for shared, part in shares
-                            if shared == best)
+    return [part for shared, part in shares if shared == best] if best > 0 else []
+
+
+def _for_the_moment(fact: str, message: str) -> bool:
+    """Le fait vient-il d'une partie du message qui le dit du moment (_MOMENT_RE) ?
+    « I am at the airport », de « I'm at the airport right now, what can I do for two
+    hours? » ; pas « I work nights », de « I work nights, and tonight I'm off »."""
+    parts = _parts_saying(fact, message)
+    return bool(parts) and all(_MOMENT_RE.search(fold(part)) for part in parts)
 
 
 def _thanks_part(text: str) -> bool:
@@ -799,8 +856,9 @@ def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False) -> L
     """
     Sans demande, retire de reading ce qui ne se retient pas : la consigne tirée d'une
     demande du moment qui ne la dit pas durable (_for_now, _instruction_for_now), ce qui
-    vient de ce qu'il cherche ou d'un remerciement, un code ou un mot de passe. Renvoie ces
-    consignes.
+    vient de ce qu'il cherche ou d'un remerciement, en français et en anglais son besoin
+    du moment (_NEED_RE) et ce qui ne vaut que pour l'instant (_for_the_moment), un code
+    ou un mot de passe. Renvoie ces consignes.
 
     elsewhere : le message est dans l'une des dix autres langues. Le vrai modèle y
     écrivait à la deuxième personne ce qu'il dit de lui (« tu travailles la nuit comme
@@ -827,6 +885,12 @@ def _drop_unwanted(reading: Reading, message: str, elsewhere: bool = False) -> L
         elif _from_thanks(fact, message):
             logger.info("Chat : « %s » vient d'un remerciement ou d'un compliment : pas retenu",
                         fact[:80])
+            reading.remember.remove(fact)
+        elif not elsewhere and now and _NEED_RE.match(fold(fact)):
+            logger.info("Chat : « %s » est son besoin du moment : pas retenu", fact[:80])
+            reading.remember.remove(fact)
+        elif not elsewhere and _for_the_moment(fact, message):
+            logger.info("Chat : « %s » ne vaut que pour l'instant : pas retenu", fact[:80])
             reading.remember.remove(fact)
         elif _SECRET_RE.search(fact):
             logger.info("Chat : « %s » est un code, retenu seulement sur demande", fact[:80])
