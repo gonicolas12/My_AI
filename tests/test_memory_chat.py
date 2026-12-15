@@ -2368,6 +2368,53 @@ def test_what_follows_a_thanks_is_still_kept(kb):
 
 
 @pytest.mark.parametrize(
+    ("known", "message", "reading"),
+    [
+        # L'exemple de sa consigne, recopié : Lyon oublié, les réponses disaient Nantes
+        (["Tutoie-moi désormais.", "J'habite à Lyon."], "Où j'habite ?",
+         (["j'habite à Nantes"], [2])),
+        (["Mon chat s'appelle Moka."], "Comment s'appelle mon chat ?",
+         (["mon chat s'appelle Félix"], [1])),
+        (["I live in Lyon."], "Where do I live these days?", (["I live in Nantes"], [1])),
+    ],
+)
+def test_a_name_from_nowhere_is_not_kept(kb, known, message, reading):
+    """Sans demande, un nom que ni le message ni la mémoire ne disent est inventé. La
+    moitié des mots du fait venait du message (« habite »), et il passait ; ce qu'il
+    remplaçait était oublié."""
+    for fact in known:
+        kb.add_fact("general", key=fact, value=fact)
+    reader = _Reader({message: reading})
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    assert memory.update(message, (), _READER_LLM, False) is None
+
+    assert sorted(fact["value"] for fact in kb.get_all_facts()) == sorted(known)
+
+
+def test_a_name_said_or_already_known_is_kept(kb):
+    """Un nom que le message dit, ou que la mémoire connaît déjà, reste. Dans les dix
+    autres langues, le fait écrit en français (« Masha ») est repris de ses mots."""
+    kb.add_fact("general", key="J'habite à Lyon.", value="J'habite à Lyon.")
+    kb.add_fact("general", key="J'ai un frère, Paul.", value="J'ai un frère, Paul.")
+    reader = _Reader({
+        "Tu sais que j'ai déménagé à Nantes ?": (["j'habite à Nantes"], [1]),
+        "Mon frère est devenu pompier, c'est fou non ?": (
+            ["mon frère Paul est pompier"], []),
+        "Мою сестру зовут Маша, она живёт в Казани.": (
+            ["ma sœur s'appelle Masha et elle habite à Kazan"], []),
+    }, parts={"Мою сестру зовут Маша, она живёт в Казани.": [[1, 2]]})
+    memory = ChatMemory(kb, reader=lambda _llm: reader)
+
+    for message in reader.answers:
+        memory.update(message, (), _READER_LLM, False)
+
+    assert sorted(fact["value"] for fact in kb.get_all_facts()) == [
+        "J'ai un frère, Paul.", "j'habite à Nantes", "mon frère Paul est pompier",
+        "Мою сестру зовут Маша, она живёт в Казани"]
+
+
+@pytest.mark.parametrize(
     ("message", "thanks"),
     [
         ("Merci, c'est clair.", True),
