@@ -418,10 +418,18 @@ _CALL_ME_RE = re.compile(
 )
 # Ce qui suit le nom sans rien en dire : « Nico désormais. », « Nico from now on »
 _CALL_ME_TAIL_RE = re.compile(r"(?:[\s,]+" + _FROM_NOW_ON + r")*[\s.!]*$", re.IGNORECASE)
-# Un fait qui dit son nom : « je m'appelle Nico », « mon prénom est Nico », « my name is Nico »
+# Un fait qui dit son nom : « je m'appelle Nico », « je me nomme Nicolas », « mon prénom est
+# Nico », « mon surnom est Nico », « my name is Nico », et, le nom avec sa majuscule, « Moi
+# c'est Nico », « On m'appelle Nico », « Everyone calls me Nico » (« moi c'est pareil », « on
+# m'appelle demain » n'en disent pas ; ni « Ma mère m'appelle Nico », le nom que lui donne une
+# seule personne)
 _THEIR_NAME_RE = re.compile(
-    r"(?<![\w'’])(?:je\s+m['’]appelle|mon\s+(?:pré)?nom\s+(?:est|c['’]est)|my\s+name\s+is"
-    r"|i\s+am\s+called|i['’]m\s+called)\s+[^\W\d_]",
+    r"(?<![\w'’])(?:(?:je\s+m['’]appelle|je\s+me\s+(?:pré)?nomme"
+    r"|mon\s+(?:(?:pré)?nom(?:\s+de\s+famille)?|surnom)\s*,?\s+(?:est|c['’]est)"
+    r"|my\s+(?:(?:first|last|full|nick)\s*)?name\s+is|my\s+surname\s+is"
+    r"|i\s+am\s+called|i['’]m\s+called)\s+[^\W\d_]"
+    r"|(?:moi\s*,?\s+c['’]est|on\s+m['’]appelle|tout\s+le\s+monde\s+m['’]appelle"
+    r"|(?:everyone|everybody|people)\s+calls?\s+me)\s+(?-i:[A-ZÀ-ÖØ-Þ]))",
     re.IGNORECASE,
 )
 # Le même en russe : « Меня зовут Саша », « Моё имя — Саша »

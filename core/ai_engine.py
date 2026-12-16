@@ -3084,6 +3084,7 @@ Que voulez-vous que je fasse pour vous ?""",
                 "'comment je m'appelle ?' → 'Tu t'appelles...' followed by the user's name, "
                 "never yours"
             ),
+            "no_name": "'comment je m'appelle ?' → 'Je ne connais pas encore ton nom.'",
         },
         "en": {
             "to_user": "« The user's name is… » → « Your name is… »",
@@ -3131,6 +3132,7 @@ Que voulez-vous que je fasse pour vous ?""",
             "'comment je m'appelle ?' → 'Vous vous appelez...' followed by the user's name, "
             "never yours"
         ),
+        "no_name": "'comment je m'appelle ?' → 'Je ne connais pas encore votre nom.'",
     }
 
     def _knowledge_base_context(self, query: str) -> str:
@@ -3215,6 +3217,10 @@ Que voulez-vous que je fasse pour vous ?""",
                 )
             if about_user:
                 sections.append("About the user:\n" + "\n".join(kb.format_facts(about_user)))
+            # Aucun fait sur lui ne dit son nom, et tous sont en français ou en anglais
+            unnamed = bool(about_user) and not any(
+                kb.gives_their_name(fact) or kb.gives_their_russian_name(fact)
+                or message_language(fact["value"]) for fact in about_user)
             if about_user:
                 user_rule = (
                     f"answer with their facts ({examples['user_answers']}), never "
@@ -3226,11 +3232,18 @@ Que voulez-vous que je fasse pour vous ?""",
                 # ainsi). Seulement si ses faits sont en français ou en anglais, où un nom se
                 # reconnaît : avec « Chiamami Giulia, d'ora in poi », « Come mi chiamo? »
                 # recevait « Non conosco il tuo nome » (2 fois sur 4)
-                if not any(kb.gives_their_name(fact) or kb.gives_their_russian_name(fact)
-                           or message_language(fact["value"]) for fact in about_user):
-                    user_rule += (
-                        " If no fact above gives their name and they ask for it, tell them that "
-                        "you do not know it yet, never give yours."
+                #
+                # La condition passe d'abord, avec un exemple en français (Example 3) : avec
+                # « J'habite à Lyon » seul, la réponse commençait encore par « Je m… » (« Je
+                # m'appelle My_AI ») avec une probabilité de 0,27 après « Je », lue dans celles
+                # du modèle (requête du vrai chat, ses deux dossiers) ; 0,08 la condition d'abord,
+                # 0,001 avec l'exemple en plus. Un nom qui n'est pas reconnu en pâtit : « Moi
+                # c'est Nico », non reconnu, recevait alors « Je ne connais pas ton nom » (« Je »
+                # 0,94, contre 0,5) ; d'où les tournures ajoutées à gives_their_name
+                if unnamed:
+                    user_rule = (
+                        "if no fact above gives their name and they ask for it, tell them that "
+                        "you do not know it yet, never give yours; otherwise " + user_rule
                     )
             else:
                 # Sans fait sur lui, le modèle lui attribuait ses propres
@@ -3314,6 +3327,8 @@ Que voulez-vous que je fasse pour vous ?""",
                     kb.gives_their_name(fact) for fact in about_user):
                 example_3 = self._RUSSIAN_EXAMPLE_3 if russian_name else examples["example_3"]
                 block += f"\n- Example 3: {example_3}"
+            elif unnamed and "no_name" in examples:
+                block += f"\n- Example 3: {examples['no_name']} when no fact above gives their name"
 
         memorized = getattr(self, "_turn_memorized", None)
         if memorized:
