@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 Security update of the WebSocket library.
 
 ### Security
-- **`ws` 8.23.2** (was 8.23.0), bundled into `dist/extension.js`. Fixes two
+- **`ws` 8.23.3** (was 8.23.0), bundled into `dist/extension.js`. 8.23.2 fixes two
   high-severity advisories of December 9, 2026, both reachable from the
   other end of the connection (a compromised Relay, or a tunnel address
   that leads somewhere else):
@@ -21,6 +21,11 @@ Security update of the WebSocket library.
     and well-timed frames could then raise an uncaught `TypeError` that
     crashed the extension host. `ws` now ignores anything received after
     an error.
+
+  8.23.3 makes the connection to the Relay stricter: the opening handshake
+  is aborted on an intermediate response or on more than one extension
+  negotiation response, and invalid extension negotiation responses are
+  refused.
 
 ## [1.8.6] — 2026-12-10
 

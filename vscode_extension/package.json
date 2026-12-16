@@ -231,7 +231,7 @@
     "typescript": "^5.3.3"
   },
   "dependencies": {
-    "ws": "^8.23.2"
+    "ws": "^8.23.3"
   },
   "overrides": {
     "@vscode/vsce": {
