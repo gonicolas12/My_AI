@@ -123,7 +123,7 @@ _RATING_RANGE = range(1, 6)
 # d'édition (« ai_extra »), pour la retrouver entière en revenant dessus
 _ANSWER_EXTRA_KEYS = ("type", "timestamp", "thinking", "thinking_ms", "tool_calls", "documents",
                       "file_path", "image_path", "interrupted", "error", "duration_ms",
-                      "tokens_per_s", "rating", "source", "skills")
+                      "tokens_per_s", "rating", "source", "skills", "cut")
 
 
 class ChatError(Exception):
@@ -557,6 +557,8 @@ class _Turn:
     filename: Optional[str] = None
     file_path: Optional[str] = None
     image_path: Optional[str] = None
+    # Réponse affichée que le flux d'Ollama a coupée (_answer_cut)
+    cut: bool = False
 
 
 class ChatService:
@@ -1239,12 +1241,22 @@ class ChatService:
             # Réponse non streamée (repli sans Ollama) : affichée d'un bloc
             if not self._is_stale(request) and not turn.text and response:
                 self._on_token(turn, response)
+            # Réponse affichée que le flux d'Ollama a coupée : rangée comme
+            # interrompue (LocalLLM.record_cut_answer), montrée comme telle
+            turn.cut = self._answer_cut(turn)
         except Exception as exc:  # pylint: disable=broad-except
             logger.error("Réponse en échec :\n%s", traceback.format_exc())
             error = tr("chat.aiError", error=exc)
             if turn is None:
                 turn = self._begin_turn(request, "chat")
         self._finish_turn(turn, error=error)
+
+    def _answer_cut(self, turn: _Turn) -> bool:
+        """Vrai si la réponse affichée de ce tour a été coupée par Ollama
+        (flux sans « done », {"error": …} ou exception après un début affiché)."""
+        cut_at = getattr(self._llm(), "last_cut_at", None)
+        return (bool(turn.text) and isinstance(cut_at, float)
+                and cut_at >= turn.started_clock)
 
     def _on_token(self, turn: _Turn, token: str) -> bool:
         request = turn.request
@@ -1487,7 +1499,8 @@ class ChatService:
         request = turn.request
         index = self._memory_index()
         with self._lock:
-            interrupted = self._interrupted and not error
+            # Stop, ou réponse affichée coupée par Ollama (_answer_cut)
+            interrupted = (self._interrupted or turn.cut) and not error
             text = turn.text or (error or "")
             # Dossier de la Mémoire au nom proche de celui de la question (« mon dossier
             # onedrive »), que la réponse ne cite pas : la fenêtre le signale sous elle
@@ -1533,6 +1546,10 @@ class ChatService:
                     entry["tokens_per_s"] = tokens_per_s
                 if interrupted:
                     entry["interrupted"] = True
+                    if turn.cut:
+                        # Coupée par Ollama, pas par le Stop : marquée comme telle
+                        # si l'historique du modèle est réaligné
+                        entry["cut"] = True
                 if error:
                     entry["error"] = True
                 self._history.append(entry)
@@ -2149,6 +2166,7 @@ class ChatService:
             if hasattr(llm, "clear_history"):
                 llm.clear_history()
             if hasattr(llm, "add_to_history"):
+                note = getattr(llm, "CUT_ANSWER_NOTE", None)
                 for message in self._history:
                     text = message.get("text", "")
                     # Comme le rendu de Tk avant ce réalignement : sans les
@@ -2156,6 +2174,9 @@ class ChatService:
                     if not text or message.get("type") == "file_generation_placeholder":
                         continue
                     role = "user" if message.get("is_user") else "assistant"
+                    if message.get("cut") and isinstance(note, str):
+                        # Coupée par Ollama : comme dans LocalLLM.record_cut_answer
+                        text += note
                     llm.add_to_history(role, text)
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("Réalignement de l'historique du modèle échoué : %s", exc)
