@@ -987,6 +987,8 @@ class AgenticExecutor:
                     err = f"[Erreur LLM HTTP {resp.status_code}]"
                     logger.error("Ollama HTTP %d: %s", resp.status_code, resp.text[:200])
                     return err
+                # Fin voulue (tâche annulée) ; « done » ; {"error": …} déjà écrit
+                cancelled = done = errored = False
                 for raw_line in resp.iter_lines():
                     # Tâche annulée : sortir du `with` ferme la connexion, et
                     # Ollama abandonne la génération.
@@ -995,6 +997,7 @@ class AgenticExecutor:
                             "Flux LLM coupé (tâche annulée) après %d chars",
                             len(full_response),
                         )
+                        cancelled = True
                         break
                     if not raw_line:
                         continue
@@ -1006,6 +1009,8 @@ class AgenticExecutor:
                         # Depuis Ollama 0.40.20, une erreur du parseur termine le flux
                         # par {"error": …}, sans morceau de réponse ni « done »
                         logger.warning("Erreur d'Ollama dans le flux : %s", chunk["error"])
+                        errored = True
+                    done = done or bool(chunk.get("done"))
                     msg = chunk.get("message", {})
                     token = msg.get("content", "")
                     if not token:
@@ -1021,6 +1026,14 @@ class AgenticExecutor:
                         # du JSON brut pendant que le modèle écrit le bloc.
                         visible = strip_tool_use_for_display(full_response)
                         _safe_on_chunk(on_chunk, visible, segment_index)
+                if not (done or cancelled or errored):
+                    # Pour /api/chat, un flux sans « done: true » est incomplet,
+                    # même en HTTP 200 (documentation d'Ollama, page « Errors ») :
+                    # llama-server tombé en pleine génération, par exemple
+                    logger.warning(
+                        "Flux d'Ollama incomplet, sans « done » : %d caractères reçus",
+                        len(full_response),
+                    )
         except requests.RequestException as exc:
             logger.error("Erreur appel Ollama : %s", exc)
             return f"[Erreur LLM : {exc}]"

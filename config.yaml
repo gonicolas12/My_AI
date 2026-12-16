@@ -392,6 +392,8 @@ mcp:
       args: ["-y", "@modelcontextprotocol/server-filesystem", "./"]
 
     # Dépôt Git : état, historique, différences, commits
+    # À ne pointer que vers un dépôt de confiance ; depuis sa version
+    # 2026.12.11, le serveur ne se défend plus contre un dépôt hostile
     # Requiert : uv (uvx), le serveur est en Python
     git:
       enabled: false
