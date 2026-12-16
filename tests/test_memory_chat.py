@@ -571,8 +571,11 @@ def test_their_name_with_another_fact_gets_the_third_example(kb):
     assert "- Example 3: 'comment je m'appelle ?' → 'Tu t'appelles...'" in block
 
 
-_NAME_UNKNOWN = ("If no fact above gives their name and they ask for it, tell them that you do "
-                 "not know it yet, never give yours.")
+_NAME_UNKNOWN = ("are about the user: if no fact above gives their name and they ask for it, tell "
+                 "them that you do not know it yet, never give yours; otherwise answer with their "
+                 "facts (")
+_NO_NAME_EXAMPLE = ("- Example 3: 'comment je m'appelle ?' → 'Je ne connais pas encore ton nom.' "
+                    "when no fact above gives their name")
 
 
 @pytest.mark.parametrize(
@@ -587,6 +590,9 @@ _NAME_UNKNOWN = ("If no fact above gives their name and they ask for it, tell th
         (["Appelle-moi Nico désormais.", "J'habite à Lyon."], False),
         (["My name is Nico.", "I live in Lyon."], False),
         (["Меня зовут Саша", "Я живу в Казани"], False),
+        # Sans « je m'appelle » : « Moi c'est Nico » recevait « Je ne connais pas ton nom »
+        (["Moi c'est Nico.", "j'habite à Lyon"], False),
+        (["Je me nomme Nicolas.", "j'habite à Lyon"], False),
         # Un nom dit dans une autre langue ne se reconnaît pas : la phrase faisait répondre
         # « Non conosco il tuo nome » à « Come mi chiamo? »
         (["Chiamami Giulia, d'ora in poi", "Abito a Roma"], False),
@@ -604,6 +610,31 @@ def test_without_their_name_they_are_told_it_is_not_known(kb, facts, told):
     block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
 
     assert (_NAME_UNKNOWN in block) is told
+
+
+@pytest.mark.parametrize(
+    ("facts", "question", "example"),
+    [
+        (["j'habite à Lyon"], "Comment je m'appelle ?", True),
+        (["J'habite à Lyon.", "J'ai un chat."], "Qui suis-je ?", True),
+        # La phrase en français : pas pour une réponse dans une autre langue
+        (["I live in Lyon."], "What's my name?", False),
+        # Son nom est là
+        (["Moi c'est Nico.", "j'habite à Lyon"], "Comment je m'appelle ?", False),
+    ],
+)
+def test_without_their_name_the_reply_is_given_in_example(kb, facts, question, example):
+    """« Comment je m'appelle ? », avec « J'habite à Lyon » seul en mémoire, recevait
+    encore « Je m'appelle My_AI » : après « Je », « m » avait une probabilité de 0,27 dans
+    celles du modèle, 0,001 la condition d'abord et cette phrase en exemple."""
+    for fact in facts:
+        kb.add_fact("general", key=fact, value=fact)
+
+    block = _engine(kb)._knowledge_base_context(question)
+
+    assert (_NO_NAME_EXAMPLE in block) is example
+    if example:
+        assert "Tu t'appelles..." not in block.split("STRICT rules", 1)[1]
 
 
 def test_an_imperative_is_an_instruction_for_you(kb):
@@ -711,8 +742,26 @@ def test_a_message_that_only_asks_for_tu_or_vous_is_explained(kb, ollama, messag
         assert "address them as" not in context
     else:
         assert f"Their message asks you to address them as « {form} » (" in context
-        assert f"already using « {form} », without introducing yourself." in context
+        # La phrase attendue en exemple : sans elle, « je vais t'utiliser », « tu peux me
+        # tutoyer », « vous vouvoié »
+        sentence = "je vous vouvoie" if form == "vous" else "je te tutoie"
+        assert f"(for example: « D'accord, {sentence} désormais. »)" in context
         assert context.endswith("\n\nRéponds toujours en français.")
+
+
+def test_the_address_example_is_given_only_for_a_reply_in_french(kb, ollama):
+    """Avec « tu dois toujours me répondre en anglais » en mémoire, la phrase en français
+    pousserait une réponse en français : la consigne reste sans exemple."""
+    kb.add_fact("general", key="tu dois toujours me répondre en anglais",
+                value="tu dois toujours me répondre en anglais")
+    ollama.replies.append("Sure, I will.")
+    engine = _engine(kb)
+
+    engine.process_query_stream("Tutoie-moi désormais.", on_token=lambda _t: None)
+
+    context = _context(ollama.requests[0])
+    assert "already using « tu », without introducing yourself." in context
+    assert "for example" not in context.split("address them as", 1)[1]
 
 
 @pytest.mark.parametrize(
@@ -737,7 +786,7 @@ def test_the_third_example_comes_with_their_name(kb, fact, third_example):
     block = _engine(kb)._knowledge_base_context("Comment je m'appelle ?")
 
     assert "- Example 2:" in block
-    assert ("- Example 3:" in block) is third_example
+    assert ("- Example 3: 'comment je m'appelle ?' → 'Tu t'appelles...'" in block) is third_example
 
 
 _RUSSIAN_EXAMPLE_3 = ("- Example 3: 'Как меня зовут?' → 'Тебя зовут...' followed by the "

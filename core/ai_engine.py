@@ -2583,8 +2583,14 @@ Que voulez-vous que je fasse pour vous ?""",
                 + f".{kept_for} Confirm it briefly{in_language or ','} speaking to them in "
                 "the second person" + then)
 
-    @staticmethod
-    def _address_note(message: str) -> str:
+    # La phrase attendue, que la consigne du tutoiement ou du vouvoiement donne en exemple
+    # (_address_note) quand la réponse est en français
+    _ADDRESS_EXAMPLES = {
+        False: "D'accord, je te tutoie désormais.",
+        True: "D'accord, je vous vouvoie désormais.",
+    }
+
+    def _address_note(self, message: str) -> str:
         """
         Consigne du tour pour un message qui ne fait que demander le tutoiement ou le
         vouvoiement (address_request) : « Tutoie-moi désormais. », « Ne me vouvoie
@@ -2599,16 +2605,24 @@ Que voulez-vous que je fasse pour vous ?""",
         « Tutoie-moi désormais » en mémoire, « Vouvoie-moi désormais. » recevait un refus
         (« Je dois continuer à te tutoyer… », 3 fois sur 4) ; « Je vais désormais vous
         vouvoyer » 4 fois sur 4 ainsi.
+
+        La phrase attendue est donnée en exemple, comme la confirmation d'une mémorisation
+        (memorization_confirmation), si la réponse est en français. Sans elle, le modèle
+        écrivait « je vais t'utiliser » (« t' » puis « utiliser », le « using » de la
+        consigne), « je vais t'appeler « tu » », « tu peux me tutoyer », « vous vouvoié » :
+        mêmes requêtes, 30 débuts de réponse tirés par formulation, tutoiement juste 16
+        fois, vouvoiement 12 ; 30 et 30 ainsi. Le verbe nommé (« tutoyer ») : 19 et 14.
         """
         vous = address_request(message) if _KB_AVAILABLE else None
         if vous is None:
             return ""
         form, word = ("vous", "vouvoiement") if vous else ("tu", "tutoiement")
-        return (
-            f"Their message asks you to address them as « {form} » ({word}) from now on; it "
-            "is not a question about them or about you: tell them in one short sentence that "
-            f"you will, already using « {form} », without introducing yourself."
-        )
+        note = (f"Their message asks you to address them as « {form} » ({word}) from now on; it "
+                "is not a question about them or about you: tell them in one short sentence that ")
+        if self._turn_reply_language(message) in (None, "fr"):
+            return note + (f"you will (for example: « {self._ADDRESS_EXAMPLES[vous]} »), "
+                           "without introducing yourself.")
+        return note + f"you will, already using « {form} », without introducing yourself."
 
     def _fixed_memory_answer(self, user_input: str, on_token=None) -> str:
         """
@@ -3070,6 +3084,7 @@ Que voulez-vous que je fasse pour vous ?""",
                 "'comment je m'appelle ?' → 'Tu t'appelles...' followed by the user's name, "
                 "never yours"
             ),
+            "no_name": "'comment je m'appelle ?' → 'Je ne connais pas encore ton nom.'",
         },
         "en": {
             "to_user": "« The user's name is… » → « Your name is… »",
@@ -3117,6 +3132,7 @@ Que voulez-vous que je fasse pour vous ?""",
             "'comment je m'appelle ?' → 'Vous vous appelez...' followed by the user's name, "
             "never yours"
         ),
+        "no_name": "'comment je m'appelle ?' → 'Je ne connais pas encore votre nom.'",
     }
 
     def _knowledge_base_context(self, query: str) -> str:
@@ -3201,6 +3217,10 @@ Que voulez-vous que je fasse pour vous ?""",
                 )
             if about_user:
                 sections.append("About the user:\n" + "\n".join(kb.format_facts(about_user)))
+            # Aucun fait sur lui ne dit son nom, et tous sont en français ou en anglais
+            unnamed = bool(about_user) and not any(
+                kb.gives_their_name(fact) or kb.gives_their_russian_name(fact)
+                or message_language(fact["value"]) for fact in about_user)
             if about_user:
                 user_rule = (
                     f"answer with their facts ({examples['user_answers']}), never "
@@ -3212,11 +3232,18 @@ Que voulez-vous que je fasse pour vous ?""",
                 # ainsi). Seulement si ses faits sont en français ou en anglais, où un nom se
                 # reconnaît : avec « Chiamami Giulia, d'ora in poi », « Come mi chiamo? »
                 # recevait « Non conosco il tuo nome » (2 fois sur 4)
-                if not any(kb.gives_their_name(fact) or kb.gives_their_russian_name(fact)
-                           or message_language(fact["value"]) for fact in about_user):
-                    user_rule += (
-                        " If no fact above gives their name and they ask for it, tell them that "
-                        "you do not know it yet, never give yours."
+                #
+                # La condition passe d'abord, avec un exemple en français (Example 3) : avec
+                # « J'habite à Lyon » seul, la réponse commençait encore par « Je m… » (« Je
+                # m'appelle My_AI ») avec une probabilité de 0,27 après « Je », lue dans celles
+                # du modèle (requête du vrai chat, ses deux dossiers) ; 0,08 la condition d'abord,
+                # 0,001 avec l'exemple en plus. Un nom qui n'est pas reconnu en pâtit : « Moi
+                # c'est Nico », non reconnu, recevait alors « Je ne connais pas ton nom » (« Je »
+                # 0,94, contre 0,5) ; d'où les tournures ajoutées à gives_their_name
+                if unnamed:
+                    user_rule = (
+                        "if no fact above gives their name and they ask for it, tell them that "
+                        "you do not know it yet, never give yours; otherwise " + user_rule
                     )
             else:
                 # Sans fait sur lui, le modèle lui attribuait ses propres
@@ -3300,6 +3327,8 @@ Que voulez-vous que je fasse pour vous ?""",
                     kb.gives_their_name(fact) for fact in about_user):
                 example_3 = self._RUSSIAN_EXAMPLE_3 if russian_name else examples["example_3"]
                 block += f"\n- Example 3: {example_3}"
+            elif unnamed and "no_name" in examples:
+                block += f"\n- Example 3: {examples['no_name']} when no fact above gives their name"
 
         memorized = getattr(self, "_turn_memorized", None)
         if memorized:
