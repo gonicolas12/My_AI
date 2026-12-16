@@ -2583,8 +2583,14 @@ Que voulez-vous que je fasse pour vous ?""",
                 + f".{kept_for} Confirm it briefly{in_language or ','} speaking to them in "
                 "the second person" + then)
 
-    @staticmethod
-    def _address_note(message: str) -> str:
+    # La phrase attendue, que la consigne du tutoiement ou du vouvoiement donne en exemple
+    # (_address_note) quand la réponse est en français
+    _ADDRESS_EXAMPLES = {
+        False: "D'accord, je te tutoie désormais.",
+        True: "D'accord, je vous vouvoie désormais.",
+    }
+
+    def _address_note(self, message: str) -> str:
         """
         Consigne du tour pour un message qui ne fait que demander le tutoiement ou le
         vouvoiement (address_request) : « Tutoie-moi désormais. », « Ne me vouvoie
@@ -2599,16 +2605,24 @@ Que voulez-vous que je fasse pour vous ?""",
         « Tutoie-moi désormais » en mémoire, « Vouvoie-moi désormais. » recevait un refus
         (« Je dois continuer à te tutoyer… », 3 fois sur 4) ; « Je vais désormais vous
         vouvoyer » 4 fois sur 4 ainsi.
+
+        La phrase attendue est donnée en exemple, comme la confirmation d'une mémorisation
+        (memorization_confirmation), si la réponse est en français. Sans elle, le modèle
+        écrivait « je vais t'utiliser » (« t' » puis « utiliser », le « using » de la
+        consigne), « je vais t'appeler « tu » », « tu peux me tutoyer », « vous vouvoié » :
+        mêmes requêtes, 30 débuts de réponse tirés par formulation, tutoiement juste 16
+        fois, vouvoiement 12 ; 30 et 30 ainsi. Le verbe nommé (« tutoyer ») : 19 et 14.
         """
         vous = address_request(message) if _KB_AVAILABLE else None
         if vous is None:
             return ""
         form, word = ("vous", "vouvoiement") if vous else ("tu", "tutoiement")
-        return (
-            f"Their message asks you to address them as « {form} » ({word}) from now on; it "
-            "is not a question about them or about you: tell them in one short sentence that "
-            f"you will, already using « {form} », without introducing yourself."
-        )
+        note = (f"Their message asks you to address them as « {form} » ({word}) from now on; it "
+                "is not a question about them or about you: tell them in one short sentence that ")
+        if self._turn_reply_language(message) in (None, "fr"):
+            return note + (f"you will (for example: « {self._ADDRESS_EXAMPLES[vous]} »), "
+                           "without introducing yourself.")
+        return note + f"you will, already using « {form} », without introducing yourself."
 
     def _fixed_memory_answer(self, user_input: str, on_token=None) -> str:
         """

@@ -711,8 +711,26 @@ def test_a_message_that_only_asks_for_tu_or_vous_is_explained(kb, ollama, messag
         assert "address them as" not in context
     else:
         assert f"Their message asks you to address them as « {form} » (" in context
-        assert f"already using « {form} », without introducing yourself." in context
+        # La phrase attendue en exemple : sans elle, « je vais t'utiliser », « tu peux me
+        # tutoyer », « vous vouvoié »
+        sentence = "je vous vouvoie" if form == "vous" else "je te tutoie"
+        assert f"(for example: « D'accord, {sentence} désormais. »)" in context
         assert context.endswith("\n\nRéponds toujours en français.")
+
+
+def test_the_address_example_is_given_only_for_a_reply_in_french(kb, ollama):
+    """Avec « tu dois toujours me répondre en anglais » en mémoire, la phrase en français
+    pousserait une réponse en français : la consigne reste sans exemple."""
+    kb.add_fact("general", key="tu dois toujours me répondre en anglais",
+                value="tu dois toujours me répondre en anglais")
+    ollama.replies.append("Sure, I will.")
+    engine = _engine(kb)
+
+    engine.process_query_stream("Tutoie-moi désormais.", on_token=lambda _t: None)
+
+    context = _context(ollama.requests[0])
+    assert "already using « tu », without introducing yourself." in context
+    assert "for example" not in context.split("address them as", 1)[1]
 
 
 @pytest.mark.parametrize(
