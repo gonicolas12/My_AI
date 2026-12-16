@@ -7,8 +7,9 @@ flux se termine par {"error": "…"}, sans fragment « done » (commit 0af46ed4,
 lecture écrivent ce texte dans la console, pour que la cause d'un tour vide
 paraisse ; rien ne change pour l'utilisateur : le tour reste vide, et
 l'orchestrateur le refait une fois (test_chat_synthesis.py). Une réponse sans
-outils (generate_stream) dont rien n'a été affiché est refaite une fois aussi
-(test_stream_incomplete.py). Aucun vrai Ollama n'est appelé ici.
+outils (generate_stream) dont rien n'a été affiché est refaite une fois aussi,
+comme une passe de la conversation Code (test_stream_incomplete.py). Aucun vrai
+Ollama n'est appelé ici.
 """
 
 # Les flux testés sont des méthodes privées
@@ -119,11 +120,14 @@ def test_the_plan_and_the_synthesis_print_the_error(sent, capsys):
 
 def test_the_code_conversation_logs_the_error():
     executor = AgenticExecutor(ollama_chat_url="http://127.0.0.1:9/api/chat", model="my_ai")
-    with mock.patch("core.agentic_executor.requests.post", return_value=_ErrorStream()), \
+    with mock.patch("core.agentic_executor.requests.post",
+                    side_effect=[_ErrorStream(), _ErrorStream()]) as post, \
             mock.patch.object(agentic_executor.logger, "warning") as warning:
         text = executor._sync_call_llm_streaming(
             [{"role": "user", "content": "Lis main.py"}], 0, lambda *_args: None,
             threading.Event())
 
-    assert text == ""
-    warning.assert_called_once_with("Erreur d'Ollama dans le flux : %s", ERROR)
+    # La passe est refaite une fois (test_stream_incomplete.py), en vain ici
+    assert text == "" and post.call_count == 2
+    errors = [call for call in warning.call_args_list if call.args[0].startswith("Erreur")]
+    assert errors == [mock.call("Erreur d'Ollama dans le flux : %s", ERROR)] * 2

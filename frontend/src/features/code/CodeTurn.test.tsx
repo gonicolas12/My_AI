@@ -348,6 +348,22 @@ describe('réponse de la page Code', () => {
     expect(screen.getByText('print("vérifié")')).toBeInTheDocument();
   });
 
+  it('passe vidée, le temps d’être refaite après une coupure : pas de bloc, le robot s’anime', () => {
+    const { container } = renderUi(
+      <CodeReply
+        message={{
+          ...REPLY,
+          status: 'streaming',
+          paths: undefined,
+          parts: [REPLY.parts[0]!, REPLY.parts[1]!, { kind: 'text', segment: 1, text: '' }],
+        }}
+        isLast
+      />,
+    );
+    expect(container.querySelectorAll('.md')).toHaveLength(1);
+    expect(screen.getByRole('status')).toBeInTheDocument();
+  });
+
   it('en cours : ni liens ni bouton « Aperçu »', () => {
     renderUi(<CodeReply message={{ ...REPLY, status: 'streaming', paths: undefined }} isLast />);
     expect(screen.queryByRole('link', { name: 'src/app.ts' })).toBeNull();

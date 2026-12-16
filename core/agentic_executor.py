@@ -973,8 +973,38 @@ class AgenticExecutor:
             },
         }
 
+        text, cut = self._read_llm_stream(data, segment_index, on_chunk, stop)
+        if cut and not stop.is_set():
+            # Coupée par Ollama : la même passe, une fois de plus, sur le même
+            # segment. Chaque morceau porte le texte entier de la passe, que le
+            # hub et ses clients (extension, page du téléphone) remettent à sa
+            # place : le texte coupé est d'abord vidé (segment vide, non affiché)
+            logger.warning(
+                "Flux d'Ollama coupé : nouvel essai de la passe (segment %d)", segment_index)
+            _safe_on_chunk(on_chunk, "", segment_index)
+            text, _cut = self._read_llm_stream(data, segment_index, on_chunk, stop)
+        return text
+
+    def _read_llm_stream(
+        self,
+        data: Dict[str, Any],
+        segment_index: int,
+        on_chunk: Callable[..., None],
+        stop: threading.Event,
+    ) -> Tuple[str, bool]:
+        """Lit un flux /api/chat de la boucle : (texte de la passe, coupé).
+
+        Coupé : terminé par Ollama avant « done », sans que la tâche ait été
+        annulée : fin du flux, {"error": …} ou erreur de connexion en cours de
+        lecture. Pour /api/chat, un flux sans « done: true » est incomplet, même
+        en HTTP 200 (documentation d'Ollama, page « Errors ») : llama-server tombé
+        en pleine génération, par exemple. Une erreur avant le flux (Ollama
+        injoignable, réponse HTTP en erreur) n'en est pas une.
+        """
         full_response = ""
         last_chunk_pushed_at = 0.0
+        # Flux commencé (HTTP 200) ; fin voulue (tâche annulée) ; « done »
+        started = cancelled = done = False
 
         try:
             with requests.post(
@@ -986,9 +1016,9 @@ class AgenticExecutor:
                 if resp.status_code != 200:
                     err = f"[Erreur LLM HTTP {resp.status_code}]"
                     logger.error("Ollama HTTP %d: %s", resp.status_code, resp.text[:200])
-                    return err
-                # Fin voulue (tâche annulée) ; « done » ; {"error": …} déjà écrit
-                cancelled = done = errored = False
+                    return err, False
+                started = True
+                errored = False  # {"error": …}, déjà écrit
                 for raw_line in resp.iter_lines():
                     # Tâche annulée : sortir du `with` ferme la connexion, et
                     # Ollama abandonne la génération.
@@ -1027,17 +1057,14 @@ class AgenticExecutor:
                         visible = strip_tool_use_for_display(full_response)
                         _safe_on_chunk(on_chunk, visible, segment_index)
                 if not (done or cancelled or errored):
-                    # Pour /api/chat, un flux sans « done: true » est incomplet,
-                    # même en HTTP 200 (documentation d'Ollama, page « Errors ») :
-                    # llama-server tombé en pleine génération, par exemple
                     logger.warning(
                         "Flux d'Ollama incomplet, sans « done » : %d caractères reçus",
                         len(full_response),
                     )
         except requests.RequestException as exc:
             logger.error("Erreur appel Ollama : %s", exc)
-            return f"[Erreur LLM : {exc}]"
-        return full_response
+            return f"[Erreur LLM : {exc}]", started and not (done or cancelled)
+        return full_response, started and not (done or cancelled)
 
     # ------------------------------------------------------------------
     # Dispatch des tool calls vers l'extension

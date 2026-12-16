@@ -87,7 +87,13 @@ export const CodeReply = memo(function CodeReply({
   const t = useT();
   const locale = useLocale();
   const streaming = message.status === 'streaming';
-  const { parts, paths } = message;
+  const { paths } = message;
+  // Texte vidé d'une passe que le flux d'Ollama a coupée, le temps qu'elle soit
+  // refaite : pas de bloc, comme dans l'extension et sur le téléphone (turn.js)
+  const parts = useMemo(
+    () => message.parts.filter((part) => part.kind === 'tool' || part.text),
+    [message.parts],
+  );
   const texts = parts.filter((part) => part.kind === 'text');
   const last = parts[parts.length - 1];
   // Réponse terminée sans texte en streaming : son texte final

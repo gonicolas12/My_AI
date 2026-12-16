@@ -81,6 +81,16 @@ async def write_a_file(run):
     return "J'écris le fichier.\n\nC'est fait."
 
 
+async def retry_a_cut_pass(run):
+    """Passe coupée par Ollama puis refaite (AgenticExecutor._sync_call_llm_streaming) :
+    son texte est vidé, puis remplacé par celui du nouvel essai."""
+    run["on_chunk"]("Début coupé", 0)
+    run["on_chunk"]("", 0)
+    run["on_chunk"]("Réponse", 0)
+    run["on_chunk"]("Réponse entière.", 0)
+    return "Réponse entière."
+
+
 async def write_forever(run):
     text = ""
     while True:
@@ -199,6 +209,23 @@ def test_phone_message_streams_to_vscode_and_back(hub, loop):
     assert messages[1]["parts"] == [{"kind": "text", "segment": 0, "text": "Bonjour !"}]
     assert messages[1]["status"] == "done"
     assert link.pending == {}
+
+
+def test_a_pass_made_again_replaces_its_cut_text_everywhere(hub, loop):
+    _link, vscode = connect_vscode(hub, loop)
+    phone = subscribe_phone(hub)
+    FakeExecutor.script = retry_a_cut_pass
+
+    hub.send("Salut", "mobile")
+    wait_until(lambda: phone.of("code_done"))
+
+    # Le texte vidé passe aussi : chaque surface le remet à sa place
+    sent = ["Début coupé", "", "Réponse", "Réponse entière."]
+    assert [c["text"] for c in vscode.of("chunk")] == sent
+    assert [c["text"] for c in phone.of("code_chunk")] == sent
+    reply = hub.snapshot()["messages"][1]
+    assert reply["parts"] == [{"kind": "text", "segment": 0, "text": "Réponse entière."}]
+    assert reply["text"] == "Réponse entière."
 
 
 def test_vscode_message_is_acknowledged_to_its_own_extension(hub, loop):
