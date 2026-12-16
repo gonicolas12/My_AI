@@ -6,8 +6,9 @@ flux se termine par {"error": "…"}, sans fragment « done » (commit 0af46ed4,
 « server: ignore completion chunks after a parser error »). Les boucles de
 lecture écrivent ce texte dans la console, pour que la cause d'un tour vide
 paraisse ; rien ne change pour l'utilisateur : le tour reste vide, et
-l'orchestrateur le refait une fois (test_chat_synthesis.py). Aucun vrai Ollama
-n'est appelé ici.
+l'orchestrateur le refait une fois (test_chat_synthesis.py). Une réponse sans
+outils (generate_stream) dont rien n'a été affiché est refaite une fois aussi
+(test_stream_incomplete.py). Aucun vrai Ollama n'est appelé ici.
 """
 
 # Les flux testés sont des méthodes privées
@@ -88,7 +89,8 @@ def test_local_llm_prints_the_error_and_answers_nothing(sent, capsys):
 
     assert answer == "" and llm.conversation_history == []
     assert f"generate_stream : erreur d'Ollama : {ERROR}" in capsys.readouterr().out
-    assert len(sent) == 1
+    # Rien n'a été affiché : la même demande, une fois de plus
+    assert len(sent) == 2 and sent[0] == sent[1]
 
 
 def test_the_orchestrator_turn_stays_empty_and_the_error_is_printed(sent, capsys):

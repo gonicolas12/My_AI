@@ -329,6 +329,18 @@ def _report_incomplete_stream(where: str, received: int, thinking: int = 0) -> N
     print(f"⚠️  [ChatOrchestrator] {where} : flux d'Ollama incomplet, sans « done » : {detail}")
 
 
+def _record_cut_answer(llm: Any, user_input: str, answer: str) -> None:
+    """Range une réponse affichée que le flux d'Ollama a coupée : marquée comme
+    telle dans l'historique du modèle, et montrée « Réponse interrompue »
+    (LocalLLM.record_cut_answer)."""
+    record = getattr(llm, "record_cut_answer", None)
+    if callable(record):
+        record(user_input, answer)
+    else:
+        llm.add_to_history("user", user_input)
+        llm.add_to_history("assistant", answer)
+
+
 # Marqueurs d'hallucination dans la réponse finale
 HALLUCINATION_MARKERS: List[str] = [
     "je n'ai pas accès",
@@ -793,6 +805,9 @@ class ChatOrchestrator:
     # than the context length »), « HTTP 500 »…, None sinon. AIEngine refait alors
     # le tour sans les outils des gros serveurs MCP plutôt que de répondre sans outils
     last_error: Optional[str] = None
+    # Dernier passage de synthèse coupé par Ollama après un début affiché
+    # (_synthesis_pass) : _stream_synthesis la range comme interrompue
+    _synthesis_cut: bool = False
 
     def _record_stream_stats(self, chunk: Dict[str, Any]) -> None:
         """Garde les statistiques du dernier fragment (done) d'un flux."""
@@ -1348,8 +1363,12 @@ class ChatOrchestrator:
                             f"(tour {tour + 1})"
                             f"{' [streamé]' if _content_was_streamed else ''}"
                         )
-                        llm.add_to_history("user", user_input)
-                        llm.add_to_history("assistant", raw_content)
+                        if response_msg.get("cut") and announced_answer is None:
+                            # Coupée par Ollama après un début affiché
+                            _record_cut_answer(llm, user_input, raw_content)
+                        else:
+                            llm.add_to_history("user", user_input)
+                            llm.add_to_history("assistant", raw_content)
                         return raw_content
                 break  # rien à faire, sortir proprement
 
@@ -2244,9 +2263,14 @@ class ChatOrchestrator:
         est plus courte) avant de l'afficher ; False → rien n'est affiché, la
         réponse est seulement accumulée (« held »), à l'appelant de la refaire.
 
+        Flux coupé par Ollama (sans « done » ni arrêt voulu : {"error": …},
+        exception, fin sans « done ») : rien n'en est gardé tant que rien n'est
+        affiché (run() refait alors le tour vide) ; après un début affiché, la
+        réponse reste, avec « cut ».
+
         Returns:
-            {"content": str, "tool_calls": list, "streamed": bool, "held": bool}
-            ou None
+            {"content": str, "tool_calls": list, "streamed": bool, "held": bool,
+            "cut": bool} ou None
         """
         # Active le raisonnement natif uniquement quand le widget peut le recevoir
         # ET que l'appelant l'a explicitement demandé (1er tour ou synthèse).
@@ -2275,7 +2299,8 @@ class ChatOrchestrator:
         buffer_chars = 120  # Seuil avant de décider stream vs accumulation
         thinking_header_sent: bool = False
         thinking_complete_fired: bool = False
-        incomplete: bool = False  # flux terminé sans « done » ni {"error": …}
+        # Flux coupé par Ollama : ni « done » ni arrêt voulu par My_AI
+        cut: bool = False
 
         # 📊 Mesure TTFT (Time To First Token) pour diagnostiquer la latence
         _ttft_start = time.time()
@@ -2378,14 +2403,17 @@ class ChatOrchestrator:
                         self._record_stream_stats(chunk_data)
                         break
                 if not (done or stopped or errored):
-                    incomplete = True
                     _report_incomplete_stream("smart_stream", len(full_content), thinking_chars)
+                cut = not (done or stopped)
 
         except Exception as exc:
             print(f"⚠️  [ChatOrchestrator] smart_stream exception : {exc}")
-            return None
+            if not (buffer_flushed and on_token):
+                return None
+            cut = True  # réponse déjà en partie affichée : elle reste, interrompue
 
-        if incomplete and not (buffer_flushed and on_token):
+        shown = bool(buffer_flushed and on_token)
+        if cut and not shown:
             # Rien n'en est affiché : traité comme un {"error": …}. Le texte
             # coupé n'est ni affiché ni gardé ; sans appel d'outil, le tour est
             # vide et run() le refait une fois (comme après une erreur du
@@ -2406,6 +2434,7 @@ class ChatOrchestrator:
             "tool_calls": tool_calls_collected,
             "streamed": buffer_flushed,
             "held": held,
+            "cut": cut and shown,
         }
 
     def _stream_synthesis(
@@ -2539,8 +2568,12 @@ class ChatOrchestrator:
                 if on_token:
                     on_token(tail)
                 response += tail
-            llm.add_to_history("user", user_input)
-            llm.add_to_history("assistant", response)
+            if self._synthesis_cut:
+                # Coupée par Ollama après un début affiché
+                _record_cut_answer(llm, user_input, response)
+            else:
+                llm.add_to_history("user", user_input)
+                llm.add_to_history("assistant", response)
             print(
                 f"✅ [ChatOrchestrator] Synthèse terminée "
                 f"({len(tool_calls_log)} outil(s), {len(response)} chars)"
@@ -2649,6 +2682,7 @@ class ChatOrchestrator:
             à on_token et le flux a été coupé.
         """
         head_chars = MEMORY_CLAIM_HEAD_CHARS if memory_claims else SYNTHESIS_HEAD_CHARS
+        self._synthesis_cut = False
 
         def validate(text: str) -> Tuple[bool, str]:
             valid, reason = self._validate_response(text, user_input, tool_calls_log)
@@ -2696,6 +2730,7 @@ class ChatOrchestrator:
         thinking_complete_fired: bool = False
         completed: bool = False  # Ollama a signalé la fin du flux
         cut: bool = False  # flux arrêté par le Stop ou par l'UI
+        started: bool = False  # flux commencé (HTTP 200)
 
         def show(text: str) -> bool:
             """Transmet du texte à l'UI ; False si elle demande l'arrêt."""
@@ -2717,6 +2752,7 @@ class ChatOrchestrator:
                     )
                     return "", None
 
+                started = True
                 errored = False
                 thinking_chars = 0
                 for raw_line in resp.iter_lines():
@@ -2784,6 +2820,18 @@ class ChatOrchestrator:
 
         except Exception as exc:
             print(f"⚠️  [ChatOrchestrator] synthesis stream error : {exc}")
+
+        # Flux coupé par Ollama : commencé, puis ni « done » ni arrêt voulu par
+        # My_AI (Stop, UI, séquence d'arrêt, début rejeté) ; {"error": …} et
+        # exception compris
+        ollama_cut = started and not (completed or cut or stopped or rejected)
+        if ollama_cut and not (shown and sent):
+            # Rien n'en est affiché : comme un début rejeté, la synthèse est
+            # refaite à part (_stream_synthesis), plutôt que d'afficher le début
+            # coupé comme une réponse entière
+            return "", "flux d'Ollama coupé"
+        # Coupée après un début affiché : elle reste, rangée comme interrompue
+        self._synthesis_cut = ollama_cut
 
         if shown and sent < len(full_response):
             if completed:

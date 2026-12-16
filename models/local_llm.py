@@ -81,6 +81,12 @@ class LocalLLM:
     # seule pour le service de chat (tokens/s des réponses sans outils, comme
     # ChatOrchestrator.last_stream_stats) : les requêtes n'en dépendent pas.
     last_stream_stats: Optional[Dict[str, Any]] = None
+    # Dernière réponse affichée que le flux d'Ollama a coupée (record_cut_answer),
+    # même horloge : le service de chat la montre « Réponse interrompue »
+    last_cut_at: Optional[float] = None
+    # Suit, dans l'historique du modèle, une réponse affichée que le flux
+    # d'Ollama a coupée : elle n'y passe pas pour complète
+    CUT_ANSWER_NOTE = "\n\n[This answer was cut off before its end.]"
     # Modèles sans réflexion : leur amorce (prime_prompt) part sans « think »
     _prime_think: Dict[str, bool] = {}
     # Contexte du tour resté dans le prompt, devant la question qui l'a reçu
@@ -621,22 +627,69 @@ class LocalLLM:
         if stop:
             data["options"]["stop"] = list(stop)
 
+        # Coupé par Ollama avant tout texte affiché : la même demande, une fois
+        # de plus (rien n'en a été vu). Coupé après : la réponse affichée reste,
+        # rangée comme interrompue (record_cut_answer)
+        full_response, cut, shown = "", False, False
+        for attempt in range(2):
+            full_response, cut = self._read_stream(
+                data, on_token, is_interrupted_callback, on_thinking_token,
+                on_thinking_complete,
+            )
+            shown = bool(full_response) and on_token is not None
+            if not cut or shown or attempt or (
+                    is_interrupted_callback and is_interrupted_callback()):
+                break
+            print("🔁 [LocalLLM] generate_stream : flux coupé avant tout texte → nouvel essai")
+        if cut and not shown:
+            # Comme un {"error": …} : rien d'affiché, rien de gardé
+            full_response = ""
+
+        if full_response:
+            if cut:
+                self.record_cut_answer(history_prompt or prompt, full_response)
+            else:
+                self.add_to_history("user", history_prompt or prompt)
+                self.add_to_history("assistant", full_response)
+        return full_response
+
+    def _read_stream(
+        self,
+        data: Dict[str, Any],
+        on_token: Optional[Callable],
+        is_interrupted_callback: Optional[Callable],
+        on_thinking_token: Optional[Callable],
+        on_thinking_complete: Optional[Callable],
+    ) -> Tuple[str, bool]:
+        """
+        Lit un flux /api/chat de generate_stream : (texte reçu, coupé).
+
+        Coupé : terminé sans « done » ni arrêt voulu par My_AI (Stop, callback
+        qui renvoie False), par un {"error": …}, une exception en cours de
+        lecture ou une fin sans « done ». Pour /api/chat, un flux sans
+        « done: true » est incomplet, même en HTTP 200 (documentation d'Ollama,
+        page « Errors ») : llama-server tombé en pleine génération, par exemple.
+        Une exception avant le flux (Ollama injoignable) n'en est pas une :
+        _resilient_post a déjà réessayé.
+        """
         full_response = ""
-        _thinking_complete_fired = False  # Garantit un seul appel au callback
+        thinking_complete_fired = False  # Garantit un seul appel au callback
 
         # 📊 Mesure TTFT (Time To First Token) pour diagnostiquer la latence
-        _ttft_start = _time.time()
-        _ttft_logged = False
+        ttft_start = _time.time()
+        ttft_logged = False
 
+        # Flux commencé (HTTP 200) ; fin voulue (Stop, callbacks) ; « done »
+        started = stopped = done = False
         try:
             with self._post(
                 self.chat_url, json=data, timeout=self.timeout, stream=True
             ) as resp:
                 if resp.status_code != 200:
                     print(f"⚠️ [LocalLLM] generate_stream HTTP {resp.status_code}")
-                    return ""
-                # Fin voulue (Stop, callbacks) ; « done » ; {"error": …} déjà écrit
-                stopped = done = errored = False
+                    return "", False
+                started = True
+                errored = False  # {"error": …}, déjà écrit
                 thinking_chars = 0
                 for raw_line in resp.iter_lines():
                     if is_interrupted_callback and is_interrupted_callback():
@@ -659,9 +712,9 @@ class LocalLLM:
                     thinking_tok = msg.get("thinking", "")
                     thinking_chars += len(thinking_tok)
                     if thinking_tok and on_thinking_token:
-                        if not _ttft_logged:
-                            _ttft_logged = True
-                            print(f"⏱️  [TTFT] generate_stream : {_time.time() - _ttft_start:.2f}s avant 1er token (thinking)")
+                        if not ttft_logged:
+                            ttft_logged = True
+                            print(f"⏱️  [TTFT] generate_stream : {_time.time() - ttft_start:.2f}s avant 1er token (thinking)")
                         if on_thinking_token(thinking_tok) is False:
                             stopped = True
                             break
@@ -669,11 +722,11 @@ class LocalLLM:
                     # du thinking pour que le widget passe à « Raisonnement ✓ »
                     token = msg.get("content", "")
                     if token:
-                        if not _ttft_logged:
-                            _ttft_logged = True
-                            print(f"⏱️  [TTFT] generate_stream : {_time.time() - _ttft_start:.2f}s avant 1er token")
-                        if not _thinking_complete_fired and on_thinking_complete:
-                            _thinking_complete_fired = True
+                        if not ttft_logged:
+                            ttft_logged = True
+                            print(f"⏱️  [TTFT] generate_stream : {_time.time() - ttft_start:.2f}s avant 1er token")
+                        if not thinking_complete_fired and on_thinking_complete:
+                            thinking_complete_fired = True
                             on_thinking_complete()
                         full_response += token
                         if on_token:
@@ -686,9 +739,6 @@ class LocalLLM:
                         self._record_stream_stats(chunk)
                         break
                 if not (done or stopped or errored):
-                    # Pour /api/chat, un flux sans « done: true » est incomplet,
-                    # même en HTTP 200 (documentation d'Ollama, page « Errors ») :
-                    # llama-server tombé en pleine génération, par exemple
                     detail = f"{len(full_response)} caractères reçus"
                     if thinking_chars:
                         detail += f" ({thinking_chars} de réflexion en plus)"
@@ -696,11 +746,17 @@ class LocalLLM:
                           f"sans « done » : {detail}")
         except Exception as exc:
             print(f"⚠️ [LocalLLM] generate_stream exception: {exc}")
+        return full_response, started and not (done or stopped)
 
-        if full_response:
-            self.add_to_history("user", history_prompt or prompt)
-            self.add_to_history("assistant", full_response)
-        return full_response
+    def record_cut_answer(self, prompt: str, text: str) -> None:
+        """
+        Range une réponse affichée que le flux d'Ollama a coupée : suivie de
+        CUT_ANSWER_NOTE dans l'historique, elle n'y passe pas pour complète, et
+        last_cut_at la fait montrer « Réponse interrompue » par le service de chat.
+        """
+        self.add_to_history("user", prompt)
+        self.add_to_history("assistant", text + self.CUT_ANSWER_NOTE)
+        self.last_cut_at = _time.perf_counter()
 
     def _record_stream_stats(self, chunk: Dict[str, Any]) -> None:
         """Garde les statistiques du dernier fragment (done) d'un flux."""

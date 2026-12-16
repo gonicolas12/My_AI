@@ -37,6 +37,7 @@ class FakeLLM:
         self.conversation_history = []
         self.calls = []
         self.last_stream_stats = None  # relevé de fin de flux (D17)
+        self.last_cut_at = None  # flux coupé par Ollama (LocalLLM.record_cut_answer)
 
     def add_to_history(self, role, content):
         self.conversation_history.append({"role": role, "content": content})
@@ -224,6 +225,8 @@ class FakeEngine:
                 self._chat_orchestrator.last_stream_stats = {
                     "eval_count": step[1], "eval_duration": step[2], "at": time.perf_counter(),
                 }
+            elif kind == "cut":  # flux coupé par Ollama (LocalLLM.record_cut_answer)
+                self.local_ai.local_llm.last_cut_at = time.perf_counter()
             elif kind == "llm_stats":  # réponse sans outils (LocalLLM.generate_stream)
                 self.local_ai.local_llm.last_stream_stats = {
                     "eval_count": step[1], "eval_duration": step[2], "at": time.perf_counter(),
@@ -437,6 +440,43 @@ def test_stop_keeps_the_partial_answer(chat):
     answer = chat.service.snapshot()["messages"][-1]
     assert answer["text"] == "Début" and answer["interrupted"] is True
     assert chat.engine.stream_kwargs["is_interrupted_callback"]() is True
+
+
+def test_an_answer_cut_by_ollama_is_shown_interrupted(chat):
+    """Flux coupé par Ollama après un début affiché (LocalLLM.record_cut_answer) :
+    la réponse reste, montrée « Réponse interrompue » comme après le Stop."""
+    chat.engine.script = [("token", "Début de réponse"), ("cut",)]
+    chat.service.send("Raconte une histoire")
+
+    interrupted = wait_for(chat.events, "assistant.interrupted")[0]["payload"]
+    assert interrupted["text"] == "Début de réponse"
+    answer = chat.service.snapshot()["messages"][-1]
+    assert answer["text"] == "Début de réponse" and answer["interrupted"] is True
+    assert chat.service._history[-1]["cut"] is True  # pylint: disable=protected-access
+    assert not [event for event in chat.events if event["type"] == "assistant.done"]
+
+
+def test_a_cut_from_an_earlier_turn_leaves_the_answer_whole(chat):
+    chat.engine.local_ai.local_llm.last_cut_at = time.perf_counter()
+    done = ask(chat, "Bonjour")
+
+    assert done["text"] == "Réponse à « Bonjour »"
+    answer = chat.service.snapshot()["messages"][-1]
+    assert not answer.get("interrupted")
+
+
+def test_the_realigned_model_history_keeps_a_cut_answer_marked(chat):
+    llm = chat.engine.local_ai.local_llm
+    llm.CUT_ANSWER_NOTE = " [coupée]"
+    chat.engine.script = [("token", "Début"), ("cut",)]
+    chat.service.send("Raconte")
+    wait_for(chat.events, "assistant.interrupted")
+
+    chat.service._rewind_engine_history()  # pylint: disable=protected-access
+    assert llm.conversation_history[-2:] == [
+        {"role": "user", "content": "Raconte"},
+        {"role": "assistant", "content": "Début [coupée]"},
+    ]
 
 
 def test_messages_wait_their_turn_in_the_queue(chat):
@@ -1388,6 +1428,17 @@ def test_mobile_stop_interrupts_its_own_answer(chat):
     wait_for(chat.events, "assistant.interrupted")
     bridge.wait_answered()
     assert bridge.responses == [("relay_3", "Réponse partielle\n\n⚠️ *Réponse interrompue.*")]
+
+
+def test_an_answer_cut_by_ollama_tells_the_mobile_it_was_interrupted(chat):
+    chat.engine.script = [("token", "Réponse partielle"), ("cut",)]
+    bridge = FakeBridge()
+    chat.service.attach_bridge(bridge)
+    bridge.deliver(RelayMessage(text="Question", is_user=True, message_id="relay_5"))
+
+    wait_for(chat.events, "assistant.interrupted")
+    bridge.wait_answered()
+    assert bridge.responses == [("relay_5", "Réponse partielle\n\n⚠️ *Réponse interrompue.*")]
 
 
 def test_mobile_stop_withdraws_its_queued_message_first(chat):
