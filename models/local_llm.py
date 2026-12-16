@@ -635,8 +635,12 @@ class LocalLLM:
                 if resp.status_code != 200:
                     print(f"⚠️ [LocalLLM] generate_stream HTTP {resp.status_code}")
                     return ""
+                # Fin voulue (Stop, callbacks) ; « done » ; {"error": …} déjà écrit
+                stopped = done = errored = False
+                thinking_chars = 0
                 for raw_line in resp.iter_lines():
                     if is_interrupted_callback and is_interrupted_callback():
+                        stopped = True
                         break
                     if not raw_line:
                         continue
@@ -648,15 +652,18 @@ class LocalLLM:
                         # Depuis Ollama 0.40.20, une erreur du parseur termine le flux
                         # par {"error": …}, sans morceau de réponse ni « done »
                         print(f"⚠️ [LocalLLM] generate_stream : erreur d'Ollama : {chunk['error']}")
+                        errored = True
                     msg = chunk.get("message", {})
                     # Thinking natif : Ollama renvoie les tokens de raisonnement
                     # dans message.thinking (champ séparé de message.content)
                     thinking_tok = msg.get("thinking", "")
+                    thinking_chars += len(thinking_tok)
                     if thinking_tok and on_thinking_token:
                         if not _ttft_logged:
                             _ttft_logged = True
                             print(f"⏱️  [TTFT] generate_stream : {_time.time() - _ttft_start:.2f}s avant 1er token (thinking)")
                         if on_thinking_token(thinking_tok) is False:
+                            stopped = True
                             break
                     # Réponse finale : au premier content token, signaler la fin
                     # du thinking pour que le widget passe à « Raisonnement ✓ »
@@ -672,10 +679,21 @@ class LocalLLM:
                         if on_token:
                             result = on_token(token)
                             if result is False:
+                                stopped = True
                                 break
                     if chunk.get("done"):
+                        done = True
                         self._record_stream_stats(chunk)
                         break
+                if not (done or stopped or errored):
+                    # Pour /api/chat, un flux sans « done: true » est incomplet,
+                    # même en HTTP 200 (documentation d'Ollama, page « Errors ») :
+                    # llama-server tombé en pleine génération, par exemple
+                    detail = f"{len(full_response)} caractères reçus"
+                    if thinking_chars:
+                        detail += f" ({thinking_chars} de réflexion en plus)"
+                    print("⚠️ [LocalLLM] generate_stream : flux d'Ollama incomplet, "
+                          f"sans « done » : {detail}")
         except Exception as exc:
             print(f"⚠️ [LocalLLM] generate_stream exception: {exc}")
 

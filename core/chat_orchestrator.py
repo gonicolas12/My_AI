@@ -314,6 +314,21 @@ def _report_stream_error(where: str, chunk: Dict[str, Any]) -> None:
         print(f"⚠️  [ChatOrchestrator] {where} : erreur d'Ollama : {chunk['error']}")
 
 
+def _report_incomplete_stream(where: str, received: int, thinking: int = 0) -> None:
+    """Écrit dans la console un flux d'Ollama terminé sans fragment « done ».
+
+    Pour /api/chat et /api/generate, un flux qui se termine sans « done: true »
+    est incomplet, même en HTTP 200 (documentation d'Ollama, page « Errors »).
+    Cas connu en 0.40.22 : llama-server échoue en pleine génération, et le
+    serveur d'Ollama ne renvoie ni {"error": …} ni « done ». Appelée seulement
+    quand le flux n'a été arrêté ni par My_AI ni par un {"error": …}.
+    """
+    detail = f"{received} caractères reçus"
+    if thinking:
+        detail += f" ({thinking} de réflexion en plus)"
+    print(f"⚠️  [ChatOrchestrator] {where} : flux d'Ollama incomplet, sans « done » : {detail}")
+
+
 # Marqueurs d'hallucination dans la réponse finale
 HALLUCINATION_MARKERS: List[str] = [
     "je n'ai pas accès",
@@ -1811,6 +1826,7 @@ class ChatOrchestrator:
 
         full_content: str = ""
         header_sent = False
+        incomplete = False  # flux terminé sans « done » ni {"error": …}
 
         try:
             with _resilient_post(
@@ -1819,6 +1835,7 @@ class ChatOrchestrator:
                 if resp.status_code != 200:
                     return []
 
+                done = errored = False
                 for raw_line in resp.iter_lines():
                     if not raw_line:
                         continue
@@ -1827,6 +1844,7 @@ class ChatOrchestrator:
                     except json.JSONDecodeError:
                         continue
                     _report_stream_error("plan", chunk)
+                    errored = errored or bool(chunk.get("error"))
 
                     token: str = chunk.get("message", {}).get("content", "")
                     if token:
@@ -1839,7 +1857,11 @@ class ChatOrchestrator:
                             on_thinking_token(token)
 
                     if chunk.get("done"):
+                        done = True
                         break
+                if not done and not errored:
+                    incomplete = True
+                    _report_incomplete_stream("plan", len(full_content))
 
         except Exception as exc:
             print(f"⚠️  [ChatOrchestrator] _generate_plan_stream échoué : {exc}")
@@ -1848,6 +1870,11 @@ class ChatOrchestrator:
         # Terminer le bloc de plan avec un saut de ligne
         if on_thinking_token and full_content:
             on_thinking_token("\n")
+
+        # Plan coupé : sa dernière étape l'est peut-être aussi. Pas de plan,
+        # comme après un {"error": …}
+        if incomplete:
+            return []
 
         # Parser les lignes numérotées
         steps: List[str] = []
@@ -2248,6 +2275,7 @@ class ChatOrchestrator:
         buffer_chars = 120  # Seuil avant de décider stream vs accumulation
         thinking_header_sent: bool = False
         thinking_complete_fired: bool = False
+        incomplete: bool = False  # flux terminé sans « done » ni {"error": …}
 
         # 📊 Mesure TTFT (Time To First Token) pour diagnostiquer la latence
         _ttft_start = time.time()
@@ -2268,8 +2296,12 @@ class ChatOrchestrator:
                                        else f"HTTP {resp.status_code}")
                     return None
 
+                # Fin voulue (Stop, on_token) ; « done » ; {"error": …} déjà écrit
+                stopped = done = errored = False
+                thinking_chars = 0
                 for raw_line in resp.iter_lines():
                     if is_interrupted_callback and is_interrupted_callback():
+                        stopped = True
                         break
                     if not raw_line:
                         continue
@@ -2278,8 +2310,10 @@ class ChatOrchestrator:
                     except json.JSONDecodeError:
                         continue
                     _report_stream_error("smart_stream", chunk_data)
+                    errored = errored or bool(chunk_data.get("error"))
 
                     msg = chunk_data.get("message", {})
+                    thinking_chars += len(msg.get("thinking", ""))
 
                     # ── Raisonnement natif Qwen3.5 (message.thinking) ────
                     thinking_tok: str = msg.get("thinking", "") if native_thinking else ""
@@ -2336,15 +2370,27 @@ class ChatOrchestrator:
                             if on_token:
                                 result = on_token(token)
                                 if result is False:
+                                    stopped = True
                                     break
 
                     if chunk_data.get("done"):
+                        done = True
                         self._record_stream_stats(chunk_data)
                         break
+                if not (done or stopped or errored):
+                    incomplete = True
+                    _report_incomplete_stream("smart_stream", len(full_content), thinking_chars)
 
         except Exception as exc:
             print(f"⚠️  [ChatOrchestrator] smart_stream exception : {exc}")
             return None
+
+        if incomplete and not (buffer_flushed and on_token):
+            # Rien n'en est affiché : traité comme un {"error": …}. Le texte
+            # coupé n'est ni affiché ni gardé ; sans appel d'outil, le tour est
+            # vide et run() le refait une fois (comme après une erreur du
+            # parseur). Un appel d'outil reçu entier reste valable.
+            full_content, content_buffer, held, buffer_flushed = "", "", False, False
 
         # Buffer non flushé et pas de tool calls → flush maintenant
         if content_buffer and not buffer_flushed and not tool_calls_collected and not held:
@@ -2649,6 +2695,7 @@ class ChatOrchestrator:
         thinking_header_sent: bool = False
         thinking_complete_fired: bool = False
         completed: bool = False  # Ollama a signalé la fin du flux
+        cut: bool = False  # flux arrêté par le Stop ou par l'UI
 
         def show(text: str) -> bool:
             """Transmet du texte à l'UI ; False si elle demande l'arrêt."""
@@ -2670,8 +2717,11 @@ class ChatOrchestrator:
                     )
                     return "", None
 
+                errored = False
+                thinking_chars = 0
                 for raw_line in resp.iter_lines():
                     if is_interrupted_callback and is_interrupted_callback():
+                        cut = True
                         break
                     if not raw_line:
                         continue
@@ -2680,8 +2730,10 @@ class ChatOrchestrator:
                     except json.JSONDecodeError:
                         continue
                     _report_stream_error("synthèse", chunk_data)
+                    errored = errored or bool(chunk_data.get("error"))
 
                     msg = chunk_data.get("message", {})
+                    thinking_chars += len(msg.get("thinking", ""))
 
                     # ── Raisonnement natif sur la synthèse ───────────────
                     thinking_tok: str = msg.get("thinking", "") if native_thinking else ""
@@ -2703,6 +2755,7 @@ class ChatOrchestrator:
                             if ready > sent:
                                 chunk, sent = full_response[sent:ready], ready
                                 if not show(chunk):
+                                    cut = True
                                     break
                         elif len(full_response) >= head_chars:
                             valid, reason = validate(full_response)
@@ -2711,6 +2764,7 @@ class ChatOrchestrator:
                                 break  # flux coupé : Ollama cesse de générer
                             shown, sent = True, ready
                             if not show(full_response[:ready]):
+                                cut = True
                                 break
                         if stopped:
                             break  # flux coupé : Ollama cesse de générer
@@ -2724,6 +2778,9 @@ class ChatOrchestrator:
                                 f"{SYNTHESIS_NUM_PREDICT} tokens (réflexion comprise)"
                             )
                         break
+                # Début rejeté ou séquence d'arrêt : coupé par l'orchestrateur
+                if not (completed or cut or stopped or rejected or errored):
+                    _report_incomplete_stream("synthèse", len(full_response), thinking_chars)
 
         except Exception as exc:
             print(f"⚠️  [ChatOrchestrator] synthesis stream error : {exc}")
