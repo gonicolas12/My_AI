@@ -91,10 +91,12 @@ PyMuPDF>=1.24.3,<2; platform_system == "Darwin" and platform_machine == "x86_64"
 PyMuPDF>=1.24.3; platform_system != "Darwin" or platform_machine != "x86_64"
 # Repli sans PyMuPDF. pypdf remplace PyPDF2, arrêté depuis sa 3.0.1 du
 # 31/12/2022 (« Development will continue with pypdf ») : plus aucun correctif.
-# pypdf 7.2.0 corrige trois avis du 26/11/2026 (GHSA-vxwm-8m4v-3m2w,
-# GHSA-q8xc-gmv4-62h9 et GHSA-8228-3pmm-p2wh : un PDF piégé fait gonfler la
-# mémoire), après cinq autres du même genre les 10 et 18/11.
-pypdf>=7.2.0
+# pypdf 7.4.0 corrige GHSA-rvrg-hgq3-7xhv (14/12/2026) : un flux compressé
+# piégé fait gonfler la mémoire pendant l'extraction de texte, ce que fait le
+# repli. Elle garde les correctifs de la 7.3.1 (08/12 : GHSA-q6rc-4jr6-xr5p,
+# CMap, et GHSA-qhwx-25gm-r8w7, destinations nommées) et ceux des 10/11,
+# 18/11 et 26/11, tous du même genre.
+pypdf>=7.4.0
 pdfplumber
 
 # OCR des PDF scannés (modèles ONNX inclus, fonctionne hors ligne)

@@ -224,7 +224,7 @@ python-dotenv>=1.0.0      # Environment variables
 ### Document Processing (Requis)
 ```
 PyMuPDF>=1.24.3          # PDF processing (primaire ; <2 sur Mac Intel, sans wheel 2.x)
-pypdf>=7.2.0             # PDF processing (fallback ; remplace PyPDF2, arrêté en 2022)
+pypdf>=7.4.0             # PDF processing (fallback ; remplace PyPDF2, arrêté en 2022)
 rapidocr>=3.9.2          # OCR des PDF scannés (hors ligne)
 python-docx>=0.8.11      # DOCX processing + génération
 openpyxl>=3.1.0          # Excel files (lecture + génération)
@@ -402,8 +402,8 @@ code --install-extension my-ai-X.Y.Z.vsix --force
 ```
 
 > Node 22 ou plus récent : `@vscode/vsce` 4.1, qui empaquette l'extension, l'exige.
-> Prenez au moins la 22.23.5, la 24.22.3 ou la 26.13.1, versions de sécurité
-> publiées par Node le 11/11/2026.
+> Prenez au moins la 22.24.0, la 24.24.0 ou la 26.15.0, versions de sécurité
+> publiées par Node le 09/12/2026.
 
 > Voir [`vscode_extension/README.md`](../vscode_extension/README.md) (EN) ou [`vscode_extension/README.fr.md`](../vscode_extension/README.fr.md) (FR) pour la documentation complète, la liste exhaustive des outils, et les détails du flux d'approbation.
 
@@ -824,7 +824,7 @@ pip install --upgrade pip
 pip install --upgrade PyMuPDF
 
 # En dernier recours, pypdf sera utilisé en fallback
-pip install "pypdf>=7.2.0"
+pip install "pypdf>=7.4.0"
 ```
 
 ### Problème: Mémoire insuffisante

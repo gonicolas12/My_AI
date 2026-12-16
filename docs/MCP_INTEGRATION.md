@@ -159,6 +159,8 @@ Un serveur ne reçoit que quelques variables de My_AI (`PATH`, `APPDATA`, `USERP
 
 Les exemples `git` et `fetch` demandent [uv](https://docs.astral.sh/uv/) (`uvx`) ; `filesystem` doublonne en partie les outils de fichiers intégrés, qui ont déjà accès à tout le disque.
 
+Le serveur `git` est à ne pointer que vers un dépôt de confiance ; depuis sa version 2026.12.11, le serveur ne se défend plus contre un dépôt hostile. Comme `git` lui-même, il lance les programmes que nomment la configuration et les hooks du dépôt (section « Security model » de son README), et `--repository` ne fait que limiter le dépôt qu'un appel d'outil peut viser.
+
 ## 🌐 Serveurs distants
 
 - **Transport** : Streamable HTTP, celui des serveurs actuels ; SSE pour les anciens (`type: sse`, adresse finissant souvent par `/sse`).
