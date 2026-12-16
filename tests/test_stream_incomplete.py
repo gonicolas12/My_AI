@@ -14,7 +14,9 @@ Pour la réponse affichée, un flux coupé par Ollama (sans « done », par un
   A. redemandé une fois s'il n'en a rien été affiché ;
   B. gardé tel qu'affiché sinon, mais rangé comme interrompu : suivi d'une note dans
      l'historique du modèle, et montré « Réponse interrompue » (test_chat_service.py).
-Rien ne change quand « done » arrive. Aucun vrai Ollama n'est appelé ici.
+Une passe de la conversation Code coupée par Ollama est refaite une fois, sur le même
+segment, dont le texte coupé est d'abord vidé. Rien ne change quand « done » arrive.
+Aucun vrai Ollama n'est appelé ici.
 """
 
 # Les flux testés sont des méthodes privées
@@ -22,9 +24,11 @@ Rien ne change quand « done » arrive. Aucun vrai Ollama n'est appelé ici.
 
 import json
 import threading
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+import requests
 
 from core import agentic_executor, chat_orchestrator
 from core.agentic_executor import AgenticExecutor
@@ -473,37 +477,94 @@ def test_a_synthesis_cut_after_it_is_shown_is_kept_as_interrupted(ollama):
 
 # ── Conversation Code (AgenticExecutor) ──────────────────────────────────────
 
-def _code_turn(lines, stop=None):
+INCOMPLETE_LOG = "Flux d'Ollama incomplet, sans « done » : %d caractères reçus"
+RETRY_LOG = "Flux d'Ollama coupé : nouvel essai de la passe (segment %d)"
+
+
+class _BrokenStream(_Stream):
+    """Connexion coupée en pleine lecture, après les fragments donnés."""
+
+    def iter_lines(self):
+        yield from self.lines
+        raise requests.exceptions.ChunkedEncodingError("Connection broken")
+
+
+class _HttpError(_Stream):
+    """Réponse d'Ollama en erreur, avant tout flux."""
+
+    status_code = 500
+    text = "erreur du serveur"
+
+
+def _code_turn(*streams, stop=None):
+    """Une passe de la conversation Code (segment 3) ; une réponse par requête."""
     executor = AgenticExecutor(ollama_chat_url="http://127.0.0.1:9/api/chat", model="my_ai")
-    with mock.patch("core.agentic_executor.requests.post", return_value=_Stream(lines)), \
+    chunks = []
+    with mock.patch("core.agentic_executor.requests.post", side_effect=list(streams)) as post, \
             mock.patch.object(agentic_executor.logger, "warning") as warning:
         text = executor._sync_call_llm_streaming(
-            [{"role": "user", "content": "Lis main.py"}], 0, lambda *_args: None,
+            [{"role": "user", "content": "Lis main.py"}], 3,
+            lambda chunk, segment: chunks.append((segment, chunk)),
             stop or threading.Event())
-    return text, warning
+    return SimpleNamespace(text=text, posts=post.call_count, chunks=chunks,
+                           warnings=[call.args for call in warning.call_args_list])
 
 
 @pytest.mark.parametrize("lines, received", [(CUT_AFTER_TEXT, len(TEXT)),
                                              (CUT_BEFORE_TEXT, 0)],
                          ids=["après du texte", "sans texte"])
-def test_the_code_conversation_logs_a_stream_cut_without_done(lines, received):
-    _text, warning = _code_turn(lines)
+def test_a_code_pass_cut_without_done_is_made_once_more(lines, received):
+    """La même passe, sur le même segment : son texte coupé est d'abord vidé (un
+    segment vide n'est pas affiché), puis remplacé par celui du nouvel essai."""
+    turn = _code_turn(_Stream(lines), _Stream(WHOLE))
 
-    warning.assert_called_once_with(
-        "Flux d'Ollama incomplet, sans « done » : %d caractères reçus", received)
+    assert turn.text == TEXT and turn.posts == 2
+    assert turn.warnings == [(INCOMPLETE_LOG, received), (RETRY_LOG, 3)]
+    assert {segment for segment, _chunk in turn.chunks} == {3}
+    cleared = turn.chunks.index((3, ""))
+    retried = [chunk for _segment, chunk in turn.chunks[cleared + 1:]]
+    assert retried and all(chunk and TEXT.startswith(chunk) for chunk in retried)
+
+
+@pytest.mark.parametrize("first", [
+    _Stream(_lines(TEXT, error=ERROR)),
+    _BrokenStream(_lines(TEXT)),
+], ids=["{error}", "connexion coupée"])
+def test_a_code_pass_ended_by_ollama_is_made_once_more(first):
+    turn = _code_turn(first, _Stream(WHOLE))
+
+    assert turn.text == TEXT and turn.posts == 2
+    assert (RETRY_LOG, 3) in turn.warnings and (3, "") in turn.chunks
+
+
+def test_a_code_pass_cut_twice_keeps_the_second_text():
+    turn = _code_turn(_Stream(CUT_AFTER_TEXT), _Stream(_lines(TEXT[:20])))
+
+    assert turn.text == TEXT[:20] and turn.posts == 2
+    assert turn.warnings.count((RETRY_LOG, 3)) == 1
+
+
+@pytest.mark.parametrize("first, text", [
+    (requests.exceptions.ConnectionError("Ollama injoignable"),
+     "[Erreur LLM : Ollama injoignable]"),
+    (_HttpError([]), "[Erreur LLM HTTP 500]"),
+], ids=["injoignable", "HTTP 500"])
+def test_a_code_pass_that_never_started_is_not_made_again(first, text):
+    turn = _code_turn(first, _Stream(WHOLE))
+
+    assert turn.text == text and turn.posts == 1 and (RETRY_LOG, 3) not in turn.warnings
 
 
 def test_a_whole_code_turn_is_unchanged():
-    text, warning = _code_turn(WHOLE)
+    turn = _code_turn(_Stream(WHOLE))
 
-    assert text == TEXT
-    warning.assert_not_called()
+    assert turn.text == TEXT and turn.posts == 1
+    assert not turn.warnings and (3, "") not in turn.chunks
 
 
 def test_a_cancelled_code_turn_is_not_reported():
     stop = threading.Event()
     stop.set()
-    text, warning = _code_turn(CUT_AFTER_TEXT, stop)
+    turn = _code_turn(_Stream(CUT_AFTER_TEXT), stop=stop)
 
-    assert text == ""
-    warning.assert_not_called()
+    assert turn.text == "" and turn.posts == 1 and not turn.warnings
