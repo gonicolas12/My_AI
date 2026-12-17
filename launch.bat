@@ -58,12 +58,20 @@ if %errorlevel% neq 0 (
 )
 
 REM Verifier/installer dependances critiques
+REM "python -m pip" : dans le Python qui lance My_AI (pip.exe peut etre celui
+REM d'un autre Python) ; --user hors venv seulement (refuse dans un venv).
+REM "if errorlevel 1" dans le bloc : %errorlevel% y vaudrait encore le code
+REM du test d'import, lu avant l'installation.
 echo [INFO] Verification des dependances...
 python -c "import click, yaml, rich" 2>nul
 if %errorlevel% neq 0 (
     echo [INFO] Installation des dependances critiques...
-    pip install --user click pyyaml rich
-    if %errorlevel% neq 0 (
+    if defined VIRTUAL_ENV (
+        python -m pip install click pyyaml rich
+    ) else (
+        python -m pip install --user click pyyaml rich
+    )
+    if errorlevel 1 (
         echo [ERROR] Echec installation dependances
         pause
         exit /b 1
