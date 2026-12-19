@@ -605,6 +605,8 @@ Fonctionnalités:
 ├─ Multi-workspaces isolés avec identifiants slug
 ├─ Persistance JSON atomique (temp file + rename)
 ├─ État complet : historique, documents, agents, paramètres
+├─ Dossiers de conversations : folders.json (id, nom) et folder_id dans le
+│  metadata.json du workspace ; un dossier supprimé laisse ses workspaces
 ├─ Auto-save configurable (défaut 300s)
 └─ Limite 50 workspaces (configurable)
 ```

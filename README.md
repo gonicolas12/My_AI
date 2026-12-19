@@ -165,7 +165,7 @@ If you notice unexpected behavior or errors after several launches, this script 
 | 🧩 **Skills** | Reusable know-how in the open **SKILL.md** format (name, description saying when to use it, Markdown instructions, optional files). My_AI applies a skill on its own when a request matches it, when you name it, or with `/skill-name`. A **Skills** panel creates, edits, turns on and off, deletes, **imports** (`.md`, `.zip`, `.skill`, also by drag and drop) and **exports** them; in the chat and the Code conversation, My_AI creates, updates and deletes skills when you ask (it asks for your approval before deleting), and the desktop app shows a clickable card under the answer |
 | 🎹 **Command palette** | Ctrl+K: every action of the app from the keyboard |
 | 🧭 **Sidebar** | Conversations, global semantic search across all conversations, project folders, "My requests" (past requests to send again); at the bottom, Settings, auto-read, MCP connectors, Memory, Prompts and Skills |
-| 💼 **Workspaces** | Isolated sessions saved automatically, export to Markdown, HTML and PDF in every language (the **Export** button at the top right of the conversation, left of Help) |
+| 💼 **Workspaces** | Isolated sessions saved automatically, sorted into your own folders (right-click in the sidebar), export to Markdown, HTML and PDF in every language (the **Export** button at the top right of the conversation, left of Help) |
 | 🎓 **RLHF feedback** | 1-5 star rating under each answer, automatic learning from your feedback |
 
 ### 🤖 AI agents

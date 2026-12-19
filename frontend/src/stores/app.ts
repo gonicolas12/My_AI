@@ -5,6 +5,7 @@ import type {
   NotificationLevel,
   RelayStatus,
   SchedulerResult,
+  SessionFolder,
   SessionSummary,
 } from '../lib/events';
 import type { ConnectionState } from '../lib/ws';
@@ -33,6 +34,9 @@ interface AppState {
   tab: Tab;
   sidebarOpen: boolean;
   sessions: SessionSummary[];
+  /** Dossiers de conversations, et ceux qui sont repliés (retenus d'un lancement à l'autre) */
+  sessionFolders: SessionFolder[];
+  closedFolders: string[];
   toasts: Toast[];
   lastScheduled: SchedulerResult | null;
   scheduledToasts: ScheduledToast[];
@@ -47,6 +51,8 @@ export const useApp = create<AppState>()(() => ({
   tab: 'chat',
   sidebarOpen: false,
   sessions: [],
+  sessionFolders: [],
+  closedFolders: [],
   toasts: [],
   lastScheduled: null,
   scheduledToasts: [],

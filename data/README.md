@@ -4,7 +4,7 @@ Données locales de My_AI. L'appli crée tout ce qui s'y trouve, et git l'ignore
 
 | Fichier ou dossier | Contenu |
 |---|---|
-| `workspaces/` | Workspaces : la conversation, les documents, les agents et les réglages de chaque session |
+| `workspaces/` | Workspaces : la conversation, les documents, les agents et les réglages de chaque session ; `folders.json`, les dossiers de conversations |
 | `knowledge_base/` | Faits retenus par la mémoire (`facts.db`, SQLite) |
 | `command_history.db` | Historique des requêtes (« Mes requêtes ») |
 | `prompt_templates.json` | Bibliothèque de prompts et commandes `/` |

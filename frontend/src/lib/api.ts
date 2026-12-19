@@ -27,6 +27,7 @@ import type {
   RunSummary,
   RunView,
   ScriptReview,
+  SessionFolder,
   SessionSummary,
   VoiceInputState,
   VoiceOutputState,
@@ -164,6 +165,8 @@ export interface UiState {
   sidebar_open?: boolean;
   /** Largeur du volet d'aperçu (px) */
   preview_width?: number;
+  /** Dossiers de conversations repliés */
+  closed_folders?: string[];
 }
 
 /** Page d'aperçu du volet de droite (interfaces/desktop/previews.py) */
@@ -669,7 +672,8 @@ export const api = {
       version,
     }),
 
-  sessions: () => request<{ sessions: SessionSummary[] }>('GET', '/api/sessions'),
+  sessions: () =>
+    request<{ sessions: SessionSummary[]; folders: SessionFolder[] }>('GET', '/api/sessions'),
   loadSession: (id: string) =>
     request<{ ok: boolean }>('POST', `/api/sessions/${encodeURIComponent(id)}/load`),
   deleteSession: (id: string) =>
@@ -677,6 +681,16 @@ export const api = {
   /** Nom retenu par le serveur : espaces resserrés, 120 caractères au plus */
   renameSession: (id: string, name: string) =>
     request<{ name: string }>('PUT', `/api/sessions/${encodeURIComponent(id)}/name`, { name }),
+  /** folderId null : hors dossier */
+  moveSession: (id: string, folderId: string | null) =>
+    request<{ ok: boolean }>('PUT', `/api/sessions/${encodeURIComponent(id)}/folder`, {
+      folder_id: folderId,
+    }),
+  createSessionFolder: (name: string) => post<SessionFolder>('/api/session-folders', { name }),
+  renameSessionFolder: (id: string, name: string) =>
+    request<{ name: string }>('PUT', `/api/session-folders/${enc(id)}/name`, { name }),
+  deleteSessionFolder: (id: string) =>
+    request<{ deleted: boolean }>('DELETE', `/api/session-folders/${enc(id)}`),
 
   attachments: () => request<{ attachments: AttachmentView[] }>('GET', '/api/attachments'),
   removeAttachment: (id: string) =>

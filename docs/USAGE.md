@@ -50,9 +50,10 @@ pendant que le moteur calcule.
 - **Onglets Chat et Agents** en haut de la fenêtre ; à droite, dans une conversation, l'**export**
   de cette conversation (Markdown, HTML, PDF) juste à gauche de l'**Aide**
 - **Barre latérale** (Ctrl+B) : nouvelle conversation, page Code et Relay (chacun avec sa pastille
-  d'état), recherche globale dans les conversations, conversations, dossiers du projet, « Mes
-  requêtes » (celles déjà tapées, à renvoyer d'un clic, favoris compris) ; en bas, de gauche à
-  droite : Réglages, lecture automatique, connecteurs MCP, Mémoire, Prompts et Skills
+  d'état), recherche globale dans les conversations, conversations (à ranger dans des
+  dossiers), dossiers du projet, « Mes requêtes » (celles déjà tapées, à renvoyer d'un clic,
+  favoris compris) ; en bas, de gauche à droite : Réglages, lecture automatique, connecteurs
+  MCP, Mémoire, Prompts et Skills
 - **Fil de messages** : colonne de lecture centrée ; vos messages en bulle, les réponses de l'IA
   directement sur le fond
 - **Zone de saisie** en forme de carte : pièces jointes en puces au-dessus du texte, menu
@@ -88,6 +89,7 @@ pendant que le moteur calcule.
 - 🔎 **Recherche globale** — recherche sémantique sur *toutes* vos conversations (barre latérale) ; un clic ouvre la conversation et surligne le passage — voir [CONVERSATION_SEARCH.md](CONVERSATION_SEARCH.md)
 - 🧠 **Mémoire** — voir / éditer / supprimer ce que l'IA sait de vous : faits + entrées vectorielles (bouton **Mémoire** en bas de la barre latérale), et y ajouter des faits ou des documents (PDF, Word, Excel, PowerPoint, code, image, ou un dossier entier glissé sur le panneau) — voir [MEMORY.md](MEMORY.md)
 - 💾 **Sessions** — chaque conversation est enregistrée après chaque réponse et se rouvre au lancement suivant ; au survol de sa ligne dans la barre latérale, le crayon ✏️ la renomme et la corbeille la supprime
+- 🗂️ **Dossiers de conversations** — clic droit dans la barre latérale → **Nouveau dossier**, puis glissez-y vos conversations — voir *Workspaces / Sessions* plus bas
 
 ### Utilisation Typique
 
@@ -1388,6 +1390,11 @@ Organisez vos conversations en espaces de travail isolés :
 - **Sauvegarder** automatiquement toutes les 5 minutes (configurable)
 - **Charger** un workspace précédent pour reprendre le travail
 - **Renommer** une conversation : crayon ✏️ juste à gauche de la corbeille, au survol de sa ligne dans la barre latérale (au clavier, **Tab** depuis la ligne). Le nom devient un champ, déjà sélectionné : **Entrée** ou un clic ailleurs enregistre, **Échap** annule, sans arrêter une réponse en cours. Le nouveau nom vaut partout : liste des conversations, résultats de la recherche globale, provenance dans le panneau Mémoire. La conversation garde sa place et sa date dans la liste
+- **Ranger** les conversations dans des dossiers, au nom de votre choix :
+  - **créer** : clic droit n'importe où dans la barre latérale → **Nouveau dossier** (ou le bouton à droite du titre « Conversations »), tapez le nom, **Entrée** ; **Échap** annule
+  - **déplacer** : glissez la conversation sur le dossier, ou clic droit dessus → **Déplacer vers** (un dossier, ou **Nouveau dossier**). Pour l'en sortir, glissez-la hors des dossiers, ou clic droit → **Retirer du dossier**
+  - un clic sur un dossier le replie ou le déplie (retenu au lancement suivant) ; clic droit dessus pour le **renommer** ou le **supprimer**. Supprimer un dossier garde ses conversations : elles reviennent dans la liste
+  - les dossiers sont rangés par nom, au-dessus des conversations sans dossier ; ils ne s'emboîtent pas, et une conversation est dans un seul dossier à la fois
 - **Supprimer** les workspaces obsolètes
 
 Les workspaces sont sauvegardés dans `data/workspaces/`.

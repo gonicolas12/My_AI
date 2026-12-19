@@ -399,15 +399,26 @@ def app_fixture(tmp_path):
 
 
 def test_ui_state_has_defaults(app):
-    assert app.ui_state() == UI_DEFAULTS == {"sidebar_open": False, "preview_width": 560}
+    assert app.ui_state() == UI_DEFAULTS == {"sidebar_open": False, "preview_width": 560,
+                                             "closed_folders": []}
 
 
 def test_ui_state_keeps_only_known_keys(app, tmp_path):
     saved = app.set_ui_state({"sidebar_open": True, "preview_width": 700, "inconnu": 1})
-    assert saved == {"sidebar_open": True, "preview_width": 700}
+    assert saved == {"sidebar_open": True, "preview_width": 700, "closed_folders": []}
     reloaded = DesktopApp(None, state=DesktopState(tmp_path / ".desktop_state.json"))
-    assert reloaded.ui_state() == {"sidebar_open": True, "preview_width": 700}
+    assert reloaded.ui_state() == {"sidebar_open": True, "preview_width": 700,
+                                   "closed_folders": []}
     assert "inconnu" not in reloaded.state.get("ui")
+
+
+def test_ui_state_remembers_the_closed_conversation_folders(app, tmp_path):
+    app.set_ui_state({"closed_folders": ["d1", "d2"]})
+    reloaded = DesktopApp(None, state=DesktopState(tmp_path / ".desktop_state.json"))
+    assert reloaded.ui_state()["closed_folders"] == ["d1", "d2"]
+    # Tous rouverts : la liste vide s'enregistre aussi
+    assert reloaded.set_ui_state({"closed_folders": []})["closed_folders"] == []
+    assert UI_DEFAULTS["closed_folders"] == []
 
 
 # ── Serveur Vite du mode --dev ──────────────────────────────────────────────

@@ -93,7 +93,7 @@ FOLDER_ATTACHMENT_LIMIT = 20
 
 # Nom d'une session : début de son premier message
 _SESSION_NAME_MAX = 48
-# Nom choisi en renommant une session (champ de la barre latérale)
+# Nom choisi pour une session ou un dossier de conversations (champ de la barre latérale)
 SESSION_RENAME_MAX = 120
 
 # Message de la Mémoire introuvable dans sa session (index de recherche vieilli)
@@ -2345,6 +2345,7 @@ class ChatService:
                 "name": workspace.get("name") or workspace.get("id"),
                 "last_modified": workspace.get("last_modified"),
                 "message_count": workspace.get("message_count", 0),
+                "folder_id": workspace.get("folder_id"),
                 "current": workspace.get("id") == current,
             })
         items.sort(key=lambda item: item.get("last_modified") or "", reverse=True)
@@ -2454,6 +2455,83 @@ class ChatService:
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("Nom de la session %s non mis à jour dans la recherche : %s",
                            session_id, exc)
+
+    # ── Dossiers de conversations ───────────────────────────────────────────
+
+    def list_session_folders(self) -> List[Dict[str, Any]]:
+        """Dossiers de conversations {"id", "name"}, dans l'ordre de leur création."""
+        sessions = self._sessions()
+        return sessions.list_folders() if sessions is not None else []
+
+    def _is_session_folder(self, folder_id: str) -> bool:
+        return any(folder["id"] == folder_id for folder in self.list_session_folders())
+
+    @staticmethod
+    def _folder_name(name: str) -> str:
+        """Nom de dossier retenu : libre, espaces resserrés, 120 caractères au plus."""
+        name = " ".join(str(name or "").split())[:SESSION_RENAME_MAX].rstrip()
+        if not name:
+            raise ChatError(tr("chat.sessionFolderEmptyName"))
+        return name
+
+    def create_session_folder(self, name: str) -> Dict[str, Any]:
+        """Crée un dossier de conversations ; renvoie {"id", "name"}.
+
+        Raises:
+            ChatError: nom vide, dossier non enregistré
+        """
+        name = self._folder_name(name)
+        sessions = self._sessions()
+        folder = sessions.create_folder(name) if sessions is not None else None
+        if folder is None:
+            raise ChatError(tr("chat.sessionFolderNotSaved"))
+        self._emit("sessions.changed")
+        return folder
+
+    def rename_session_folder(self, folder_id: str, name: str) -> str:
+        """Renomme un dossier de conversations ; renvoie le nom retenu.
+
+        Raises:
+            ChatError: nom vide, dossier introuvable ou non enregistré
+        """
+        name = self._folder_name(name)
+        if not self._is_session_folder(folder_id):
+            raise ChatError(tr("chat.sessionFolderNotFound"))
+        if not self._sessions().rename_folder(folder_id, name):
+            raise ChatError(tr("chat.sessionFolderNotSaved"))
+        self._emit("sessions.changed")
+        return name
+
+    def delete_session_folder(self, folder_id: str) -> bool:
+        """Supprime un dossier ; ses conversations sont gardées, hors dossier.
+
+        Raises:
+            ChatError: liste des dossiers non enregistrée
+        """
+        if not self._is_session_folder(folder_id):
+            return False
+        if not self._sessions().delete_folder(folder_id):
+            raise ChatError(tr("chat.sessionFolderNotSaved"))
+        self._emit("sessions.changed")
+        return True
+
+    def move_session(self, session_id: str, folder_id: Optional[str]) -> None:
+        """Range une session dans un dossier, ou l'en sort (folder_id None).
+
+        Permis pendant une réponse, comme le renommage : la sauvegarde qui la
+        termine relit metadata.json, dossier compris.
+
+        Raises:
+            ChatError: session ou dossier introuvable
+        """
+        sessions = self._sessions()
+        if sessions is None or not session_id:
+            raise ChatError(tr("chat.sessionNotFound"))
+        if folder_id is not None and not self._is_session_folder(folder_id):
+            raise ChatError(tr("chat.sessionFolderNotFound"))
+        if not sessions.move_workspace(session_id, folder_id):
+            raise ChatError(tr("chat.sessionNotFound"))
+        self._emit("sessions.changed")
 
     # ── Fichiers, notes, export ─────────────────────────────────────────────
 

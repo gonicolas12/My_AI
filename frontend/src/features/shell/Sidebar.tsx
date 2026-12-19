@@ -1,8 +1,9 @@
 /*
  * Barre latérale, consacrée à la navigation : nouvelle conversation, page
  * Code (conversation de l'extension VS Code), Relay (accès du téléphone et de
- * VS Code), recherche, conversations, dossiers projet, historique. Code et
- * Relay ont chacun leur pastille d'état. En bas, des boutons discrets, de
+ * VS Code), recherche, conversations et leurs dossiers, dossiers projet,
+ * historique ; un clic droit y crée un dossier de conversations. Code et Relay
+ * ont chacun leur pastille d'état. En bas, des boutons discrets, de
  * gauche à droite : Réglages, lecture automatique, Connecteurs MCP, Mémoire,
  * Prompts et Skills. L'export de la conversation est en haut à droite de
  * celle-ci (Header.tsx). Fermée au lancement la première fois, puis retenue
@@ -13,182 +14,37 @@ import {
   BookText,
   Brain,
   CodeXml,
-  MessagesSquare,
+  FolderPlus,
   PanelLeftClose,
-  Pencil,
   Plug,
   Puzzle,
   Radio,
   Settings,
   SquarePen,
-  Trash2,
   Volume2,
   VolumeX,
   type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useEffect } from 'react';
 
-import { Button, IconButton } from '../../components/ui/Button';
-import { Dialog } from '../../components/ui/Dialog';
-import {
-  newConversation,
-  openSession,
-  removeSession,
-  renameSession,
-  toggleSidebar,
-} from '../../lib/actions';
+import { IconButton } from '../../components/ui/Button';
+import { ContextMenu, MenuItem } from '../../components/ui/Menu';
+import { useContextMenu } from '../../components/ui/useContextMenu';
+import { newConversation, toggleSidebar } from '../../lib/actions';
 import { cn } from '../../lib/cn';
-import type { SessionSummary } from '../../lib/events';
 import { type MessageKey, useT } from '../../i18n';
-import { formatDay } from '../../lib/format';
 import { setTab, useApp } from '../../stores/app';
 import { useChat } from '../../stores/chat';
 import { isGenerating } from '../../stores/chatReducer';
 import { useCode } from '../../stores/code';
 import { openPanel, type PanelId, usePanels } from '../../stores/panels';
 import { useRelayStart } from '../../stores/relay';
-import { refreshFolders, useSidebar } from '../../stores/sidebar';
+import { refreshFolders, startNewFolder, useSidebar } from '../../stores/sidebar';
 import { setAutoread, useVoice } from '../../stores/voice';
+import { Conversations } from './sidebar/Conversations';
 import { RELAY_DOT, relayIndicator } from './sidebar/relayIndicator';
 import { SearchBox, SearchResults } from './sidebar/SearchPanel';
 import { FoldersSection, HistorySection } from './sidebar/Sections';
-
-/** Nom d'une conversation renommée : 120 caractères au plus, comme le serveur */
-const SESSION_NAME_MAX = 120;
-
-/** Crayon et corbeille d'une conversation : visibles au survol, ou au clavier dans la ligne */
-const ITEM_ACTION =
-  'flex h-6 w-6 items-center justify-center rounded-sm text-fg-3 opacity-0 transition-opacity duration-150 group-hover/item:opacity-100 group-has-[:focus-visible]/item:opacity-100 hover:bg-hover';
-
-/**
- * Champ de renommage, à la place du nom : Entrée ou un clic ailleurs
- * enregistre, Échap annule. Un nom vide ou inchangé ne part pas au serveur.
- */
-function RenameField({
-  session,
-  onDone,
-}: {
-  session: SessionSummary;
-  onDone: (byKeyboard: boolean) => void;
-}) {
-  const t = useT();
-  const [value, setValue] = useState(session.name);
-  const input = useRef<HTMLInputElement>(null);
-  const finished = useRef(false);
-
-  useEffect(() => {
-    input.current?.focus();
-    input.current?.select();
-  }, []);
-
-  const finish = (save: boolean, byKeyboard: boolean) => {
-    if (finished.current) return;
-    finished.current = true;
-    const name = value.replace(/\s+/g, ' ').trim();
-    if (save && name && name !== session.name) void renameSession(session.id, name);
-    onDone(byKeyboard);
-  };
-
-  return (
-    <input
-      ref={input}
-      value={value}
-      maxLength={SESSION_NAME_MAX}
-      aria-label={t('sidebar.renameLabel')}
-      // Échap annule le renommage, il n'arrête pas la réponse en cours (App.tsx)
-      data-own-escape="true"
-      onChange={(event) => setValue(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          event.preventDefault();
-          finish(true, true);
-        } else if (event.key === 'Escape') {
-          event.preventDefault();
-          finish(false, true);
-        }
-      }}
-      onBlur={() => {
-        // Fenêtre quittée (Alt+Tab) : le champ attend son retour
-        if (document.hasFocus()) finish(true, false);
-      }}
-      className="h-8 w-full rounded-md border border-accent bg-bg px-2.5 text-sm text-fg outline-none"
-    />
-  );
-}
-
-function SessionItem({
-  session,
-  current,
-  onDelete,
-}: {
-  session: SessionSummary;
-  current: boolean;
-  onDelete: (session: SessionSummary) => void;
-}) {
-  const t = useT();
-  const [editing, setEditing] = useState(false);
-  const pencil = useRef<HTMLButtonElement>(null);
-  const refocus = useRef(false);
-
-  // Renommage fini au clavier : le focus revient au crayon
-  useEffect(() => {
-    if (editing || !refocus.current) return;
-    refocus.current = false;
-    pencil.current?.focus();
-  }, [editing]);
-
-  if (editing) {
-    return (
-      <li>
-        <RenameField
-          session={session}
-          onDone={(byKeyboard) => {
-            refocus.current = byKeyboard;
-            setEditing(false);
-          }}
-        />
-      </li>
-    );
-  }
-  return (
-    <li className="group/item relative">
-      <button
-        type="button"
-        onClick={() => void openSession(session.id)}
-        aria-current={current ? 'true' : undefined}
-        className={cn(
-          'flex w-full items-center gap-2 rounded-md py-1.5 ps-2.5 pe-8 text-start text-sm transition-colors duration-150',
-          current ? 'bg-active text-fg' : 'text-fg-2 hover:bg-hover hover:text-fg',
-        )}
-      >
-        <span className="min-w-0 flex-1 truncate">{session.name}</span>
-        {/* Au moins la largeur du crayon : le nom ne passe jamais dessous */}
-        <span className="min-w-6 shrink-0 text-end text-2xs text-fg-3 group-hover/item:opacity-0 group-has-[:focus-visible]/item:opacity-0">
-          {formatDay(session.last_modified)}
-        </span>
-      </button>
-      <div className="absolute end-1.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
-        <button
-          ref={pencil}
-          type="button"
-          aria-label={t('sidebar.renameNamed', { name: session.name })}
-          onClick={() => setEditing(true)}
-          className={cn(ITEM_ACTION, 'hover:text-fg')}
-        >
-          <Pencil size={13} />
-        </button>
-        <button
-          type="button"
-          aria-label={t('sidebar.deleteNamed', { name: session.name })}
-          onClick={() => onDelete(session)}
-          className={cn(ITEM_ACTION, 'hover:text-error')}
-        >
-          <Trash2 size={14} />
-        </button>
-      </div>
-    </li>
-  );
-}
 
 /**
  * Panneaux ouverts depuis le bas de la barre latérale (aussi par la palette
@@ -316,25 +172,28 @@ function AutoreadButton() {
 export function Sidebar() {
   const t = useT();
   const open = useApp((state) => state.sidebarOpen);
-  const sessions = useApp((state) => state.sessions);
-  // Sur la page Code, aucune conversation du chat n'est celle affichée
-  const onCode = useApp((state) => state.tab === 'code');
   const currentId = useChat((state) => state.conversationId);
   const busy = useChat(isGenerating);
   const searching = useSidebar((state) => state.searched !== null);
   const foldersOpen = useSidebar((state) => state.sections.folders);
-  const [toDelete, setToDelete] = useState<SessionSummary | null>(null);
+  const menu = useContextMenu();
 
   // Les dossiers projet sont ceux de la session courante
   useEffect(() => {
     if (foldersOpen) void refreshFolders();
   }, [currentId, foldersOpen]);
 
+  /** Clic droit dans la barre, hors d'une conversation ou d'un dossier, qui ont leur menu */
+  const openMenu = (event: MouseEvent<HTMLElement>) => {
+    if (!(event.target as Element).closest('input')) menu.open(event);
+  };
+
   return (
     <aside
       aria-label={t('sidebar.label')}
       aria-hidden={!open}
       inert={!open}
+      onContextMenu={openMenu}
       className={cn(
         'h-full shrink-0 overflow-hidden border-e bg-bg-2 transition-[width,border-color] duration-200 ease-out',
         open ? 'w-[var(--sidebar-width)] border-line' : 'w-0 border-e-0',
@@ -365,32 +224,7 @@ export function Sidebar() {
         </div>
 
         <div className="mt-3 flex min-h-0 flex-1 flex-col">
-          {searching ? (
-            <SearchResults />
-          ) : (
-            <>
-              <div className="flex items-center gap-2 px-4 text-2xs font-semibold tracking-wide text-fg-3 uppercase">
-                <MessagesSquare size={13} />
-                {t('sidebar.conversations')}
-              </div>
-              {/* L'espace sous le titre est dans la liste (pt-1.5) : l'anneau de focus
-                  de la première ligne y tient, la liste qui défile le couperait sinon */}
-              <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pt-1.5 pb-2">
-                {sessions.length ? (
-                  sessions.map((session) => (
-                    <SessionItem
-                      key={session.id}
-                      session={session}
-                      current={!onCode && session.id === currentId}
-                      onDelete={setToDelete}
-                    />
-                  ))
-                ) : (
-                  <li className="px-2.5 py-1.5 text-sm text-fg-3">{t('sidebar.noConversation')}</li>
-                )}
-              </ul>
-            </>
-          )}
+          {searching ? <SearchResults /> : <Conversations />}
           <div className="space-y-0.5 border-t border-line px-2 py-2">
             <FoldersSection />
             <HistorySection />
@@ -406,30 +240,14 @@ export function Sidebar() {
         </div>
       </div>
 
-      <Dialog
-        open={toDelete !== null}
-        onOpenChange={(value) => {
-          if (!value) setToDelete(null);
-        }}
-        title={t('sidebar.deleteTitle')}
-        description={toDelete ? t('sidebar.deleteDescription', { name: toDelete.name }) : ''}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setToDelete(null)}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              variant="danger"
-              onClick={() => {
-                if (toDelete) void removeSession(toDelete.id);
-                setToDelete(null);
-              }}
-            >
-              {t('common.delete')}
-            </Button>
-          </>
-        }
-      />
+      <ContextMenu {...menu.props} label={t('sidebar.label')}>
+        <MenuItem
+          icon={<FolderPlus size={15} />}
+          onSelect={() => menu.afterClose(() => startNewFolder())}
+        >
+          {t('sidebar.chatFolder.new')}
+        </MenuItem>
+      </ContextMenu>
     </aside>
   );
 }

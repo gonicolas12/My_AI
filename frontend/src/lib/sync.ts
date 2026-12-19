@@ -58,7 +58,7 @@ export function refreshSessions(delay = 250): void {
     sessionsTimer = null;
     api
       .sessions()
-      .then(({ sessions }) => useApp.setState({ sessions }))
+      .then(({ sessions, folders }) => useApp.setState({ sessions, sessionFolders: folders }))
       .catch(() => undefined);
   }, delay);
 }

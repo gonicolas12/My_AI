@@ -231,6 +231,57 @@ def test_sessions_over_rest(desktop):
     assert desktop.client.get("/api/conversations/autre", headers=AUTH).status_code == 404
 
 
+def test_sessions_are_filed_in_folders_over_rest(desktop):
+    """Dossiers de conversations : créer, ranger, renommer, sortir, supprimer."""
+    desktop.client.post("/api/conversation/send", json={"text": "Question A"}, headers=AUTH)
+    wait_for(desktop.events, "assistant.done")
+
+    def listing():
+        return desktop.client.get("/api/sessions", headers=AUTH).json()
+
+    before = listing()
+    assert before["folders"] == [] and before["sessions"][0]["folder_id"] is None
+    session_url = f"/api/sessions/{before['sessions'][0]['id']}/folder"
+
+    created = desktop.client.post("/api/session-folders", json={"name": "  Études   2026 "},
+                                  headers=AUTH)
+    assert created.status_code == 200
+    folder = created.json()
+    assert folder["name"] == "Études 2026" and listing()["folders"] == [folder]
+
+    moved = desktop.client.put(session_url, json={"folder_id": folder["id"]}, headers=AUTH)
+    assert moved.status_code == 200 and moved.json() == {"ok": True}
+    assert listing()["sessions"][0]["folder_id"] == folder["id"]
+
+    folder_url = f"/api/session-folders/{folder['id']}"
+    renamed = desktop.client.put(f"{folder_url}/name", json={"name": "Cours"}, headers=AUTH)
+    assert renamed.json() == {"name": "Cours"}
+    assert listing()["folders"] == [{"id": folder["id"], "name": "Cours"}]
+
+    out = desktop.client.put(session_url, json={"folder_id": None}, headers=AUTH)
+    assert out.status_code == 200 and listing()["sessions"][0]["folder_id"] is None
+
+    # Refus : nom vide, dossier ou conversation inconnus, dossier absent du message
+    empty = desktop.client.post("/api/session-folders", json={"name": " "}, headers=AUTH)
+    assert empty.status_code == 409
+    assert empty.json()["detail"] == "Le nom du dossier ne peut pas être vide."
+    for url, body, detail in (
+            (session_url, {"folder_id": "inconnu"}, "Dossier introuvable."),
+            ("/api/sessions/inconnue/folder", {"folder_id": None}, "Conversation introuvable."),
+            ("/api/session-folders/inconnu/name", {"name": "Nom"}, "Dossier introuvable.")):
+        refused = desktop.client.put(url, json=body, headers=AUTH)
+        assert refused.status_code == 409 and refused.json()["detail"] == detail
+    assert desktop.client.put(session_url, json={}, headers=AUTH).status_code == 422
+
+    # Supprimer le dossier garde la conversation
+    desktop.client.put(session_url, json={"folder_id": folder["id"]}, headers=AUTH)
+    assert desktop.client.delete(folder_url, headers=AUTH).json() == {"deleted": True}
+    assert desktop.client.delete(folder_url, headers=AUTH).json() == {"deleted": False}
+    after = listing()
+    assert after["folders"] == [] and after["sessions"][0]["folder_id"] is None
+    assert after["sessions"][0]["name"] == "Question A"
+
+
 def test_sessions_are_renamed_over_rest(desktop):
     desktop.client.post("/api/conversation/send", json={"text": "Question A"}, headers=AUTH)
     wait_for(desktop.events, "assistant.done")

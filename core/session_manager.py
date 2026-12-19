@@ -16,6 +16,9 @@ from utils.logger import setup_logger
 
 logger = setup_logger("session_manager")
 
+# Dossiers de conversations : leur liste, a cote des dossiers des workspaces
+_FOLDERS_FILE = "folders.json"
+
 
 def _slugify(text: str) -> str:
     """
@@ -266,7 +269,8 @@ class SessionManager:
 
         Returns:
             Liste de dictionnaires contenant id, name, description,
-            last_modified et message_count pour chaque workspace
+            last_modified, message_count et folder_id (dossier de
+            conversations, None hors dossier) pour chaque workspace
         """
         workspaces: List[dict] = []
 
@@ -294,9 +298,16 @@ class SessionManager:
                         "description": metadata.get("description", ""),
                         "last_modified": metadata.get("last_modified", ""),
                         "message_count": metadata.get("message_count", 0),
+                        "folder_id": metadata.get("folder_id"),
                     }
                 )
 
+            # Dossier supprime : ses conversations reviennent dans la liste
+            known = {folder["id"] for folder in self._read_folders() or []}
+
+        for workspace in workspaces:
+            if workspace["folder_id"] not in known:
+                workspace["folder_id"] = None
         workspaces.sort(key=lambda w: w["last_modified"], reverse=True)
         return workspaces
 
@@ -400,6 +411,156 @@ class SessionManager:
                 workspace_id,
                 exc,
             )
+            return False
+
+    # ------------------------------------------------------------------
+    # Dossiers de conversations
+    # ------------------------------------------------------------------
+    # Un dossier n'est qu'un nom et un identifiant (folders.json) : rien ne
+    # bouge sur le disque quand une conversation y entre, seul le folder_id de
+    # son metadata.json change. Son identifiant, son index de recherche et ses
+    # dossiers projet restent donc les memes.
+
+    def list_folders(self) -> List[dict]:
+        """
+        Dossiers de conversations, dans l'ordre de leur creation.
+
+        Returns:
+            Liste de dictionnaires {"id", "name"}
+        """
+        with self._lock:
+            return self._read_folders() or []
+
+    def create_folder(self, name: str) -> Optional[dict]:
+        """
+        Cree un dossier de conversations ; deux dossiers peuvent porter le meme nom.
+
+        Args:
+            name: Nom du dossier, libre
+
+        Returns:
+            Le dossier cree {"id", "name"}, ou None si l'ecriture a echoue
+
+        Raises:
+            ValueError: Si le nom est vide
+        """
+        if not name or not name.strip():
+            raise ValueError("Le nom du dossier ne peut pas etre vide")
+        folder = {"id": uuid.uuid4().hex, "name": name.strip()}
+        with self._lock:
+            folders = self._read_folders()
+            if folders is None or not self._write_folders([*folders, folder]):
+                return None
+        logger.info("Dossier de conversations cree: '%s'", folder["name"])
+        return folder
+
+    def rename_folder(self, folder_id: str, new_name: str) -> bool:
+        """
+        Renomme un dossier de conversations.
+
+        Args:
+            folder_id: Identifiant du dossier
+            new_name: Nouveau nom, libre
+
+        Returns:
+            True si le renommage a reussi, False si le dossier est introuvable
+            ou l'ecriture impossible
+
+        Raises:
+            ValueError: Si le nouveau nom est vide
+        """
+        if not new_name or not new_name.strip():
+            raise ValueError("Le nom du dossier ne peut pas etre vide")
+        with self._lock:
+            folders = self._read_folders() or []
+            folder = next((item for item in folders if item["id"] == folder_id), None)
+            if folder is None:
+                return False
+            folder["name"] = new_name.strip()
+            return self._write_folders(folders)
+
+    def delete_folder(self, folder_id: str) -> bool:
+        """
+        Supprime un dossier ; ses conversations sont gardees, hors dossier.
+
+        Leur folder_id ne designe plus rien et list_workspaces l'ignore : un
+        arret en cours de route ne peut laisser aucune conversation cachee.
+
+        Args:
+            folder_id: Identifiant du dossier
+
+        Returns:
+            True si le dossier a ete supprime, False sinon
+        """
+        with self._lock:
+            folders = self._read_folders() or []
+            kept = [item for item in folders if item["id"] != folder_id]
+            if len(kept) == len(folders):
+                return False
+            return self._write_folders(kept)
+
+    def move_workspace(self, workspace_id: str, folder_id: Optional[str]) -> bool:
+        """
+        Range un workspace dans un dossier de conversations, ou l'en sort.
+
+        La date de modification ne bouge pas : ranger une conversation ne la
+        modifie pas. save_workspace garde le folder_id, qu'il relit avec le
+        reste de metadata.json.
+
+        Args:
+            workspace_id: Identifiant du workspace
+            folder_id: Dossier d'arrivee, None pour le sortir de son dossier
+
+        Returns:
+            True si le workspace est range, False si le workspace ou le dossier
+            est introuvable, ou l'ecriture impossible
+        """
+        workspace_path = self._workspace_path(workspace_id)
+        if workspace_path is None or not workspace_path.is_dir():
+            return False
+        try:
+            with self._lock:
+                if folder_id is not None and not any(
+                        item["id"] == folder_id for item in self._read_folders() or []):
+                    return False
+                metadata = self._read_json(workspace_path / "metadata.json")
+                if metadata is None:
+                    return False
+                if folder_id is None:
+                    metadata.pop("folder_id", None)
+                else:
+                    metadata["folder_id"] = folder_id
+                self._write_json(workspace_path / "metadata.json", metadata)
+            return True
+        except OSError as exc:
+            logger.error("Workspace '%s' non deplace: %s", workspace_id, exc)
+            return False
+
+    def _read_folders(self) -> Optional[List[dict]]:
+        """
+        Liste des dossiers (verrou tenu) ; [] sans fichier, None s'il est illisible.
+
+        None n'est pas une liste vide : create_folder refuse alors d'ecrire, au
+        lieu de remplacer tous les dossiers par le nouveau.
+        """
+        path = self._workspaces_dir / _FOLDERS_FILE
+        if not path.is_file():
+            return []
+        data = self._read_json(path)
+        folders = data.get("folders") if isinstance(data, dict) else None
+        if not isinstance(folders, list):
+            return None
+        return [{"id": item["id"], "name": item["name"]} for item in folders
+                if isinstance(item, dict) and isinstance(item.get("id"), str)
+                and isinstance(item.get("name"), str)]
+
+    def _write_folders(self, folders: List[dict]) -> bool:
+        """Enregistre la liste des dossiers (verrou tenu) ; False en cas d'echec."""
+        try:
+            self._write_json(self._workspaces_dir / _FOLDERS_FILE, {"folders": folders})
+            return True
+        except OSError as exc:
+            logger.error("Dossiers de conversations non enregistres: %s", exc)
             return False
 
     def get_current_workspace(self) -> Optional[str]:

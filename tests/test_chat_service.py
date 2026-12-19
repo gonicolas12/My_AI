@@ -1322,6 +1322,28 @@ def test_a_session_renamed_during_an_answer_keeps_its_new_name(chat):
     assert texts(chat.service.snapshot())[-1] == "En cours"
 
 
+def test_a_session_filed_during_an_answer_stays_in_its_folder(chat):
+    """La sauvegarde de fin de réponse garde le dossier choisi entre-temps."""
+    ask(chat, "Question A")
+    session_id = chat.service.session_id
+    folder = chat.service.create_session_folder("Travail")
+    gate = threading.Event()
+    chat.engine.script = [("token", "En cours"), ("wait", gate)]
+    chat.service.send("Question B")
+    wait_for(chat.events, "assistant.start", 2)
+    assert chat.service.busy
+
+    changes = len([e for e in chat.events if e["type"] == "sessions.changed"])
+    chat.service.move_session(session_id, folder["id"])
+    assert len([e for e in chat.events if e["type"] == "sessions.changed"]) == changes + 1
+    gate.set()
+    wait_for(chat.events, "assistant.done", 2)
+    settle(chat)
+
+    item = chat.service.list_sessions()[0]
+    assert (item["id"], item["folder_id"], item["message_count"]) == (session_id, folder["id"], 4)
+
+
 def test_rename_reaches_the_search_index(chat):
     ask(chat, "Question A")
     session_id = chat.service.session_id

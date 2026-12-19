@@ -122,6 +122,8 @@ class UiStateBody(BaseModel):
     sidebar_open: Optional[bool] = None
     # Volet d'aperçu : de 320 à 1200 px, comme dans Tk
     preview_width: Optional[int] = Field(default=None, ge=320, le=1200)
+    # Dossiers de conversations repliés (les autres sont ouverts)
+    closed_folders: Optional[List[str]] = None
 
 
 class RatingBody(BaseModel):
@@ -134,6 +136,18 @@ class SessionNameBody(BaseModel):
     """PUT /api/sessions/{session_id}/name : nouveau nom d'une conversation."""
 
     name: str
+
+
+class SessionFolderBody(BaseModel):
+    """POST /api/session-folders, PUT /api/session-folders/{folder_id}/name."""
+
+    name: str
+
+
+class SessionMoveBody(BaseModel):
+    """PUT /api/sessions/{session_id}/folder : dossier d'arrivée, null pour en sortir."""
+
+    folder_id: Optional[str]
 
 
 class DesktopServer:
@@ -364,7 +378,10 @@ def create_app(app: "DesktopApp", server: DesktopServer) -> FastAPI:
 
     @api.get("/api/sessions")
     async def sessions():
-        return {"sessions": await call(chat().list_sessions)}
+        # Les dossiers lus après : celui d'une conversation est dans la même réponse
+        service = chat()
+        items = await call(service.list_sessions)
+        return {"sessions": items, "folders": await call(service.list_session_folders)}
 
     @api.post("/api/sessions/{session_id}/load")
     async def load_session(session_id: str):
@@ -378,6 +395,25 @@ def create_app(app: "DesktopApp", server: DesktopServer) -> FastAPI:
     @api.put("/api/sessions/{session_id}/name")
     async def rename_session(session_id: str, body: SessionNameBody):
         return {"name": await call(chat().rename_session, session_id, body.name)}
+
+    # Dossiers de conversations ; /api/folders, ce sont les dossiers projet
+
+    @api.put("/api/sessions/{session_id}/folder")
+    async def move_session(session_id: str, body: SessionMoveBody):
+        await call(chat().move_session, session_id, body.folder_id)
+        return {"ok": True}
+
+    @api.post("/api/session-folders")
+    async def create_session_folder(body: SessionFolderBody):
+        return await call(chat().create_session_folder, body.name)
+
+    @api.put("/api/session-folders/{folder_id}/name")
+    async def rename_session_folder(folder_id: str, body: SessionFolderBody):
+        return {"name": await call(chat().rename_session_folder, folder_id, body.name)}
+
+    @api.delete("/api/session-folders/{folder_id}")
+    async def delete_session_folder(folder_id: str):
+        return {"deleted": await call(chat().delete_session_folder, folder_id)}
 
     # ── Pièces jointes ──────────────────────────────────────────────────────
 

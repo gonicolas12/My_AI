@@ -291,7 +291,15 @@ export interface SessionSummary {
   name: string;
   last_modified: string | null;
   message_count: number;
+  /** Dossier de conversations (null : hors dossier) */
+  folder_id: string | null;
   current: boolean;
+}
+
+/** Dossier de conversations de la barre latérale ; les dossiers projet sont des FolderView */
+export interface SessionFolder {
+  id: string;
+  name: string;
 }
 
 // ── Application ────────────────────────────────────────────────────────────
