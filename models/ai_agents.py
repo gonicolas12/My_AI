@@ -12,6 +12,7 @@ from models.internet_search import EnhancedInternetSearchEngine, clean_query
 from utils.citations import SOURCES_STOP, sources_block, sources_tail
 from core.i18n import tr
 from core.modelfile import with_today
+from core.time_of_day import turn_time_note
 from core.language_detector import reply_instruction
 
 # ── Modèle par défaut (lu depuis config.yaml → llm.local.default_model) ────────────
@@ -236,6 +237,11 @@ class AIAgent:
             prompt_parts.append("\nRECENT HISTORY:")
             for i, task_record in enumerate(recent_tasks, 1):
                 prompt_parts.append(f"{i}. {task_record['task'][:100]}...")
+
+        # L'heure du PC, pour une tâche qui en dépend
+        clock = turn_time_note(task)
+        if clock:
+            prompt_parts.append(f"\n{clock}")
 
         prompt_parts.append(f"\n({reply_instruction(task, language)})")
         return "\n".join(prompt_parts)

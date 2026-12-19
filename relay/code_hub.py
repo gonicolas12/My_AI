@@ -69,6 +69,7 @@ from core.skill_tools import expand_command as expand_skill_command
 from core.skill_tools import prompt_block as skills_prompt_block
 from core.skill_tools import topic_block as skills_topic_block
 from core.skills import MODEL_TEXT_MAX, SkillError
+from core.time_of_day import turn_time_note
 from relay.code_links import conversation_files, reply_links, workspace_roots
 from utils.logger import setup_logger
 
@@ -783,6 +784,11 @@ class CodeHub:
                                  if part)
         if skills.named:
             prompt = f"{prompt}\n\n{skills.named}" if prompt else skills.named
+        # L'heure du PC, pour un message qui en dépend : avec lui dans l'historique, que
+        # cette conversation ne fait qu'allonger
+        clock = turn_time_note(text)
+        if clock:
+            prompt = f"{prompt}\n\n{clock}"
         if note:
             prompt = f"{prompt}\n\n{note}" if prompt else note
         history = self._prepare_history(run.link, config, memory, roots, facts,

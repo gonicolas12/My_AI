@@ -52,6 +52,7 @@ from . import mcp_routing, mcp_servers
 from .mcp_client import MCPManager, interruptible
 from .passage_embeddings import similarities as passage_similarities
 from .modelfile import drop_tools_section, with_modelfile
+from .time_of_day import turn_time_note
 from .platform_paths import PATH_EXAMPLES
 from .validation import validate_input
 
@@ -3889,6 +3890,9 @@ Que voulez-vous que je fasse pour vous ?""",
                 f"{self._default_lang_instruction()} "
                 "If you use a tool, sum up the results in a clear answer."
             ) + self._answer_context(query)
+            clock = turn_time_note(query)
+            if clock:
+                system_prompt += f"\n\n{clock}"
 
             # Ajouter le contexte des documents chargés si disponible
             full_context = self._prepare_context(query, context)
@@ -4663,8 +4667,11 @@ Que voulez-vous que je fasse pour vous ?""",
             # ce message (mcp_routing) ; mcp_note : un service nommé indisponible
             tools, mcp_note = self._offered_tools(user_input)
             # Consigne propre au tour : un service indisponible, puis une demande de
-            # tutoiement ou de vouvoiement seule dans son message (_address_note)
-            call_note = "\n\n".join(filter(None, (mcp_note, self._address_note(user_input))))
+            # tutoiement ou de vouvoiement seule dans son message (_address_note), et
+            # l'heure du PC pour un message qui en dépend (core/time_of_day.py)
+            clock = "" if self._turn_alone() else turn_time_note(user_input)
+            call_note = "\n\n".join(
+                filter(None, (mcp_note, self._address_note(user_input), clock)))
             if self._turn_alone():
                 # Rien d'autre à faire que confirmer : sans outils, une seule
                 # génération (le modèle « vérifiait » sinon la mémoire avec
@@ -4680,6 +4687,8 @@ Que voulez-vous que je fasse pour vous ?""",
             # pour sa synthèse de repli
             blocks = self._answer_blocks(user_input)
             answer_context = self._answer_context(user_input, blocks)
+            if clock:
+                answer_context += f"\n\n{clock}"
 
             # Contenu des documents chargés
             documents_injected = False
@@ -4779,7 +4788,9 @@ Que voulez-vous que je fasse pour vous ?""",
                 history_response = llm.generate_stream(
                     prompt=effective_input,
                     system_prompt=drop_tools_section(system_prompt),
-                    context=self._turn_context(blocks, doc_sections, history_note, reply_code),
+                    context=self._turn_context(
+                        blocks, doc_sections, "\n\n".join(filter(None, (history_note, clock))),
+                        reply_code),
                     on_token=on_token,
                     is_interrupted_callback=is_interrupted_callback,
                 )
