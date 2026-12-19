@@ -165,7 +165,7 @@ Si vous observez des comportements inattendus ou des erreurs après plusieurs la
 | 🧩 **Skills** | Savoir-faire réutilisables au format ouvert **SKILL.md** (nom, description qui dit quand s'en servir, instructions en Markdown, fichiers éventuels). My_AI applique un skill de lui-même quand une demande y correspond, quand vous le nommez, ou par `/nom-du-skill`. Un panneau **Skills** les crée, les modifie, les active ou les coupe, les supprime, les **importe** (`.md`, `.zip`, `.skill`, aussi par glisser-déposer) et les **exporte** ; dans le chat et la conversation Code, My_AI crée, modifie et supprime des skills quand vous le demandez (il demande votre accord avant de supprimer), et la fenêtre en montre une carte cliquable sous la réponse |
 | 🎹 **Palette de commandes** | Ctrl+K : toutes les actions de l'appli au clavier |
 | 🧭 **Barre latérale** | Conversations, recherche sémantique globale sur toutes les conversations, dossiers du projet, « Mes requêtes » (celles déjà tapées, à renvoyer) ; en bas, Réglages, lecture automatique, connecteurs MCP, Mémoire, Prompts et Skills |
-| 💼 **Multi-workspaces** | Sessions isolées avec sauvegarde automatique, export Markdown, HTML et PDF dans toutes les langues (bouton **Exporter** en haut à droite de la conversation, à gauche de l'Aide) |
+| 💼 **Multi-workspaces** | Sessions isolées avec sauvegarde automatique, à ranger dans vos dossiers (clic droit dans la barre latérale), export Markdown, HTML et PDF dans toutes les langues (bouton **Exporter** en haut à droite de la conversation, à gauche de l'Aide) |
 | 🎓 **Feedback RLHF** | Notation 1-5 étoiles sous chaque réponse, apprentissage automatique depuis vos retours |
 
 ### 🤖 Agents IA

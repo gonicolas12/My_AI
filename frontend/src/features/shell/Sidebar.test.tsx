@@ -1,12 +1,13 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '../../components/ui/Tooltip';
-import type { SessionSummary } from '../../lib/events';
+import type { SessionFolder, SessionSummary } from '../../lib/events';
 import { useApp } from '../../stores/app';
 import { usePanels } from '../../stores/panels';
 import { useRelayStart } from '../../stores/relay';
+import { useSidebar } from '../../stores/sidebar';
 import { Sidebar } from './Sidebar';
 
 const actions = vi.hoisted(() => ({
@@ -17,6 +18,11 @@ const actions = vi.hoisted(() => ({
   toggleSidebar: vi.fn(),
   setSidebarOpen: vi.fn(),
   exportConversation: vi.fn(() => Promise.resolve()),
+  createSessionFolder: vi.fn(() => Promise.resolve(true)),
+  moveSession: vi.fn(() => Promise.resolve(true)),
+  renameSessionFolder: vi.fn(() => Promise.resolve(true)),
+  removeSessionFolder: vi.fn(() => Promise.resolve()),
+  toggleSessionFolder: vi.fn(),
 }));
 vi.mock('../../lib/actions', () => actions);
 
@@ -26,6 +32,7 @@ const SESSIONS: SessionSummary[] = [
     name: 'Question A',
     last_modified: '2026-11-12T09:00:00',
     message_count: 2,
+    folder_id: null,
     current: true,
   },
   {
@@ -33,6 +40,7 @@ const SESSIONS: SessionSummary[] = [
     name: 'Recette de tarte',
     last_modified: '2026-11-10T18:00:00',
     message_count: 4,
+    folder_id: null,
     current: false,
   },
 ];
@@ -136,6 +144,210 @@ describe('renommer une conversation', () => {
     await user.keyboard('Tarte aux pommes{Enter}');
     expect(actions.renameSession).toHaveBeenCalledWith('s2', 'Tarte aux pommes');
     expect(actions.openSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('dossiers de conversations', () => {
+  const FOLDERS: SessionFolder[] = [
+    { id: 'd2', name: 'Travail' },
+    { id: 'd1', name: 'cuisine' },
+  ];
+  const NEW_FIELD = 'Nom du dossier';
+  const newField = () => screen.findByRole('textbox', { name: NEW_FIELD });
+  const folderRow = (name: string) =>
+    screen.getByRole('button', { name: new RegExp(`^${name}`), expanded: true });
+  const sessionRow = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}`) });
+
+  /** « Recette de tarte » dans « cuisine », « Question A » hors dossier */
+  function renderFolders() {
+    const view = renderSidebar();
+    act(() =>
+      useApp.setState({
+        sessions: [SESSIONS[0]!, { ...SESSIONS[1]!, folder_id: 'd1' }],
+        sessionFolders: FOLDERS,
+      }),
+    );
+    return view;
+  }
+
+  afterEach(() => {
+    useApp.setState({ sessionFolders: [], closedFolders: [] });
+    useSidebar.setState({ newFolder: null, searched: null });
+  });
+
+  it('montre les dossiers par ordre alphabétique, avant les conversations hors dossier', () => {
+    renderFolders();
+    const cuisine = folderRow('cuisine');
+    expect(
+      screen
+        .getAllByRole('button', { name: /^(cuisine|Travail|Question A|Recette)/ })
+        .map((button) => button.querySelector('span.truncate')?.textContent),
+    ).toEqual(['cuisine', 'Recette de tarte', 'Travail', 'Question A']);
+    expect(within(cuisine.closest('li')!).getByText('Recette de tarte')).toBeInTheDocument();
+    expect(within(folderRow('Travail').closest('li')!).getByText('Dossier vide')).toBeVisible();
+  });
+
+  it('replie un dossier, qui signale alors la conversation affichée', async () => {
+    const user = userEvent.setup();
+    renderFolders();
+    await user.click(folderRow('cuisine'));
+    expect(actions.toggleSessionFolder).toHaveBeenCalledWith('d1');
+    act(() => useApp.setState({ closedFolders: ['d1'] }));
+    expect(screen.queryByText('Recette de tarte')).toBeNull();
+    expect(screen.getByRole('button', { name: /^cuisine/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('garde visible une conversation dont le dossier n’existe plus', () => {
+    renderFolders();
+    act(() => useApp.setState({ sessionFolders: [] }));
+    expect(sessionRow('Recette de tarte')).toBeVisible();
+  });
+
+  it('crée un dossier par un clic droit n’importe où dans la barre', async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    fireEvent.contextMenu(screen.getByText('My_AI'), { clientX: 40, clientY: 300 });
+    await user.click(await screen.findByRole('menuitem', { name: 'Nouveau dossier' }));
+
+    const input = await newField();
+    await waitFor(() => expect(input).toHaveFocus());
+    await user.keyboard('  Études &  café ☕ {Enter}');
+    expect(actions.createSessionFolder).toHaveBeenCalledWith('Études & café ☕', null);
+    expect(screen.queryByRole('textbox', { name: NEW_FIELD })).toBeNull();
+  });
+
+  it('crée aussi un dossier par le bouton, et l’annule par Échap ou sans nom', async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    const button = screen.getByRole('button', { name: 'Nouveau dossier' });
+    await user.click(button);
+    expect(await newField()).toHaveAttribute('data-own-escape', 'true');
+    await user.keyboard('Brouillon{Escape}');
+    expect(button).toHaveFocus();
+    await user.click(button);
+    await user.keyboard('   {Enter}');
+    expect(screen.queryByRole('textbox', { name: NEW_FIELD })).toBeNull();
+    expect(actions.createSessionFolder).not.toHaveBeenCalled();
+  });
+
+  it('ferme la recherche, qui cacherait le nouveau dossier', async () => {
+    const user = userEvent.setup();
+    renderSidebar();
+    act(() => useSidebar.setState({ searched: 'tuples', query: 'tuples' }));
+    fireEvent.contextMenu(screen.getByText('My_AI'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Nouveau dossier' }));
+    expect(await newField()).toBeVisible();
+    expect(useSidebar.getState().searched).toBeNull();
+  });
+
+  it('laisse le clic droit d’un champ de saisie tranquille', () => {
+    renderSidebar();
+    fireEvent.contextMenu(screen.getByRole('textbox', { name: 'Recherche globale' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('range une conversation par « Déplacer vers », qui ne propose que les autres dossiers', async () => {
+    const user = userEvent.setup();
+    renderFolders();
+    fireEvent.contextMenu(sessionRow('Recette de tarte'));
+    const menu = await screen.findByRole('menu', { name: 'Recette de tarte' });
+    // Un seul menu : le clic droit ne remonte pas jusqu'à la barre
+    expect(screen.getAllByRole('menu')).toHaveLength(1);
+    within(menu).getByRole('menuitem', { name: 'Déplacer vers' }).focus();
+    await user.keyboard('{ArrowRight}');
+    await screen.findByRole('menuitem', { name: 'Travail' });
+    expect(screen.queryByRole('menuitem', { name: 'cuisine' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Travail' }));
+    expect(actions.moveSession).toHaveBeenCalledWith('s2', 'd2');
+  });
+
+  it('crée un dossier depuis une conversation, et l’y range', async () => {
+    const user = userEvent.setup();
+    renderFolders();
+    fireEvent.contextMenu(sessionRow('Question A'));
+    (await screen.findByRole('menuitem', { name: 'Déplacer vers' })).focus();
+    // Hors dossier : rien à retirer
+    expect(screen.queryByRole('menuitem', { name: 'Retirer du dossier' })).toBeNull();
+    await user.keyboard('{ArrowRight}');
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Nouveau dossier' }));
+    const input = await newField();
+    await waitFor(() => expect(input).toHaveFocus());
+    await user.keyboard('Python{Enter}');
+    expect(actions.createSessionFolder).toHaveBeenCalledWith('Python', 's1');
+  });
+
+  it('retire, renomme et supprime par le menu d’une conversation', async () => {
+    const user = userEvent.setup();
+    renderFolders();
+    fireEvent.contextMenu(sessionRow('Recette de tarte'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Retirer du dossier' }));
+    expect(actions.moveSession).toHaveBeenCalledWith('s2', null);
+
+    fireEvent.contextMenu(sessionRow('Question A'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Renommer' }));
+    await waitFor(() => expect(field()).toHaveFocus());
+    await user.keyboard('Réponse B{Enter}');
+    expect(actions.renameSession).toHaveBeenCalledWith('s1', 'Réponse B');
+
+    fireEvent.contextMenu(sessionRow('Question A'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Supprimer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Supprimer la conversation ?' });
+    expect(actions.removeSession).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+    expect(actions.removeSession).toHaveBeenCalledWith('s1');
+  });
+
+  it('renomme et supprime un dossier, en disant que ses conversations restent', async () => {
+    const user = userEvent.setup();
+    renderFolders();
+    await user.click(screen.getByRole('button', { name: 'Renommer le dossier « cuisine »' }));
+    expect(await newField()).toHaveValue('cuisine');
+    await user.keyboard('Recettes{Enter}');
+    expect(actions.renameSessionFolder).toHaveBeenCalledWith('d1', 'Recettes');
+
+    fireEvent.contextMenu(folderRow('cuisine'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Supprimer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Supprimer le dossier ?' });
+    expect(dialog).toHaveTextContent('Ses conversations sont gardées');
+    await user.click(within(dialog).getByRole('button', { name: 'Supprimer' }));
+    expect(actions.removeSessionFolder).toHaveBeenCalledWith('d1');
+  });
+
+  it('range une conversation glissée sur un dossier, ou l’en sort sur la liste', () => {
+    renderFolders();
+    const transfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+    const drag = { dataTransfer: transfer };
+    const travail = folderRow('Travail').closest('li')!;
+    const cuisine = folderRow('cuisine').closest('li')!;
+    const list = travail.parentElement!;
+
+    fireEvent.dragStart(sessionRow('Question A').closest('li')!, drag);
+    // fireEvent rend faux quand le dépôt est accepté (preventDefault)
+    expect(fireEvent.dragOver(travail, drag)).toBe(false);
+    expect(travail.className).toContain('bg-accent-soft');
+    fireEvent.drop(travail, drag);
+    expect(actions.moveSession).toHaveBeenLastCalledWith('s1', 'd2');
+    expect(travail.className).not.toContain('bg-accent-soft');
+
+    fireEvent.dragStart(sessionRow('Recette de tarte').closest('li')!, drag);
+    // Son propre dossier n'est pas une destination, la liste autour non plus à travers lui
+    expect(fireEvent.dragOver(cuisine, drag)).toBe(true);
+    expect(list.className).not.toContain('bg-accent-soft');
+    expect(fireEvent.dragOver(list, drag)).toBe(false);
+    fireEvent.drop(list, drag);
+    expect(actions.moveSession).toHaveBeenLastCalledWith('s2', null);
+    expect(actions.moveSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignore ce qui n’est pas une conversation (fichier, texte)', () => {
+    renderFolders();
+    const travail = folderRow('Travail').closest('li')!;
+    expect(fireEvent.dragOver(travail, { dataTransfer: { types: ['Files'] } })).toBe(true);
+    fireEvent.drop(travail, { dataTransfer: { types: ['Files'] } });
+    expect(actions.moveSession).not.toHaveBeenCalled();
   });
 });
 

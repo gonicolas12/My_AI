@@ -59,7 +59,7 @@ Contenu principal
 ### Gestion du Contexte & Conversation
 
 - `conversation.py` — `ConversationManager` : historique des échanges, sessions, sérialisation, et formatage du contexte pour les LLM.
-- `session_manager.py` — Workspaces (`data/workspaces/`) : la conversation, les documents, les agents et les réglages d'une session, sauvegardés sous un nom.
+- `session_manager.py` — Workspaces (`data/workspaces/`) : la conversation, les documents, les agents et les réglages d'une session, sauvegardés sous un nom ; dossiers où les ranger.
 - `conversation_search.py` — Recherche globale dans toutes les conversations sauvegardées, sémantique, sur l'index ChromaDB « conversations » mis à jour au fil de l'eau.
 - `conversation_exporter.py` — Export d'une conversation en Markdown, HTML ou PDF (`outputs/exports/`).
 - `command_history.py` — Historique des requêtes (`data/command_history.db`) : suivi, recherche et rejeu ; section « Mes requêtes » de la barre latérale.

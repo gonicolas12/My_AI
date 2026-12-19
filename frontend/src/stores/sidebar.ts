@@ -56,6 +56,8 @@ interface SidebarState {
   historyQuery: string;
   favoritesOnly: boolean;
   history: HistoryEntry[];
+  /** Champ du nouveau dossier de conversations ; sessionId : la conversation à y ranger */
+  newFolder: { sessionId: string | null } | null;
 }
 
 export const useSidebar = create<SidebarState>()(() => ({
@@ -71,6 +73,7 @@ export const useSidebar = create<SidebarState>()(() => ({
   historyQuery: '',
   favoritesOnly: false,
   history: [],
+  newFolder: null,
 }));
 
 function errorText(error: unknown): string {
@@ -86,6 +89,18 @@ export function toggleSection(section: SidebarSection, open?: boolean): void {
     if (section === 'folders') void refreshFolders();
     else void refreshHistory();
   }
+}
+
+// ── Dossiers de conversations ───────────────────────────────────────────────
+
+/** Ouvre le champ du nouveau dossier, en tête des conversations (que la recherche cache) */
+export function startNewFolder(sessionId: string | null = null): void {
+  if (useSidebar.getState().searched !== null) clearSearch();
+  useSidebar.setState({ newFolder: { sessionId } });
+}
+
+export function cancelNewFolder(): void {
+  useSidebar.setState({ newFolder: null });
 }
 
 // ── Recherche globale ───────────────────────────────────────────────────────

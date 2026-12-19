@@ -884,6 +884,13 @@ state = sm.load_workspace(ws_id)
 # Lister tous les workspaces
 workspaces = sm.list_workspaces()
 
+# Dossiers de conversations : liste dans folders.json, dossier d'un workspace dans
+# son metadata.json (folder_id). Rien ne bouge sur le disque
+folder = sm.create_folder("Travail")
+sm.move_workspace(ws_id, folder["id"])   # None : hors des dossiers
+sm.rename_folder(folder["id"], "Clients")
+sm.delete_folder(folder["id"])           # ses workspaces restent
+
 # Renommer : metadata.json et state.json, sans changer last_modified (la
 # conversation garde sa place dans la liste). Dans l'appli, ChatService.rename_session
 # prévient aussi la fenêtre et met à jour l'index de la recherche globale

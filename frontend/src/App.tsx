@@ -102,7 +102,10 @@ function useAppEffects() {
     api
       .uiState()
       .then((state) => {
-        useApp.setState({ sidebarOpen: Boolean(state.sidebar_open) });
+        useApp.setState({
+          sidebarOpen: Boolean(state.sidebar_open),
+          closedFolders: state.closed_folders ?? [],
+        });
         usePreview.setState({
           width: clampPreviewWidth(state.preview_width ?? PREVIEW_WIDTH.initial),
         });

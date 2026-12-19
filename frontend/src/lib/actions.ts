@@ -7,7 +7,7 @@
 import { t } from '../i18n';
 import { notify, setTab, useApp } from '../stores/app';
 import { followNewTurn } from '../stores/chat';
-import { api, type ExportFormat } from './api';
+import { api, type ExportFormat, type UiState } from './api';
 import { baseName } from './artifacts';
 import type { ClientMessage } from './events';
 import { shell } from './shell';
@@ -158,6 +158,79 @@ export async function renameSession(id: string, name: string): Promise<boolean> 
   return true;
 }
 
+// ── Dossiers de conversations ───────────────────────────────────────────────
+
+/** Crée un dossier de conversations, et y range aussitôt une conversation s'il y en a une */
+export async function createSessionFolder(
+  name: string,
+  sessionId: string | null = null,
+): Promise<boolean> {
+  const folder = await attempt(() => api.createSessionFolder(name));
+  if (!folder) return false;
+  useApp.setState((state) => ({
+    // La liste relue après sessions.changed a pu arriver avant cette réponse
+    sessionFolders: state.sessionFolders.some((other) => other.id === folder.id)
+      ? state.sessionFolders
+      : [...state.sessionFolders, folder],
+  }));
+  return sessionId === null || moveSession(sessionId, folder.id);
+}
+
+/** Range une conversation dans un dossier, ou l'en sort (null) ; refusé, elle revient */
+export async function moveSession(id: string, folderId: string | null): Promise<boolean> {
+  const show = (folder: string | null) =>
+    useApp.setState((state) => ({
+      sessions: state.sessions.map((session) =>
+        session.id === id ? { ...session, folder_id: folder } : session,
+      ),
+    }));
+  const previous = useApp.getState().sessions.find((session) => session.id === id)?.folder_id;
+  show(folderId);
+  if ((await attempt(() => api.moveSession(id, folderId))) !== undefined) return true;
+  show(previous ?? null);
+  refreshSessions(0);
+  return false;
+}
+
+/** Nom d'un dossier de conversations, changé sur place */
+function showFolderName(id: string, name: string): void {
+  useApp.setState((state) => ({
+    sessionFolders: state.sessionFolders.map((folder) =>
+      folder.id === id ? { ...folder, name } : folder,
+    ),
+  }));
+}
+
+export async function renameSessionFolder(id: string, name: string): Promise<boolean> {
+  const previous = useApp.getState().sessionFolders.find((folder) => folder.id === id)?.name;
+  showFolderName(id, name);
+  const result = await attempt(() => api.renameSessionFolder(id, name));
+  if (result === undefined) {
+    if (previous !== undefined) showFolderName(id, previous);
+    refreshSessions(0);
+    return false;
+  }
+  if (result.name !== name) showFolderName(id, result.name);
+  return true;
+}
+
+/** Supprime un dossier : ses conversations sont gardées, la liste relue les montre hors dossier */
+export async function removeSessionFolder(id: string): Promise<void> {
+  await attempt(() => api.deleteSessionFolder(id));
+}
+
+/** Replie ou ouvre un dossier de conversations ; retenu d'un lancement à l'autre */
+export function toggleSessionFolder(id: string): void {
+  const { closedFolders, sessionFolders } = useApp.getState();
+  const next = closedFolders.includes(id)
+    ? closedFolders.filter((other) => other !== id)
+    : [...closedFolders, id];
+  // Sans les dossiers supprimés depuis
+  const kept = next.filter((other) => sessionFolders.some((folder) => folder.id === other));
+  useApp.setState({ closedFolders: kept });
+  saveUiState('closed_folders', kept);
+}
+
 /** Note de 1 à 5 étoiles (RLHF) ; vrai si elle a été enregistrée */
 export async function rateAnswer(mid: string, score: number): Promise<boolean> {
   const result = await attempt(() => api.rate(mid, score));
@@ -209,7 +282,7 @@ export async function exportConversation(format: ExportFormat): Promise<void> {
 const uiTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
 /** Retient un état de l'interface d'un lancement à l'autre (data/.desktop_state.json) */
-function saveUiState(key: 'sidebar_open' | 'preview_width', value: boolean | number): void {
+function saveUiState<K extends keyof UiState>(key: K, value: UiState[K]): void {
   const previous = uiTimers.get(key);
   if (previous) clearTimeout(previous);
   uiTimers.set(

@@ -56,7 +56,8 @@ DEV_BACKEND_PORT = 5180
 
 # État de l'interface retenu d'un lancement à l'autre, avec sa valeur par défaut
 # (volet d'aperçu : 560 px, comme dans Tk)
-UI_DEFAULTS: Dict[str, Any] = {"sidebar_open": False, "preview_width": 560}
+UI_DEFAULTS: Dict[str, Any] = {"sidebar_open": False, "preview_width": 560,
+                               "closed_folders": []}
 
 # Résumé du toast de fin de tâche planifiée : 160 caractères (_show_scheduled_toast de Tk)
 TOAST_SUMMARY_LIMIT = 160

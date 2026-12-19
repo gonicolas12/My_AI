@@ -122,6 +122,7 @@ def test_refused_id_reads_and_writes_nothing(tree, raw_id):
     with pytest.raises(ValueError):
         manager.set_current_workspace(workspace_id)
     assert manager.get_current_workspace() is None
+    assert manager.move_workspace(workspace_id, None) is False
     assert manager.delete_workspace(workspace_id) is False
 
     assert _snapshot(tree.tmp_path) == before
@@ -175,6 +176,94 @@ def test_legitimate_ids_are_accepted(tree):
         assert manager.delete_workspace(workspace_id)
         assert not (tree.workspaces / workspace_id).exists()
     assert manager.get_current_workspace() is None
+
+
+# ── Dossiers de conversations ───────────────────────────────────────────────
+
+
+def _listed(manager, workspace_id):
+    return next(item for item in manager.list_workspaces() if item["id"] == workspace_id)
+
+
+def test_a_folder_takes_any_name_and_keeps_its_conversations_apart(tree):
+    """Un nom libre (accents, symboles, caractères interdits dans un chemin) : il
+    n'est jamais un nom de fichier."""
+    manager = tree.manager
+    names = ["Études & café ☕", "a/b\\c:*?", "..", "日本語", "Travail", "Travail"]
+    folders = [manager.create_folder(f"  {name} ") for name in names]
+    assert [folder["name"] for folder in manager.list_folders()] == names
+    assert len({folder["id"] for folder in folders}) == len(names)
+
+    modified = _listed(manager, tree.workspace_id)["last_modified"]
+    assert _listed(manager, tree.workspace_id)["folder_id"] is None
+    assert manager.move_workspace(tree.workspace_id, folders[1]["id"])
+    # La date ne bouge pas : la conversation garde sa place dans la liste
+    assert _listed(manager, tree.workspace_id)["folder_id"] == folders[1]["id"]
+    assert _listed(manager, tree.workspace_id)["last_modified"] == modified
+
+    # Relu d'un lancement à l'autre
+    again = SessionManager(str(tree.workspaces))
+    assert again.list_folders() == manager.list_folders()
+    assert _listed(again, tree.workspace_id)["folder_id"] == folders[1]["id"]
+
+    assert manager.move_workspace(tree.workspace_id, None)
+    assert _listed(manager, tree.workspace_id)["folder_id"] is None
+
+
+def test_a_filed_conversation_stays_in_its_folder_when_saved_or_renamed(tree):
+    manager = tree.manager
+    folder = manager.create_folder("Travail")
+    assert manager.move_workspace(tree.workspace_id, folder["id"])
+    state = manager.load_workspace(tree.workspace_id)
+    state["conversation_history"].append({"text": "Suite"})
+    assert manager.save_workspace(tree.workspace_id, state)
+    assert manager.rename_workspace(tree.workspace_id, "Autre nom")
+    item = _listed(manager, tree.workspace_id)
+    assert (item["folder_id"], item["name"], item["message_count"]) == (
+        folder["id"], "Autre nom", 2)
+
+
+def test_deleting_a_folder_keeps_its_conversations(tree):
+    manager = tree.manager
+    folder, other = manager.create_folder("Travail"), manager.create_folder("Perso")
+    assert manager.move_workspace(tree.workspace_id, folder["id"])
+
+    assert manager.delete_folder(folder["id"]) is True
+    assert manager.delete_folder(folder["id"]) is False
+    assert manager.list_folders() == [other]
+    assert _listed(manager, tree.workspace_id)["folder_id"] is None
+    assert manager.load_workspace(tree.workspace_id)["conversation_history"] == [
+        {"text": "Bonjour"}]
+
+
+def test_folders_refuse_an_empty_name_and_an_unknown_folder(tree):
+    manager = tree.manager
+    folder = manager.create_folder("Travail")
+    before = _snapshot(tree.tmp_path)
+    for name in ("", "  \n"):
+        with pytest.raises(ValueError):
+            manager.create_folder(name)
+        with pytest.raises(ValueError):
+            manager.rename_folder(folder["id"], name)
+    assert manager.rename_folder("inconnu", "Nom") is False
+    assert manager.move_workspace(tree.workspace_id, "inconnu") is False
+    assert manager.move_workspace("inconnue-1a2b3c4d", folder["id"]) is False
+    assert _snapshot(tree.tmp_path) == before
+
+
+def test_an_unreadable_folder_list_is_never_overwritten(tree):
+    """Fichier abîmé : les conversations restent toutes visibles, et un nouveau
+    dossier n'efface pas les noms qu'il contient peut-être encore."""
+    manager = tree.manager
+    folder = manager.create_folder("Travail")
+    assert manager.move_workspace(tree.workspace_id, folder["id"])
+    path = tree.workspaces / "folders.json"
+    path.write_text('{"folders": [{"id": "x", "na', encoding="utf-8")
+
+    assert manager.list_folders() == []
+    assert _listed(manager, tree.workspace_id)["folder_id"] is None
+    assert manager.create_folder("Perso") is None
+    assert path.read_text(encoding="utf-8").endswith('"na')
 
 
 # ── Service de chat et routes du serveur local ──────────────────────────────
