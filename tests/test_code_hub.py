@@ -904,6 +904,23 @@ async def answer_briefly(run):
     return "C'est noté."
 
 
+def test_the_time_goes_with_a_message_that_depends_on_it(hub, loop):
+    """Le modèle ne connaît que la date du jour : il inventait l'heure. Elle suit le
+    message, sans toucher au prompt système ; la conversation garde ce qui a été tapé."""
+    hub.set_llm_resolver(lambda: dict(LLM))
+    seen = []
+    FakeExecutor.script = lambda run: (seen.append(run["user_message"]), answer_briefly(run))[1]
+    _link, vscode = connect_vscode(hub, loop)
+
+    for index, message in enumerate(("Quelle heure est-il ?", "Corrige la fonction"), 1):
+        hub.send(message, "vscode")
+        wait_until(lambda count=index: len(vscode.of("response")) == count)
+
+    assert seen[0].startswith("Quelle heure est-il ?\n\nCURRENT TIME: it is ")
+    assert seen[1] == "Corrige la fonction"
+    assert hub.snapshot()["messages"][0]["text"] == "Quelle heure est-il ?"
+
+
 def test_remember_in_the_code_conversation_saves_for_the_open_folder(hub, loop, tmp_path):
     """« Retiens que… » tapé dans la conversation Code n'était enregistré nulle part."""
     kb = _memory_hub(hub, tmp_path)

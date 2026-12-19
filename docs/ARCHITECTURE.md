@@ -1235,8 +1235,11 @@ Configuration Modelfile:
 ├─ Temperature: 0.7
 ├─ Context window: 32768 tokens
 ├─ System prompt personnalisé français
-└─ + date du jour (core/modelfile.today_note, au jour près pour le cache
-   d'Ollama) : chat, réflexion, agents, conversation Code
+├─ + date du jour (core/modelfile.today_note, au jour près pour le cache
+│  d'Ollama) : chat, réflexion, agents, conversation Code
+└─ + heure du PC (core/time_of_day.py), hors du prompt système : jointe aux
+   seuls messages qui en dépendent (« quelle heure », « ce soir », « 18h30 »…,
+   12 langues), sinon Ollama relirait le contexte à chaque minute
 ```
 
 **`models/image_generation.py`** - Génération d'images (texte → image)

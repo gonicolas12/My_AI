@@ -11,6 +11,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.modelfile import with_modelfile
+from core.time_of_day import turn_time_note
 from models.advanced_code_generator import AdvancedCodeGenerator as CodeGenerator
 from processors.code_processor import CodeProcessor
 from processors.docx_processor import DOCXProcessor
@@ -745,10 +746,11 @@ class CustomAIModel(
         self, user_input: str, context: Optional[Dict], tag: str
     ) -> Optional[str]:
         """
-        Prompt système d'une réponse Ollama : document chargé, contexte RAG.
+        Prompt système d'une réponse Ollama : document chargé, contexte RAG, heure
+        du PC pour un message qui en dépend.
 
         Returns:
-            None sans document ni contexte : LocalLLM envoie alors le SYSTEM du
+            None sans rien de cela : LocalLLM envoie alors le SYSTEM du
             Modelfile. Sinon le Modelfile suivi du contexte, jamais le contexte
             seul, qui remplaçait l'identité de My_AI.
         """
@@ -775,6 +777,10 @@ class CustomAIModel(
             rag_content = context.get("rag_context", "")
             if rag_content and len(rag_content.strip()) > 50:
                 parts.append(f"ADDITIONAL CONTEXT:\n{rag_content[:2000]}")
+
+        clock = turn_time_note(user_input)
+        if clock:
+            parts.append(clock)
 
         if not parts:
             return None

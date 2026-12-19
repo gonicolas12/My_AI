@@ -8,7 +8,9 @@ mettre à la place effaçait l'identité de My_AI. Après un outil, la réponse
 se présentait ainsi comme « une IA capable de gérer des fichiers », sans
 emoji ni mise en forme.
 
-La date du jour s'y ajoute (today_note) : le modèle ne la connaît pas.
+La date du jour s'y ajoute (today_note) : le modèle ne la connaît pas. L'heure,
+qui change chaque minute, n'accompagne que les messages qui en dépendent
+(core/time_of_day.py).
 """
 
 from __future__ import annotations
@@ -35,6 +37,11 @@ _MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augu
            "September", "October", "November", "December")
 
 
+def long_date(day: date) -> str:
+    """« Saturday, December 19, 2026 », quelle que soit la langue du système."""
+    return f"{_DAYS[day.weekday()]}, {_MONTHS[day.month - 1]} {day.day}, {day.year}"
+
+
 def today_note(day: Optional[date] = None) -> str:
     """
     Date du jour pour le modèle, qui ne la connaît pas : sans elle, un document
@@ -45,8 +52,7 @@ def today_note(day: Optional[date] = None) -> str:
     day = day or date.today()
     return (
         "## Today's date\n"
-        f"Today is {_DAYS[day.weekday()]}, {_MONTHS[day.month - 1]} {day.day}, "
-        f"{day.year} ({day:%Y-%m-%d}). Any date earlier than today is in the past, "
+        f"Today is {long_date(day)} ({day:%Y-%m-%d}). Any date earlier than today is in the past, "
         "even if it is later than your training data."
     )
 
