@@ -365,8 +365,9 @@ la fenêtre de contexte du modèle, ses plus anciens échanges sont retirés.
 ## Développement
 
 La construction demande Node.js 22 ou plus récent (exigé par `@vscode/vsce`
-4.1). Prenez au moins la 22.24.0, la 24.24.0 ou la 26.15.0, versions de
-sécurité publiées par Node le 09/12/2026.
+4.1). Prenez au moins la 22.24.0, la 24.24.0 ou la 26.15.1 : les deux
+premières sont les versions de sécurité du 09/12/2026, et la 26.15.1
+(17/12/2026) corrige une faille critique de `JSON.parse` propre à Node 26.
 
 ```bash
 cd vscode_extension
