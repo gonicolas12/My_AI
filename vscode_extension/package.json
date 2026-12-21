@@ -2,7 +2,7 @@
   "name": "my-ai",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "1.8.7",
+  "version": "1.8.8",
   "publisher": "gonicolas12",
   "license": "MIT",
   "icon": "media/extension_logo.png",
@@ -231,7 +231,7 @@
     "typescript": "^5.3.3"
   },
   "dependencies": {
-    "ws": "^8.23.3"
+    "ws": "^8.23.4"
   },
   "overrides": {
     "@vscode/vsce": {

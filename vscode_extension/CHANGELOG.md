@@ -5,6 +5,20 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.8] — 2026-12-21
+
+Security update of the WebSocket library.
+
+### Security
+- **`ws` 8.23.4** (was 8.23.3), bundled into `dist/extension.js`. Fixes two
+  high-severity advisories of December 18, 2026, both reachable from the
+  other end of the connection (a compromised Relay, or a tunnel address
+  that leads somewhere else):
+  - GHSA-8862-65x6-997w: small compressed messages kept being decompressed
+    after they had gone over the payload limit.
+  - GHSA-25qv-j4h4-x525: well-chosen WebSocket frames could block the
+    extension host for several seconds.
+
 ## [1.8.7] — 2026-12-16
 
 Security update of the WebSocket library.
