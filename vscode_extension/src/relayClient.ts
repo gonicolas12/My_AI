@@ -55,6 +55,10 @@ export class RelayClient extends EventEmitter {
   private closed = false;
   private clientHello: ClientHelloPayload | null = null;
   private lastHealth: { access_code_required?: boolean } | null = null;
+  // Received messages, handled one after the other. Node decrypts several at
+  // once: a small message could overtake a large one received before it. After
+  // a reconnection, the full state then erased the newest messages of the chat.
+  private inbox: Promise<void> = Promise.resolve();
 
   constructor(creds: RelayCredentials, requestTimeoutSeconds: number) {
     super();
@@ -417,7 +421,7 @@ export class RelayClient extends EventEmitter {
     });
 
     ws.on('message', (data) => {
-      this.handleWsMessage(data).catch((err) => {
+      this.inbox = this.inbox.then(() => this.handleWsMessage(data)).catch((err) => {
         // eslint-disable-next-line no-console
         console.error('[RelayClient] message handling failed:', err);
       });
