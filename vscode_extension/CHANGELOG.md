@@ -5,6 +5,16 @@ All notable changes to the **My_AI Relay** VS Code extension are documented here
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.9] — 2026-12-21
+
+### Fixed
+- **A message sent right after a reconnection stays in the chat.** My_AI
+  sends the whole conversation again when the connection comes back, and
+  the extension could show a newer message before it had finished
+  decrypting that state, which then erased the message and its reply from
+  the view (My_AI had received both). Messages are now handled in the
+  order they arrive.
+
 ## [1.8.8] — 2026-12-21
 
 Security update of the WebSocket library.
