@@ -214,17 +214,18 @@ optimization:
 click>=8.0.0              # CLI interface
 aiohttp>=3.14.4           # Async HTTP (3.14.4 : 8 avis de sécurité corrigés)
 requests>=2.31.0          # HTTP requests
+urllib3>=2.8.1            # Moteur de requests (2.8.1 : page web piégée, GHSA-3964-798m-7ccq)
 certifi>=2026.11.20       # Autorités de certification de requests (hygiène : 49 racines retirées depuis la 2024.2.2)
 beautifulsoup4>=4.12.0    # Web scraping
 soupsieve>=4.1.4          # Sélecteurs CSS de beautifulsoup4 (4.1.4 : avis jusqu'au 01/12/2026 ; Python 3.11.5+)
-pyyaml>=6.0               # Configuration
+pyyaml>=6.0.5             # Configuration (6.0.5 : CVE-2026-142207)
 python-dotenv>=1.0.0      # Environment variables
 ```
 
 ### Document Processing (Requis)
 ```
 PyMuPDF>=1.24.3          # PDF processing (primaire ; <2 sur Mac Intel, sans wheel 2.x)
-pypdf>=7.4.0             # PDF processing (fallback ; remplace PyPDF2, arrêté en 2022)
+pypdf>=7.4.2             # PDF processing (fallback ; remplace PyPDF2, arrêté en 2022)
 rapidocr>=3.9.2          # OCR des PDF scannés (hors ligne)
 python-docx>=0.8.11      # DOCX processing + génération
 openpyxl>=3.1.0          # Excel files (lecture + génération)
@@ -361,10 +362,11 @@ reportlab>=4.0.0         # Export PDF des conversations
 ### My_AI Relay (Optionnel — accès mobile)
 ```
 fastapi>=0.165.2         # Serveur WebSocket Relay (partagé avec l'API REST) ; envois bornés avant lecture
+starlette>=1.11.2        # Base de FastAPI (1.11.0 : formulaire piégé, GHSA-g2cf-gvmv-xqv6)
 uvicorn>=0.23.0          # Serveur ASGI (partagé avec l'API REST)
 qrcode[svg]>=7.4.2       # Génération du QR code d'accès
 requests>=2.31.0         # Téléchargement automatique de cloudflared
-python-multipart>=0.0.9  # Parsing multipart pour POST /api/upload (pièces jointes mobiles)
+python-multipart>=0.0.37 # Parsing multipart pour POST /api/upload (pièces jointes mobiles)
 ```
 
 > **cloudflared** (tunnel HTTPS) est téléchargé automatiquement par My_AI au premier démarrage du Relay. Vous pouvez aussi le placer manuellement dans `tools/cloudflared.exe` (Windows) ou `tools/cloudflared` (Linux/macOS).
@@ -402,8 +404,9 @@ code --install-extension my-ai-X.Y.Z.vsix --force
 ```
 
 > Node 22 ou plus récent : `@vscode/vsce` 4.1, qui empaquette l'extension, l'exige.
-> Prenez au moins la 22.24.0, la 24.24.0 ou la 26.15.0, versions de sécurité
-> publiées par Node le 09/12/2026.
+> Prenez au moins la 22.24.0, la 24.24.0 ou la 26.15.1 : les deux premières sont
+> les versions de sécurité du 09/12/2026, et la 26.15.1 (17/12/2026) corrige une
+> faille critique de `JSON.parse` propre à Node 26.
 
 > Voir [`vscode_extension/README.md`](../vscode_extension/README.md) (EN) ou [`vscode_extension/README.fr.md`](../vscode_extension/README.fr.md) (FR) pour la documentation complète, la liste exhaustive des outils, et les détails du flux d'approbation.
 
@@ -824,7 +827,7 @@ pip install --upgrade pip
 pip install --upgrade PyMuPDF
 
 # En dernier recours, pypdf sera utilisé en fallback
-pip install "pypdf>=7.4.0"
+pip install "pypdf>=7.4.2"
 ```
 
 ### Problème: Mémoire insuffisante

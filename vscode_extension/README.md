@@ -334,8 +334,9 @@ dropped.
 ## Development
 
 Building needs Node.js 22 or later (required by `@vscode/vsce` 4.1). Take
-at least 22.24.0, 24.24.0 or 26.15.0, the Node security releases of
-December 9, 2026.
+at least 22.24.0, 24.24.0 or 26.15.1: the first two are the security
+releases of December 9, 2026, and 26.15.1 (December 17, 2026) fixes a
+critical `JSON.parse` vulnerability specific to Node 26.
 
 ```bash
 cd vscode_extension

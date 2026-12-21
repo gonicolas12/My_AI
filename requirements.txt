@@ -19,7 +19,11 @@
 # CORE
 # ====================================
 click>=8.0.0
-pyyaml>=6.0
+# 6.0.5 corrige CVE-2026-142207 (15/12/2026) : un entier en base 60 (« 1:1:1… »)
+# très long se construit en temps quadratique, même par yaml.safe_load, que
+# My_AI passe sur l'en-tête des SKILL.md, y compris d'un skill importé
+# (core/skills.py).
+pyyaml>=6.0.5
 python-dotenv>=1.0.0
 python-dateutil>=2.8.0
 validators>=0.20.0
@@ -35,6 +39,14 @@ rich>=13.0.0
 aiohttp>=3.14.4
 aiofiles>=23.0.0
 requests>=2.31.0
+# urllib3, tirée par requests, qui ne demande que la 1.26. La 2.8.1 (15/12/2026)
+# corrige deux avis élevés qu'une page piégée atteint pendant la recherche
+# internet (models/internet_search.py lit les pages par morceaux) :
+# GHSA-3964-798m-7ccq (taille de morceau négative : tout est gardé en mémoire
+# sans rien rendre, donc ni la limite de taille ni celle de temps ne jouent) et
+# GHSA-8qhf-47q9-4g2j (gzip à plusieurs membres : données répétées, mémoire
+# épuisée).
+urllib3>=2.8.1
 # certifi, les autorités de certification de requests (pip a les siennes) :
 # borne d'hygiène. Il n'était pas borné, et une installation existante peut
 # garder une version très ancienne (2024.2.2 trouvée sur un PC de test).
@@ -91,12 +103,13 @@ PyMuPDF>=1.24.3,<2; platform_system == "Darwin" and platform_machine == "x86_64"
 PyMuPDF>=1.24.3; platform_system != "Darwin" or platform_machine != "x86_64"
 # Repli sans PyMuPDF. pypdf remplace PyPDF2, arrêté depuis sa 3.0.1 du
 # 31/12/2022 (« Development will continue with pypdf ») : plus aucun correctif.
-# pypdf 7.4.0 corrige GHSA-rvrg-hgq3-7xhv (14/12/2026) : un flux compressé
-# piégé fait gonfler la mémoire pendant l'extraction de texte, ce que fait le
-# repli. Elle garde les correctifs de la 7.3.1 (08/12 : GHSA-q6rc-4jr6-xr5p,
-# CMap, et GHSA-qhwx-25gm-r8w7, destinations nommées) et ceux des 10/11,
-# 18/11 et 26/11, tous du même genre.
-pypdf>=7.4.0
+# Un PDF piégé fait gonfler la mémoire pendant l'extraction de texte, ce que
+# fait le repli : GHSA-rvrg-hgq3-7xhv (14/12/2026, flux compressés) est corrigé
+# en 7.4.1, et non en 7.4.0 comme l'avis le disait d'abord ; GHSA-rv89-cpj4-746j
+# (17/12, filtre ASCII85Decode) en 7.4.2. La borne garde les correctifs de la
+# 7.3.1 (08/12 : GHSA-q6rc-4jr6-xr5p, CMap, et GHSA-qhwx-25gm-r8w7,
+# destinations nommées) et ceux des 10/11, 18/11 et 26/11, du même genre.
+pypdf>=7.4.2
 pdfplumber
 
 # OCR des PDF scannés (modèles ONNX inclus, fonctionne hors ligne)
@@ -295,6 +308,14 @@ mcp>=1.30.0,<2
 # répare ces installations au lancement suivant. Pas de borne haute sur
 # OpenTelemetry : la 1.46.1 accepte de nouveau les arguments par position.
 fastapi>=0.165.2
+# Starlette, tirée par FastAPI, qui ne demande que la 1.6. 1.11.0 corrige
+# GHSA-g2cf-gvmv-xqv6 (18/12/2026, élevé) : l'expéditeur d'un formulaire
+# multipart choisit le décodeur de ses textes (charset), et « punycode » bloque
+# le processeur plusieurs secondes. POST /api/upload du Relay lit le formulaire
+# avant de vérifier le jeton : l'adresse du tunnel suffisait. 1.11.2 (19/12)
+# corrige aussi GHSA-x93w-7jmp-whwp : sous Windows, StaticFiles (/static du
+# Relay) servait les flux NTFS alternatifs.
+starlette>=1.11.2
 # FastAPI 0.163.2 et suivants exigent opentelemetry-api 1.44 ou plus, mais le
 # SDK OpenTelemetry que tire chromadb fige l'API à sa propre version : sur une
 # installation existante (SDK 1.39.1), la mise à niveau au lancement ne
@@ -309,7 +330,13 @@ uvicorn>=0.23.0
 # uvicorn y charge son implémentation « websockets-sansio », qui réassemble
 # elle-même les fragments ; la borne vaut pour le reste de la bibliothèque.
 websockets>=17.4
-python-multipart>=0.0.9
+# Analyseur des formulaires de Starlette, même chemin (POST /api/upload du Relay,
+# avant le jeton). 0.0.35 corrige GHSA-qj86-fwff-p8c8 (17/12/2026) : un corps
+# forgé coûte 0,16 à 0,35 s de processeur par Mio, et le Relay en accepte 25.
+# 0.0.27 bornait déjà les en-têtes de partie (GHSA-pp6c-gr5w-3c5g). Les avis
+# corrigés en 0.0.36 et 0.0.37 (classe File sous Windows, pare-feu applicatif)
+# n'atteignent pas My_AI.
+python-multipart>=0.0.37
 
 # QR Code (pour My_AI Relay)
 qrcode[pil]>=7.4.0

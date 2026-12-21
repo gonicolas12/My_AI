@@ -1,5 +1,5 @@
 """
-Bornes de sécurité de requirements.txt (veilles du 09/11 et du 16/11/2026).
+Bornes de sécurité de requirements.txt (veilles depuis le 09/11/2026).
 
 Relever une borne minimale suffit à mettre à niveau les installations
 existantes : au lancement, utils/requirements_sync.py réinstalle les lignes que
@@ -37,15 +37,24 @@ SECURITY_FLOORS = [
     # GHSA-f56c-v883-vx8r, corrigé en 0.163.2 ; 0.165.0 pour max_body_size et
     # form_limits ; 0.165.2 : erreur 500 à chaque requête avec OpenTelemetry 1.46.0
     ("fastapi", "0.165.2", "0.165.1"),
+    # GHSA-g2cf-gvmv-xqv6 (18/12/2026, charset multipart) corrigé en 1.11.0,
+    # GHSA-x93w-7jmp-whwp (flux NTFS par StaticFiles) en 1.11.2
+    ("starlette", "1.11.2", "1.11.1"),
+    # GHSA-qj86-fwff-p8c8 (17/12/2026) corrigé en 0.0.35 ; deux avis non
+    # atteignables corrigés en 0.0.36 et 0.0.37
+    ("python-multipart", "0.0.37", "0.0.36"),
+    # GHSA-3964-798m-7ccq et GHSA-8qhf-47q9-4g2j (15/12/2026) : page web piégée
+    ("urllib3", "2.8.1", "2.8.0"),
+    ("pyyaml", "6.0.5", "6.0.4"),  # CVE-2026-142207 : entiers en base 60
     # GHSA-6c29-59v4-26r3 (01/12/2026), après GHSA-gcq2-p324-qj2v et quatre autres
     # avis des 18 et 20/11/2026 (Python 3.11.5+)
     ("soupsieve", "4.1.4", "4.1.3"),
     # Hygiène : 49 racines retirées par Mozilla depuis la 2024.2.2, dont 5 encore
     # dans la 2026.10.23 (Buypass, Certigna Root CA, QuoVadis 1 G3 et 3 G3)
     ("certifi", "2026.11.20", "2026.10.23"),
-    # GHSA-rvrg-hgq3-7xhv (14/12/2026), après GHSA-q6rc-4jr6-xr5p et
-    # GHSA-qhwx-25gm-r8w7 (08/12/2026, corrigés en 7.3.1)
-    ("pypdf", "7.4.0", "7.3.1"),
+    # GHSA-rv89-cpj4-746j (17/12/2026), après GHSA-rvrg-hgq3-7xhv (14/12, corrigé
+    # en 7.4.1), GHSA-q6rc-4jr6-xr5p et GHSA-qhwx-25gm-r8w7 (08/12, en 7.3.1)
+    ("pypdf", "7.4.2", "7.4.1"),
     # Hygiène : quatre avis du 27/11/2026 corrigés en 6.2.0, aucun atteignable ;
     # la 6.2.0 elle-même est écartée pour ses régressions, corrigées en 6.2.1
     ("lxml", "6.2.1", "6.2.0"),
