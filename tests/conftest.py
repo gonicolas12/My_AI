@@ -7,7 +7,7 @@ import socket
 import pytest
 
 import core.chat_memory as chat_memory
-from core import mcp_client, mcp_oauth, mcp_servers, skill_scripts, skills
+from core import chat_orchestrator, mcp_client, mcp_oauth, mcp_servers, skill_scripts, skills
 from interfaces.desktop import skills as desktop_skills
 
 # ── Le vrai Ollama hors d'atteinte ─────────────────────────────────────────
@@ -59,6 +59,13 @@ for _module, _name in (("proactor_events", "BaseProactorEventLoop"),
     _loop_class = getattr(getattr(asyncio, _module, None), _name, None)
     if _loop_class is not None:  # la boucle proactor n'est chargée que sous Windows
         _refuse_in(_loop_class)
+
+
+@pytest.fixture(autouse=True)
+def _no_request_judge(monkeypatch):
+    """La lecture de la demande par le modèle (core/request_judge.py) ne répond pas : la
+    boucle d'outils s'en tient à ses règles. Les tests qui la portent la remplacent."""
+    monkeypatch.setattr(chat_orchestrator, "judge_request", lambda *_args, **_kwargs: "")
 
 
 @pytest.fixture(autouse=True)
