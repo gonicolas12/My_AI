@@ -82,6 +82,25 @@ modèle ne boucle. Un plan légitime — « je cherche d'abord, je rédige ensui
 son fichier. `_wants_document()` détecte qu'un livrable est attendu et, tant
 qu'aucun outil producteur n'a tourné, laisse la boucle continuer.
 
+La détection cherche des mots entiers, écarte les questions (« Comment créer un
+PDF ? ») et distingue le document à créer (« un PDF », « en Word ») de celui qui
+existe déjà (« ce rapport », « le PDF ») : « Crée-moi un quiz sur ce document »
+ne demande aucun fichier, « … sur ce document en Word » en demande un. Un
+document existant compte quand il est à refaire (« refais le rapport ») ou à
+modifier (« dans ce document »).
+
+Ces mots sont français et anglais. Quand ils ne disent rien (« Il me faut un PDF
+sur les baleines », « Mi serve una relazione in Word »), le modèle lit la demande
+et répond d'un mot : fichier, action ou réponse
+([`core/request_judge.py`](../core/request_judge.py)). Cet appel n'a lieu
+qu'après un outil, ou quand My_AI annonce un document sans le créer, une fois par
+demande au plus : environ 0,3 s sur une RTX 3060. Une simple conversation n'en
+fait aucun.
+
+Une lettre, un e-mail ou un poème se lit dans le chat, sauf si un format est
+nommé (« une lettre en PDF »). Un refus est respecté : « Ne fais pas de PDF »,
+« Réponds ici sans créer de document ».
+
 **2. La recherche était jetée.** `generate_document` relance le modèle pour
 rédiger ; ce second appel n'avait aucun accès à ce que la recherche venait de
 trouver. `AIEngine._remember_research()` conserve les résultats des outils de

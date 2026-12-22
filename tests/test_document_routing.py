@@ -16,6 +16,8 @@ les modèles) : `_remember_research` et `_research_context` ne dépendent que de
 l'attribut `_turn_research`.
 """
 
+import time
+
 import pytest
 
 from core.ai_engine import (
@@ -79,6 +81,64 @@ class _ResearchHolder:
         "rédige un rapport sur la conservation marine",
         "prépare un compte rendu de la réunion",
         "écris une note de synthèse en pdf",
+        "Peux-tu me faire un PDF sur les baleines ?",
+        "Cherche les chiffres de 2026 et refais le rapport",
+        "Fais une recherche sur les baleines et mets tout dans un PDF",
+        "Fais une recherche sur le rapport du GIEC puis crée un docx",
+        "Fais-moi un résumé de ce document en Word",
+        r"Fais un résumé du PDF C:\Notes\notes.pdf et mets-le dans un document",
+        "Fais un résumé du PDF dans une présentation",
+        "Fais les corrections dans ce document",
+        "Rédige le compte rendu de la réunion",
+        "fais-moi des diapositives sur le climat",
+        "Exporte ce tableau en PDF",
+        "J'ai besoin d'un rapport sur les ventes : rédige-le",
+        "Il me faut un document Word, prépare tout",
+        "Cherche comment installer Git puis fais-moi un PDF avec les étapes",
+        "Cherche quel pays pollue le plus et crée un PDF",
+        "Search the web and create a PDF about whales",
+        "Can you generate an Excel file with these numbers?",
+        "Export the results to PDF",
+        "REDIGE UN RAPPORT",
+        "Aide-moi à rédiger un rapport de stage",
+        "Utilise le skill redaction pour faire un rapport",
+        "Crée un rapport qui compare les deux offres",
+        "génère mon CV en Word",
+        # Sans ponctuation
+        "Recherche sur internet les baleines fais-moi un PDF",
+        "recherche sur internet les baleines crée un document",
+        "Cherche quelles baleines existent fais-moi un PDF",
+        # Anglais
+        "Make me a PDF about whales",
+        "Can you write a report on whale conservation?",
+        "Find the numbers and draft a short report",
+        "Build a presentation from these notes",
+        "Write the report",
+        "Create a spreadsheet of the sales",
+        # Un document existant sert de source, un autre est demandé
+        "Crée un docx à partir de ce PDF",
+        "Lis ce rapport et fais-moi un PDF avec les points clés",
+        "Make a PDF from this report",
+        r"Crée C:\Notes\rapport.pdf avec les ventes",
+        "Crée un fichier ventes.xlsx",
+        "Crée un fichier « Poème.pdf »",
+        "Crée « Poème.pdf »",
+        # Document existant à refaire ou à modifier
+        "Prépare une nouvelle version du rapport",
+        "Write a resignation letter as a Word file",
+        # Un refus à côté d'une demande, et de faux refus
+        "Ne fais pas de PDF mais crée un document Word",
+        "Don't make a PDF, create a Word document",
+        "Ne cherche pas sur internet et fais-moi un PDF",
+        "N'oublie pas de créer un PDF avec les prix",
+        "Don't forget to make a PDF with the prices",
+        "N'hésite pas à faire un PDF de dix pages",
+        "Je ne sais pas écrire, fais-moi un rapport sur l'eau",
+        "Je n'ai pas de rapport, crée-le",
+        "Fais-moi un PDF sans images",
+        "Lis ce document et réécris-le",
+        "Le compte rendu de la réunion, tu peux le rédiger ?",
+        "Il me faut un PDF, fais le vite",
     ],
 )
 def test_document_requests_are_detected(query):
@@ -95,6 +155,63 @@ def test_document_requests_are_detected(query):
         "supprime ce fichier",
         "explique-moi le format docx",
         "combien pèse une baleine bleue",
+        # Mots trouvés dans d'autres mots : « memo » dans « memory », « cree » dans « screen »
+        "How much memory does a screen use?",
+        "When was the PDF format created?",
+        "Search who created PowerPoint",
+        "Quand Excel a-t-il été créé ?",
+        # Le verbe est la question
+        "Comment créer un PDF ?",
+        "Comment faire un compte rendu ?",
+        "How do I export a PDF from Word?",
+        "Search how to create a PDF",
+        "Quel logiciel gratuit crée des PDF ?",
+        "Qui rédige le rapport du GIEC ?",
+        "Peut-on créer un PDF depuis un téléphone ?",
+        "When did Adobe create the PDF format?",
+        "Quels documents faut-il préparer pour un passeport ?",
+        "Quels sont les documents pour créer une entreprise ?",
+        "Which documents do I need to create a company?",
+        # Le document est ce qu'on lit
+        "Fais-moi un résumé de ce document",
+        "Fais un résumé du PDF",
+        r"Fais-moi un résumé du PDF C:\Notes\rapport.pdf",
+        r"Create a summary of the PDF C:\Notes\report.pdf",
+        r"Fais une synthèse du fichier C:\Users\me\Mes documents\rapport annuel.pdf",
+        "Fais une analyse détaillée du rapport annuel",
+        "Fais une recherche sur le rapport du GIEC",
+        "Tu fais quoi avec un document ?",
+        "Crée une fonction python qui lit un pdf",
+        "Crée un skill qui m'aide à rédiger des comptes rendus de réunion.",
+        "Crée un skill qui m'aide à rédiger un compte rendu",
+        "Quels sont les meilleurs logiciels gratuits pour créer un PDF ?",
+        "Prépare-moi à la présentation de demain",
+        # Le document cité existe déjà : c'est autre chose qui est demandé
+        "J'ai lu ce rapport, crée-moi une recette",
+        "Lis le rapport et fais-moi un résumé",
+        r"Lis C:\Notes\rapport.pdf et crée une recette",
+        "Crée-moi une recette à partir de ce rapport",
+        "Fais-moi un quiz sur ce document",
+        "Crée un graphique avec les données du rapport",
+        "Écris un mail à Paul pour lui demander le rapport",
+        "Fais-moi la liste des documents du dossier",
+        "Fais une recherche dans ce document",
+        "J'ai trouvé un rapport, écris un poème dessus",
+        "Make a quiz from this PDF",
+        "I read the report, write me a poem",
+        "Write a summary of the report",
+        "Make sure the document is closed",
+        "Report the bug and create a ticket",
+        "Who makes the best PDF reader?",
+        "What does the Word file say?",
+        # Refusé par l'utilisateur
+        "Ne fais pas de PDF, dis-moi juste le prix du gaz",
+        "Je ne veux pas que tu crées un PDF",
+        "Réponds ici sans créer de document",
+        "Please don't write a report, just tell me",
+        "Do not create a document, answer here",
+        "I don't want you to make a PDF",
+        "Answer here without creating a document",
     ],
 )
 def test_non_production_requests_are_not_detected(query):
@@ -107,6 +224,18 @@ def test_detection_requires_both_a_verb_and_a_document_word():
     assert _wants_document("génère une fonction python") is False
     # Document sans verbe de production → non
     assert _wants_document("ce rapport est intéressant") is False
+
+
+@pytest.mark.parametrize("text", [
+    "\n" * 300_000, "a" * 300_000, "fais " * 60_000, "document " * 40_000, "quel jour " * 30_000,
+    "résumé de ce " * 25_000, "fais une recherche sur le " * 12_000, "did the " * 40_000,
+    "ce document pour faire " * 12_000, " /" * 150_000, "C:\\" * 100_000,
+], ids=["lignes vides", "un mot", "fais", "document", "quel", "résumé", "recherche", "did",
+        "document pour faire", "barres", "chemins"])
+def test_a_very_long_message_is_read_quickly(text):
+    start = time.perf_counter()
+    assert _wants_document(text) is False
+    assert time.perf_counter() - start < 5
 
 
 def test_document_tools_are_the_producing_ones():

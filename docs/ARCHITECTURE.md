@@ -262,6 +262,14 @@ Architecture:
     ├─ MAX_TOOL_USES=5 : synthèse forcée après N outils ; seul l'outil de
     │                  document reste offert tant que le document demandé
     │                  n'existe pas
+    ├─ Action demandée : après une recherche web fructueuse, synthèse, sauf si
+    │                  l'utilisateur demande aussi une action (_asks_for_action)
+    │                  ou un document (_wants_document). Mots entiers, questions
+    │                  écartées (_QUESTION_RE) : « opening days », « à quelle
+    │                  heure va ouvrir… », « comment supprimer… » ; refus aussi
+    │                  (_REFUSED_RE) : « ne supprime rien ». Sans document trouvé
+    │                  par les mots, le modèle lit la phrase et peut écarter une
+    │                  action (_Request, core/request_judge.py)
     ├─ Refus         : modification, suppression d'un skill ou script refusés
     │                  par l'utilisateur → synthèse tout de suite, sans autre
     │                  outil (_SKILL_APPROVED_TOOLS)
@@ -585,6 +593,20 @@ Capacités:
 ├─ Un verbe de création suivi d'un nom d'image : « create an image resizer »
 │  reste du code, « draw me a diagram » un schéma
 └─ strip_image_request(texte) : le sujet de l'image, sans la demande
+```
+
+**`core/request_judge.py`** - Fichier, action ou réponse : le modèle lit la demande
+
+```
+judge_request(message, llm) → FILE, MOVE, TEXT ("" si le modèle ne répond pas)
+├─ Appelé par ChatOrchestrator (_Request) après un outil ou une annonce sans fichier
+│  (« Creo subito il documento »), une fois par demande au plus, quand ses règles
+│  (mots français et anglais) ne trouvent pas de document à créer : « Il me faut un
+│  PDF sur les baleines », « Mi serve una relazione in Word »
+├─ Une action trouvée par les règles est relue : TEXT l'écarte (« écris-moi un poème »)
+├─ Une lettre, un e-mail ou un poème se lit dans le chat, sauf format nommé (_FORMAT_RE)
+├─ Un mot écrit, le message seul : ni la page ni le fichier lus n'y sont
+└─ « Comment déplacer… ? » dans les 12 langues : jamais un ordre (_HOW_RE)
 ```
 
 **`core/file_intent.py`** - « génère un fichier… » : code ou document
