@@ -51,6 +51,44 @@ except Exception:
     _DEFAULT_LLM_MODEL: str = "qwen3.5:4b"
 
 
+_THINKING_CUES_RE = re.compile(
+    r"\b(why|how|explain|analyze|analyse|compare|debug|fix|refactor|implement|write|code|"
+    r"python|rust|sql|algorithm|proof|prove|derive|calculate|solve|plan|architect|design|"
+    r"tradeoff|benchmark|error|traceback|exception|pourquoi|comment|explique|analyse|"
+    r"compare|corrige|code|algorithme|calcule|résous|planifie|architecture)\b",
+    re.IGNORECASE,
+)
+_CASUAL_OR_STORY_RE = re.compile(
+    r"^\s*(hi|hello|hey|yo|sup|good morning|good evening|good night|bonjour|salut|coucou|"
+    r"merci|thanks|thank you|ok|okay|bye|au revoir|tell me a story|write a story|"
+    r"raconte[- ]moi une histoire)\b",
+    re.IGNORECASE,
+)
+
+
+def is_local_ollama_url(url: str) -> bool:
+    """Return True if *url* points to loopback/localhost."""
+    if not url:
+        return True
+    parsed = urlsplit(str(url).strip())
+    host = (parsed.hostname or "").lower()
+    return host in ("", "127.0.0.1", "localhost", "::1")
+
+
+def should_enable_thinking(prompt: str) -> bool:
+    """Classify whether native reasoning (`think=True`) helps for *prompt*."""
+    text = (prompt or "").strip()
+    if not text:
+        return False
+    if _THINKING_CUES_RE.search(text):
+        return True
+    if _CASUAL_OR_STORY_RE.search(text) and len(text) < 160:
+        return False
+    if len(text) < 40 and "?" not in text:
+        return False
+    return len(text) >= 120 or "```" in text or "?" in text
+
+
 class LocalLLM:
     """
     Gestionnaire intelligent de LLM Local avec mémoire de conversation.
@@ -102,6 +140,18 @@ class LocalLLM:
     # Questions après lesquelles un contexte inchangé est renvoyé en fin de prompt
     CONTEXT_KEPT_TURNS = 4
 
+    # Class-level defaults so LocalLLM.__new__(LocalLLM) in tests works seamlessly
+    remote_url: str = ""
+    remote_num_ctx: int = 8192
+    keep_alive: Any = "1h"
+    adaptive_thinking: bool = False
+    prime_window_enabled: bool = False
+    prime_window_tokens: int = 4096
+    prime_keep_recent_turns: int = 4
+    prime_max_evicted_keep: int = 3
+    prime_head_dim: int = 32
+    prime_decay: float = 0.995
+
     def __init__(
         self,
         model="my_ai",
@@ -118,12 +168,32 @@ class LocalLLM:
         # réglables via le Panneau Réglages. Source unique partagée avec
         # ChatOrchestrator (qui lit ces attributs sur l'instance LocalLLM).
         _temp, _ctx, _to = 0.7, 32768, 1200
+        _remote_url, _remote_ctx, _keep_alive, _adaptive_think = "", 8192, "1h", False
+        _prime_enabled, _prime_win, _prime_recent, _prime_evict, _prime_dim, _prime_decay = (
+            False, 4096, 4, 3, 32, 0.995
+        )
         try:
             from core.config import get_config
             _cfg = get_config()
             _temp = float(_cfg.get("llm.local.temperature", 0.7))
             _ctx = int(_cfg.get("llm.local.num_ctx", 32768))
             _to = int(_cfg.get("llm.local.timeout", 1200))
+            _remote_url = str(_cfg.get("llm.local.remote_url", "") or "").strip().rstrip("/")
+            _remote_ctx = int(_cfg.get("llm.local.remote_num_ctx", 8192) or 8192)
+            _ka_raw = _cfg.get("llm.local.keep_alive", "1h")
+            if str(_ka_raw).strip() == "-1":
+                _keep_alive = -1
+            elif isinstance(_ka_raw, (int, float)):
+                _keep_alive = _ka_raw
+            else:
+                _keep_alive = str(_ka_raw or "1h")
+            _adaptive_think = bool(_cfg.get("llm.local.adaptive_thinking", False))
+            _prime_enabled = bool(_cfg.get("context_compression.prime_window.enabled", False))
+            _prime_win = int(_cfg.get("context_compression.prime_window.window_tokens", 4096) or 4096)
+            _prime_recent = int(_cfg.get("context_compression.prime_window.keep_recent_turns", 4) or 4)
+            _prime_evict = int(_cfg.get("context_compression.prime_window.max_evicted_keep", 3) or 3)
+            _prime_dim = int(_cfg.get("context_compression.prime_window.head_dim", 32) or 32)
+            _prime_decay = float(_cfg.get("context_compression.prime_window.decay", 0.995) or 0.995)
         except Exception:
             pass
         self.gen_temperature = _temp
@@ -132,6 +202,16 @@ class LocalLLM:
         # recharge le modèle (≈ 3,5 s sur GPU) dès qu'une requête demande un
         # autre num_ctx, et perd la conversation déjà lue
         self.gen_num_ctx = _ctx
+        self.remote_url = _remote_url
+        self.remote_num_ctx = _remote_ctx
+        self.keep_alive = _keep_alive
+        self.adaptive_thinking = _adaptive_think
+        self.prime_window_enabled = _prime_enabled
+        self.prime_window_tokens = _prime_win
+        self.prime_keep_recent_turns = _prime_recent
+        self.prime_max_evicted_keep = _prime_evict
+        self.prime_head_dim = _prime_dim
+        self.prime_decay = _prime_decay
         # Timeout : argument explicite prioritaire, sinon config (défaut 1200)
         self.timeout = timeout if timeout is not None else _to
         self.is_ollama_available = self._check_ollama_availability()
@@ -190,7 +270,7 @@ class LocalLLM:
                 "model": self.model,
                 "prompt": "hi",
                 "stream": False,
-                "keep_alive": "1h",
+                "keep_alive": self.keep_alive,
                 # Même fenêtre que les vraies requêtes : sinon la première
                 # recharge le modèle et le préchauffage ne sert à rien
                 "options": {"num_predict": 1, "temperature": 0.0, "num_ctx": self.gen_num_ctx},
@@ -284,8 +364,54 @@ class LocalLLM:
         """Retourne le nom du modèle actuellement actif."""
         return self.model
 
+    def _remote_chat_url(self) -> str:
+        """Return /api/chat endpoint for remote_url if configured."""
+        if not self.remote_url:
+            return ""
+        base = self.remote_url.rstrip("/")
+        if base.endswith("/api/chat"):
+            return base
+        if base.endswith("/api/generate"):
+            return base[: -len("/api/generate")] + "/api/chat"
+        return f"{base}/api/chat"
+
+    def _effective_num_ctx(self, target_url: Optional[str] = None) -> int:
+        """Pin num_ctx on remote non-local Ollama endpoints to prevent KV reload."""
+        url = target_url or self.chat_url
+        if not is_local_ollama_url(url):
+            return min(self.gen_num_ctx, self.remote_num_ctx)
+        return self.gen_num_ctx
+
+    def compress_history_with_prime(
+        self, query: str, messages: List[Dict[str, str]]
+    ) -> List[Dict[str, str]]:
+        """Compress message list deterministically via PRIME sliding-window salience."""
+        if not messages:
+            return messages
+        from core.prime_window import CortexSlidingWindowCompressor
+
+        comp = CortexSlidingWindowCompressor(
+            window_tokens=self.prime_window_tokens,
+            head_dim=self.prime_head_dim,
+            decay=self.prime_decay,
+        )
+        res = comp.compress_messages(
+            query=query,
+            messages=messages,
+            keep_recent_turns=self.prime_keep_recent_turns,
+            max_evicted_keep=self.prime_max_evicted_keep,
+        )
+        return res["messages"]
+
     def _check_ollama_availability(self):
-        """Vérifie si le serveur Ollama répond"""
+        """Vérifie si le serveur Ollama répond (distant opt-in ou local)."""
+        if self.remote_url:
+            try:
+                remote_ping = self._remote_chat_url().replace("/api/chat", "")
+                if requests.get(remote_ping, timeout=2).status_code == 200:
+                    return True
+            except Exception:
+                pass
         try:
             # On tente juste un ping rapide (GET sur la racine ou une API légère)
             response = requests.get(
@@ -345,6 +471,13 @@ class LocalLLM:
         conversation), reste récent pour le jour où le contexte changera.
         """
         history = list(self.conversation_history)
+        if self.prime_window_enabled and history:
+            last_user = ""
+            for msg in reversed(history):
+                if msg.get("role") == "user":
+                    last_user = str(msg.get("content", ""))
+                    break
+            history = self.compress_history_with_prime(last_user, history)
         kept, text = self._kept_context, (context or "").strip()
         if not kept or not text or kept["text"] != text:
             return history, False
@@ -408,9 +541,9 @@ class LocalLLM:
             "messages": messages,
             "stream": False,
             "think": think,
-            "keep_alive": "1h",
+            "keep_alive": self.keep_alive,
             # Même fenêtre que la réponse : une autre ferait recharger le modèle
-            "options": {"temperature": self.gen_temperature, "num_ctx": self.gen_num_ctx,
+            "options": {"temperature": self.gen_temperature, "num_ctx": self._effective_num_ctx(),
                         "num_predict": 1, "num_keep": -1},
         }
         if tools:
@@ -481,6 +614,37 @@ class LocalLLM:
         self.stop_advance_reads()
         return _resilient_post(url, **kwargs)
 
+    def _post_with_failover(self, data: Dict[str, Any], **kwargs):
+        """Post to remote_url first when configured, falling back to local chat_url."""
+        remote_chat = self._remote_chat_url()
+        if not remote_chat:
+            payload = dict(data)
+            if isinstance(payload.get("options"), dict):
+                opts = dict(payload["options"])
+                opts["num_ctx"] = self._effective_num_ctx(self.chat_url)
+                payload["options"] = opts
+            return self._post(self.chat_url, json=payload, **kwargs)
+
+        remote_payload = dict(data)
+        if isinstance(remote_payload.get("options"), dict):
+            r_opts = dict(remote_payload["options"])
+            r_opts["num_ctx"] = self._effective_num_ctx(remote_chat)
+            remote_payload["options"] = r_opts
+        try:
+            resp = self._post(remote_chat, json=remote_payload, **kwargs)
+            if getattr(resp, "status_code", 500) < 500:
+                return resp
+            print(f"⚠️ [LocalLLM] Remote Ollama HTTP {resp.status_code}, falling back to local")
+        except Exception as exc:
+            print(f"⚠️ [LocalLLM] Remote Ollama unreachable ({exc}), falling back to local")
+
+        local_payload = dict(data)
+        if isinstance(local_payload.get("options"), dict):
+            l_opts = dict(local_payload["options"])
+            l_opts["num_ctx"] = self._effective_num_ctx(self.chat_url)
+            local_payload["options"] = l_opts
+        return self._post(self.chat_url, json=local_payload, **kwargs)
+
     @classmethod
     def advance_token(cls) -> int:
         """Jeton des lectures d'avance (prime_prompt) : il ne vaut plus dès qu'un tour
@@ -522,10 +686,10 @@ class LocalLLM:
             "messages": messages,
             "stream": False,
             "think": False,
-            "keep_alive": "1h",  # [OPTIM] Persistance modèle en VRAM
+            "keep_alive": self.keep_alive,  # [OPTIM] Persistance modèle en VRAM
             "options": {
                 "temperature": self.gen_temperature,
-                "num_ctx": self.gen_num_ctx,
+                "num_ctx": self._effective_num_ctx(),
                 "num_predict": 8192,
                 "num_keep": -1,  # [OPTIM] Préserver system prompt lors de troncature contexte
             },
@@ -537,7 +701,11 @@ class LocalLLM:
             print(
                 f"⏳ [LocalLLM] Génération avec contexte ({len(self.conversation_history) if use_history else 0} messages précédents)..."
             )
-            response = self._post(self.chat_url, json=data, timeout=self.timeout)
+            response = (
+                self._post_with_failover(data, timeout=self.timeout)
+                if self.remote_url
+                else self._post(self.chat_url, json=data, timeout=self.timeout)
+            )
             if response.status_code == 200:
                 result = response.json()
                 assistant_response = result.get("message", {}).get("content", "")
@@ -619,14 +787,17 @@ class LocalLLM:
         messages.append(user_message)
 
         # Activer le thinking natif Qwen3.5 uniquement quand le widget est disponible
-        native_thinking = on_thinking_token is not None
+        # (et filtré par should_enable_thinking lorsque adaptive_thinking est actif)
+        native_thinking = (on_thinking_token is not None) and (
+            not self.adaptive_thinking or should_enable_thinking(prompt)
+        )
         data = {
             "model": self.model,
             "messages": messages,
             "stream": True,
             "think": native_thinking,
-            "keep_alive": "1h",  # [OPTIM] Persistance modèle en VRAM
-            "options": {"temperature": self.gen_temperature, "num_ctx": self.gen_num_ctx, "num_predict": 8192, "num_keep": -1},  # [OPTIM] num_keep: préserver system prompt
+            "keep_alive": self.keep_alive,  # [OPTIM] Persistance modèle en VRAM
+            "options": {"temperature": self.gen_temperature, "num_ctx": self._effective_num_ctx(), "num_predict": 8192, "num_keep": -1},  # [OPTIM] num_keep: préserver system prompt
         }
         if stop:
             data["options"]["stop"] = list(stop)
@@ -686,8 +857,10 @@ class LocalLLM:
         # Flux commencé (HTTP 200) ; fin voulue (Stop, callbacks) ; « done »
         started = stopped = done = False
         try:
-            with self._post(
-                self.chat_url, json=data, timeout=self.timeout, stream=True
+            with (
+                self._post_with_failover(data, timeout=self.timeout, stream=True)
+                if self.remote_url
+                else self._post(self.chat_url, json=data, timeout=self.timeout, stream=True)
             ) as resp:
                 if resp.status_code != 200:
                     print(f"⚠️ [LocalLLM] generate_stream HTTP {resp.status_code}")
@@ -825,18 +998,20 @@ class LocalLLM:
                 "tools": tools,
                 "stream": False,
                 "think": False,
-                "keep_alive": "1h",  # [OPTIM] Persistance modèle en VRAM
+                "keep_alive": self.keep_alive,  # [OPTIM] Persistance modèle en VRAM
                 "options": {
                     "temperature": self.gen_temperature,
-                    "num_ctx": self.gen_num_ctx,
+                    "num_ctx": self._effective_num_ctx(),
                     "num_predict": 4096,
                     "num_keep": -1,  # [OPTIM] Préserver system prompt lors de troncature contexte
                 },
             }
 
             try:
-                response = self._post(
-                    self.chat_url, json=data, timeout=self.timeout
+                response = (
+                    self._post_with_failover(data, timeout=self.timeout)
+                    if self.remote_url
+                    else self._post(self.chat_url, json=data, timeout=self.timeout)
                 )
                 if response.status_code != 200:
                     print(
@@ -1077,10 +1252,14 @@ class LocalLLM:
                 "messages": [{"role": "user", "content": summary_prompt}],
                 "stream": False,
                 "think": False,
-                "keep_alive": "1h",  # [OPTIM] Persistance modèle en VRAM
-                "options": {"temperature": 0.3, "num_ctx": self.gen_num_ctx, "num_predict": 512, "num_keep": -1},  # [OPTIM] num_keep: préserver system prompt
+                "keep_alive": self.keep_alive,  # [OPTIM] Persistance modèle en VRAM
+                "options": {"temperature": 0.3, "num_ctx": self._effective_num_ctx(), "num_predict": 512, "num_keep": -1},  # [OPTIM] num_keep: préserver system prompt
             }
-            response = self._post(self.chat_url, json=data, timeout=60)
+            response = (
+                self._post_with_failover(data, timeout=60)
+                if self.remote_url
+                else self._post(self.chat_url, json=data, timeout=60)
+            )
             if response.status_code == 200:
                 summary_text = response.json().get("message", {}).get("content", "").strip()
         except Exception as e:

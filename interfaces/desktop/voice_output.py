@@ -12,10 +12,11 @@ partent de ce fil, comme pour la saisie vocale.
 
 from __future__ import annotations
 
+import os
 import queue
 import re
 import threading
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 try:
     import pyttsx3
@@ -135,6 +136,18 @@ class VoiceOutput:
         self._voice_by_lang: dict = {}
         self._default_voice = None
         self._voice_index_built = False
+        self._neural: Optional[Any] = None
+
+    def _get_neural(self) -> Optional[Any]:
+        """Lazily load NeuralTTSEngine from config if available."""
+        if self._neural is None:
+            try:
+                from interfaces.desktop.neural_tts import NeuralTTSEngine
+
+                self._neural = NeuralTTSEngine.from_config()
+            except Exception:
+                self._neural = None
+        return self._neural
 
     # ── Singleton applicatif ────────────────────────────────────────────
     @classmethod
@@ -189,6 +202,11 @@ class VoiceOutput:
                 self._engine.stop()
             except Exception:
                 pass
+        if self._neural is not None:
+            try:
+                self._neural.stop()
+            except Exception:
+                pass
         self._speaking = False
         self._emit("idle")
 
@@ -210,22 +228,6 @@ class VoiceOutput:
         return True
 
     def _run(self) -> None:
-        # Construire l'index de voix une seule fois (moteur jetable).
-        if not self._voice_index_built:
-            try:
-                tmp = _new_engine()
-                self._build_voice_index(tmp)
-                try:
-                    tmp.stop()
-                except Exception:
-                    pass
-                del tmp
-                self._voice_index_built = True
-            except Exception as e:  # pragma: no cover - environment-dependent
-                print(f"⚠️ [TTS] init du moteur échouée : {e}")
-                self._emit("error")
-                return
-
         while True:
             gen, text = self._queue.get()
             if text is None:  # sentinelle d'arrêt (non utilisée pour l'instant)
@@ -236,6 +238,25 @@ class VoiceOutput:
             self._speaking = True
             self._emit("speaking")
             try:
+                if os.environ.get("MY_AI_STEALTH") == "1":
+                    continue
+
+                neural = self._get_neural()
+                if neural is not None and getattr(neural, "backend", "pyttsx3") != "pyttsx3":
+                    wav_path = neural.synthesize_to_wav(text, lang=self._detect_lang(text))
+                    if wav_path and neural.play_wav(wav_path):
+                        continue
+
+                if not self._voice_index_built:
+                    tmp = _new_engine()
+                    self._build_voice_index(tmp)
+                    try:
+                        tmp.stop()
+                    except Exception:
+                        pass
+                    del tmp
+                    self._voice_index_built = True
+
                 # Moteur NEUF à chaque lecture (cf. _new_engine) : un moteur
                 # SAPI5 réutilisé ne parle qu'une fois → fix de la re-lecture.
                 engine = _new_engine()
