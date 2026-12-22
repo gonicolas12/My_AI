@@ -1838,6 +1838,15 @@ utils/text_fold.py:
    des documents, résultats web, commandes de la bibliothèque de prompts.
    NFKD laisse « œ » et « æ » entiers, et [a-z0-9] coupait « sœur » en deux
 
+utils/control_tokens.py:
+├─ quote_marked_text(text) : texte lu (page, document, résultat d'outil) qui
+│  contient une balise de contrôle du modèle (im_start, im_end, think…), même
+│  abîmée : balise coupée, chaque ligne citée avec « | ». Sans balise : le
+│  même texte, à l'octet près. À appeler à la source, avant toute limite de taille
+├─ cut_request(payload) : dernier passage avant Ollama, balises seulement
+│  coupées (messages, réponses rejouées, arguments et descriptions d'outils)
+└─ unquoted(text) : texte d'origine, pour la ligne d'outil de la fenêtre
+
 utils/path_links.py:
 ├─ find_existing_paths(text) : plus long préfixe qui existe sur le disque
 │  (les chemins Windows contiennent des espaces)
@@ -2155,6 +2164,23 @@ Search speed:             <20ms pour 10M tokens
 ⚠️ Parsing PDF sources non fiables
 ⚠️ Pas de sanitization HTML/code input
 ```
+
+### Texte lu et balises de contrôle
+
+Ollama lit les balises `im_start`, `im_end` ou `tool_response`, écrites entre chevrons dans une page, un document ou le résultat d'un outil, comme les vraies balises du modèle : le texte pouvait fermer son résultat et ouvrir un faux message de l'utilisateur. `utils/control_tokens.py` neutralise ces balises, par du code :
+
+- **texte lu** (recherche web, documents joints et de la Mémoire, `@codebase`, fichiers, serveurs MCP, scripts de skills, outils de la conversation Code) : s'il contient une balise, elle est coupée et chaque ligne du texte est citée avec « | » ;
+- **vos messages, les réponses rejouées, les consignes d'un skill et les prompts d'un serveur MCP** : les balises sont seulement coupées, par une espace après le chevron ;
+- **la fenêtre et l'historique** gardent le texte d'origine ; un texte sans balise part à l'identique.
+
+Limites :
+
+- un faux message écrit en simple prose, sans balise, n'est pas détecté : seules en protègent les consignes du prompt et, pour supprimer un fichier ou modifier quelque chose par un outil MCP, la demande d'accord ;
+- un extrait de la Mémoire ou de `@codebase` est examiné seul : si la balise est dans un autre extrait du même document, il n'est pas cité ;
+- une réponse qui recopie un contenu cité garde les « | » ;
+- un document ou un code qui décrit ces balises est cité lui aussi. Dans la conversation Code, le modifier est moins sûr : un passage à remplacer recopié avec ses « | » est refusé, et le fichier reste intact.
+
+Un nouvel outil qui rend du texte venu d'ailleurs l'enveloppe dans `quote_marked_text`, avant de le couper.
 
 ## 📈 Extensibilité
 

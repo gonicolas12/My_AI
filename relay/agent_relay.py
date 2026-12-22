@@ -37,6 +37,7 @@ from core.i18n import tr
 from core.language_detector import reply_instruction, reply_language
 from models.ai_agents import AVAILABLE_AGENTS, AIAgent
 from models.local_llm import LocalLLM
+from utils.control_tokens import quote_marked_text
 from utils.logger import setup_logger
 
 from processors.attachments import read_attachment_text
@@ -595,7 +596,7 @@ class AgentRelayService:
             if desc:
                 sections.append(
                     f"--- Attached image: {fname} ---\n"
-                    f"Image description:\n{desc}"
+                    f"Image description:\n{quote_marked_text(desc)}"
                 )
             else:
                 sections.append(
@@ -609,7 +610,7 @@ class AgentRelayService:
             content = self._read_attached_file(fp)
             if content:
                 sections.append(
-                    f"--- Attached file: {os.path.basename(fp)} ---\n{content}"
+                    f"--- Attached file: {os.path.basename(fp)} ---\n{quote_marked_text(content)}"
                 )
         if sections:
             return task + "\n\n" + "\n\n".join(sections)

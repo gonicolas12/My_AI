@@ -38,6 +38,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 import requests
 
 from core.modelfile import with_today
+from utils.control_tokens import cut_request, quote_marked_text
 from utils.logger import setup_logger
 
 logger = setup_logger("AgenticExecutor")
@@ -629,6 +630,8 @@ def _strip_code_fence(text: str) -> str:
 # Approbation en attente : intervalle auquel l'attente du résultat d'un outil
 # vérifie si l'utilisateur a répondu
 _APPROVAL_POLL_SECONDS = 1.0
+# Taille au plus d'un résultat d'outil allongé par sa citation (_quoted_result)
+QUOTED_RESULT_MAX = 24_000
 
 
 class RemoteToolExecutor:
@@ -709,6 +712,17 @@ class RemoteToolExecutor:
 # ===========================================================================
 # Boucle agentique
 # ===========================================================================
+
+
+def _quoted_result(content: str) -> str:
+    """Résultat d'outil tel qu'il part au modèle : cité ligne par ligne s'il contient une
+    balise de contrôle (quote_marked_text), sans dépasser pour autant sa taille d'avant,
+    ou QUOTED_RESULT_MAX : un fichier de lignes vides triplerait."""
+    quoted = quote_marked_text(content)
+    limit = max(len(content), QUOTED_RESULT_MAX)
+    if len(quoted) <= limit:
+        return quoted
+    return f"{quoted[:limit]}\n[… result truncated: {len(quoted)} characters, {limit} kept]"
 
 
 class AgenticExecutor:
@@ -1009,7 +1023,7 @@ class AgenticExecutor:
         try:
             with requests.post(
                 self._chat_url,
-                json=data,
+                json=cut_request(data),
                 timeout=self.LLM_TIMEOUT_SECONDS,
                 stream=True,
             ) as resp:
@@ -1141,6 +1155,11 @@ class AgenticExecutor:
                     content = json.dumps(content, ensure_ascii=False)
                 except Exception:
                     content = str(content)
+            # Texte venu du projet ou d'une commande : cité s'il contient une balise de
+            # contrôle du modèle (la carte de l'outil montre l'original). « quoted » :
+            # déjà fait par l'outil, sur le PC
+            if not result.get("quoted"):
+                content = _quoted_result(content)
             tag = "tool_error" if result.get("is_error") else "tool_result"
             chunks.append(
                 f'<{tag} call_id="{call["call_id"]}" name="{call["name"]}">\n'

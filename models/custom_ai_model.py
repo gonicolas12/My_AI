@@ -23,6 +23,8 @@ try:
 except ImportError:
     multi_source_searcher = None
 
+from utils.control_tokens import quote_marked_text
+
 from .base_ai import BaseAI
 from .conversation_memory import ConversationMemory
 from .internet_search import InternetSearchEngine
@@ -776,7 +778,7 @@ class CustomAIModel(
         if context and isinstance(context, dict):
             rag_content = context.get("rag_context", "")
             if rag_content and len(rag_content.strip()) > 50:
-                parts.append(f"ADDITIONAL CONTEXT:\n{rag_content[:2000]}")
+                parts.append(f"ADDITIONAL CONTEXT:\n{quote_marked_text(rag_content)[:2000]}")
 
         clock = turn_time_note(user_input)
         if clock:
@@ -803,7 +805,7 @@ class CustomAIModel(
                 content = str(doc_data) if doc_data else ""
 
             if content:
-                all_content += f"\n\n--- {doc_name} ---\n{content}"
+                all_content += f"\n\n--- {doc_name} ---\n{quote_marked_text(content)}"
 
         return all_content.strip()
 

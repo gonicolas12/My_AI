@@ -230,6 +230,7 @@ If you notice unexpected behavior or errors after several launches, this script 
 - Local tools to **read, write and move files** and **create folders**, with the **full paths** returned by the tools checked carefully, so the AI can **organize workspaces** on its own.
 - **Files by date**: the AI lists a folder with each item's size, creation and modification dates, newest first, and keeps only a period when asked ("what did I download today?").
 - A **confirmation** dialog before any **file deletion**.
+- **Text the AI reads stays text**: a web page, document or tool result that contains the model's control tags (`im_start`, `im_end`…) is passed on as a quote, each line marked with "|", to keep it from posing as one of your messages. A fake message in plain prose is not detected, and an answer that copies quoted content keeps the "|" marks.
 
 ### 🦙 Ollama integration: 100% local LLM
 

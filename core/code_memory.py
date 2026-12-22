@@ -63,6 +63,7 @@ from core.memory_languages import (
     scope_phrases,
     word_count,
 )
+from utils.control_tokens import cut_request
 from utils.text_fold import fold
 
 logger = logging.getLogger(__name__)
@@ -610,7 +611,8 @@ class MemoryReader:
             "options": {"temperature": 0, "num_ctx": self._num_ctx,
                         "num_predict": num_predict, "num_keep": -1},
         }
-        response = self._post(self._chat_url, json=payload, timeout=self.TIMEOUT_SECONDS)
+        response = self._post(self._chat_url, json=cut_request(payload),
+                              timeout=self.TIMEOUT_SECONDS)
         response.raise_for_status()
         content = ((response.json() or {}).get("message") or {}).get("content") or ""
         data = json.loads(content)

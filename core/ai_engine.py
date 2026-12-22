@@ -35,6 +35,7 @@ from processors.docx_processor import DOCXProcessor
 from processors.pdf_processor import PDFProcessor
 from processors.pptx_processor import PPTXProcessor
 from tools.local_tools import local_math
+from utils.control_tokens import quote_marked_text
 from utils.file_manager import FileManager
 from utils.logger import setup_logger
 
@@ -42,7 +43,7 @@ from .chat_orchestrator import ChatOrchestrator
 from .config import get_config
 from .conversation import ConversationManager
 from .directory_listing import describe_directory, describe_file
-from .document_passages import select_passages
+from .document_passages import read_passages, select_passages
 from .file_intent import is_code_file_request, requested_document
 from .memory_documents import (MAX_NAMED, document_label, documents_at,
                                memory_documents_block, resolve_documents, results_block)
@@ -1122,7 +1123,7 @@ class AIEngine:
                     for i, r in enumerate(results, 1):
                         meta = r.get("metadata", {}) or {}
                         name = meta.get("file_path") or meta.get("file_name") or "file"
-                        parts.append(f"[{i}] {name}\n{r.get('content', '')[:700]}")
+                        parts.append(f"[{i}] {name}\n{quote_marked_text(str(r.get('content') or ''))[:700]}")
                     return "\n\n".join(parts)
                 except Exception as exc:
                     return f"Error: codebase search failed: {exc}"
@@ -1176,20 +1177,20 @@ class AIEngine:
                     if file_name in stored:
                         content = stored[file_name].get("content", "")
                         if content:
-                            return self._clip_document(content, limit)
+                            return self._clip_document(quote_marked_text(content), limit)
                     # Correspondance insensible à la casse
                     file_name_lower = file_name.lower()
                     for stored_name, stored_data in stored.items():
                         if stored_name.lower() == file_name_lower:
                             content = stored_data.get("content", "")
                             if content:
-                                return self._clip_document(content, limit)
+                                return self._clip_document(quote_marked_text(content), limit)
                     # Dernier recours : un seul document en mémoire → le retourner
                     if len(stored) == 1:
                         only_doc = next(iter(stored.values()))
                         content = only_doc.get("content", "")
                         if content:
-                            return self._clip_document(content, limit)
+                            return self._clip_document(quote_marked_text(content), limit)
                     # Plusieurs documents sans correspondance → signaler à l'IA
                     doc_list = ", ".join(stored.keys())
                     return (
@@ -1208,13 +1209,14 @@ class AIEngine:
             try:
                 if ext == ".pdf":
                     text = self.pdf_processor.extract_text(str(fpath))
-                    return self._clip_document(text, limit)
+                    return self._clip_document(quote_marked_text(text), limit)
                 elif ext in (".docx", ".doc"):
                     result = self.docx_processor.extract_text(str(fpath))
-                    return self._clip_document(result.get("content", ""), limit)
+                    return self._clip_document(
+                        quote_marked_text(str(result.get("content") or "")), limit)
                 else:
                     text = fpath.read_text(encoding="utf-8", errors="replace")
-                    return self._clip_document(text, limit)
+                    return self._clip_document(quote_marked_text(text), limit)
             except Exception as exc:
                 return f"Error reading file: {exc}"
 
@@ -1252,7 +1254,7 @@ class AIEngine:
                 since = str(other.get("since") or "").strip()
                 if since and not period:
                     period = f"since {since}" if since[:1].isdigit() else since
-                return describe_directory(path, pattern, period)
+                return quote_marked_text(describe_directory(path, pattern, period))
             except Exception as exc:
                 return f"Error listing directory: {exc}"
 
@@ -1334,7 +1336,8 @@ class AIEngine:
                 for found in results:
                     details = describe_file(found)
                     lines.append(f"{found}\n    ({details})" if details else found)
-                return f"Files found ({len(results)} max):\n" + "\n".join(lines)
+                return (f"Files found ({len(results)} max):\n"
+                        + quote_marked_text("\n".join(lines)))
             except Exception as exc:
                 return f"Error: file search failed: {exc}"
 
@@ -2868,7 +2871,7 @@ Que voulez-vous que je fasse pour vous ?""",
             for doc in docs[:MAX_NAMED]:
                 text = store.document_text(doc["id"])
                 if text:
-                    sections.append(f"=== {document_label(doc)} ===\n{text}")
+                    sections.append(f"=== {document_label(doc)} ===\n{quote_marked_text(text)}")
         except Exception as exc:  # pylint: disable=broad-except
             self.logger.warning("Documents de la mémoire illisibles : %s", exc)
             return ""
@@ -3007,7 +3010,7 @@ Que voulez-vous que je fasse pour vous ?""",
                 return ""
             return memory_documents_block(
                 query, store, self._document_char_budget() // 2,
-                lambda text, question, limit: select_passages(
+                lambda text, question, limit: read_passages(
                     text, question, limit, passage_similarities),
                 exclude=self._session_document_names(),
                 search=self.get_vector_memory().search_similar,
@@ -3793,13 +3796,17 @@ Que voulez-vous que je fasse pour vous ?""",
         réduit au début et aux passages proches de la question, par les mots
         et par le sens (modèle multilingue, s'il est téléchargé).
         """
-        docs = {}
+        docs, quoted = {}, set()
         for doc_name, doc_data in self._select_relevant_docs(query, stored_documents).items():
             doc_content = (
                 doc_data.get("content", "") if isinstance(doc_data, dict) else str(doc_data)
             )
             if doc_content:
-                docs[doc_name] = doc_content
+                # Une balise de contrôle du modèle dans le document : il est cité ligne par
+                # ligne, avant le partage du budget (utils/control_tokens.py)
+                docs[doc_name] = quote_marked_text(doc_content)
+                if docs[doc_name] is not doc_content:
+                    quoted.add(doc_name)
 
         # Ce qui part réellement au modèle (la mémoire peut garder d'autres
         # documents : absents de la conversation affichée, ou non désignés)
@@ -3818,7 +3825,8 @@ Que voulez-vous que je fasse pour vous ?""",
 
         return [
             f"=== {doc_name} ===\n"
-            + select_passages(doc_content, query, limits[doc_name], passage_similarities)
+            + select_passages(doc_content, query, limits[doc_name], passage_similarities,
+                              quoted=doc_name in quoted)
             for doc_name, doc_content in docs.items()
         ]
 

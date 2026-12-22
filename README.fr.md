@@ -230,6 +230,7 @@ Si vous observez des comportements inattendus ou des erreurs après plusieurs la
 - Outils locaux pour **lire, écrire, déplacer des fichiers** et **créer des dossiers**, avec vérification des **chemins complets** retournés par les outils : l'IA peut **organiser les espaces de travail** de manière autonome.
 - **Fichiers par date** : l'IA liste un dossier avec la taille et les dates de création et de modification de chaque élément, du plus récent au plus ancien, et ne garde qu'une période quand on la demande (« qu'est-ce que j'ai téléchargé aujourd'hui ? »).
 - Dialogue de **confirmation** avant toute **suppression de fichier**.
+- **Un texte lu reste un texte** : une page web, un document ou un résultat d'outil qui contient les balises de contrôle du modèle (`im_start`, `im_end`…) lui est transmis comme une citation, chaque ligne marquée d'un « | », pour l'empêcher de se faire passer pour un de vos messages. Un faux message en simple prose n'est pas détecté, et une réponse qui recopie un contenu cité garde les « | ».
 
 ### 🦙 Intégration Ollama — LLM 100% local
 

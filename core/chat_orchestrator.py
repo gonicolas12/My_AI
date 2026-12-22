@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import requests
 
 from utils.citations import SOURCES_STOP, sources_block, sources_tail
+from utils.control_tokens import cut_request
 
 from .modelfile import drop_tools_section, with_modelfile
 from .platform_paths import PATH_EXAMPLES as _PATH_EX
@@ -291,6 +292,9 @@ def _document_confirmation(
 def _resilient_post(url, **kwargs):
     """requests.post avec retry automatique via tenacity (si disponible)."""
     timeout = kwargs.pop("timeout", 1200)
+    if "json" in kwargs:
+        # Aucune balise de contrôle du modèle dans ce qui part (utils/control_tokens.py)
+        kwargs["json"] = cut_request(kwargs["json"])
     return requests.post(url, timeout=timeout, **kwargs)
 
 

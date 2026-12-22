@@ -71,6 +71,7 @@ from core.skill_tools import topic_block as skills_topic_block
 from core.skills import MODEL_TEXT_MAX, SkillError
 from core.time_of_day import turn_time_note
 from relay.code_links import conversation_files, reply_links, workspace_roots
+from utils.control_tokens import quote_marked_text, unquoted
 from utils.logger import setup_logger
 
 logger = setup_logger("CodeHub")
@@ -708,7 +709,10 @@ class CodeHub:
                 return
             if part["status"] != "denied":
                 part["status"] = "failed" if result.get("is_error") else "completed"
-            part["output"] = _clip(result.get("content", ""), MAX_TOOL_OUTPUT)
+            output = result.get("content", "")
+            if result.get("quoted"):  # la carte montre le texte d'origine
+                output = unquoted(str(output))
+            part["output"] = _clip(output, MAX_TOOL_OUTPUT)
             part.pop("options", None)
             self._emit("tool", {"message_id": run.message_id, **self._tool_view(part)})
 
@@ -1331,7 +1335,9 @@ class _HubTools:
                     "description": str(result.skill.get("description") or ""),
                     "action": result.action}
             self._hub._tool_skill(run, call_id, card)  # pylint: disable=protected-access
-        return {"content": result.text, "is_error": result.is_error}
+        # « quoted » : la sortie d'un script est déjà citée ; les consignes d'un skill installé
+        # ne le sont pas (leurs balises sont seulement coupées)
+        return {"content": result.text, "is_error": result.is_error, "quoted": True}
 
     def _skill_file(self, input_data: Any) -> Optional[str]:
         """
@@ -1408,7 +1414,7 @@ class _HubTools:
         except Exception as exc:  # pylint: disable=broad-except
             logger.warning("Conversation Code : search_memory en échec (%s)", exc)
             return {"content": f"Error: memory search failed: {exc}", "is_error": True}
-        return {"content": content, "is_error": False}
+        return {"content": content, "is_error": False, "quoted": True}
 
 
 def _signature(facts: List[Dict[str, Any]]) -> List[List[Any]]:
@@ -1457,7 +1463,7 @@ def _text_block(path: str, name: str, limit: int) -> str:
         return f"[Attachment « {name} » unreadable: {exc}]"
     if not content.strip():
         return f"[Attachment « {name} » empty]"
-    return f"Attachment « {name} »:\n```\n{_clip(content, limit)}\n```"
+    return f"Attachment « {name} »:\n```\n{_clip(quote_marked_text(content), limit)}\n```"
 
 
 def _image_block(path: str, name: str, describe: Optional[Callable[[str, str], Optional[str]]],
@@ -1475,7 +1481,7 @@ def _image_block(path: str, name: str, describe: Optional[Callable[[str, str], O
     if not description:
         return (f"[Attached image « {name} »: no model can see images "
                 "(ollama pull qwen3.5:4b).]")
-    return f"Attached image « {name} », described by the vision model:\n{description.strip()}"
+    return f"Attached image « {name} », described by the vision model:\n{quote_marked_text(description.strip())}"
 
 
 # ── Protocole du Relay ──────────────────────────────────────────────────────

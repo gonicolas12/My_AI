@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from core.session_manager import workspace_dir
+from utils.control_tokens import quote_marked_text
 
 try:
     from core.config import get_config
@@ -733,5 +734,5 @@ class FolderIndexer:
         for res in results:
             meta = res.get("metadata", {}) or {}
             name = meta.get("file_path") or meta.get("file_name") or "fichier"
-            parts.append(f"--- {name} ---\n{res.get('content', '')}")
+            parts.append(f"--- {name} ---\n{quote_marked_text(str(res.get('content') or ''))}")
         return "\n\n".join(parts)
