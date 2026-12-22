@@ -46,6 +46,7 @@ from core.memory_documents import memory_links, unmentioned_near_folders
 from core.skill_tools import expand_command as expand_skill_command
 from core.skill_tools import tool_target as skill_target
 from core.skills import library as skill_library
+from utils.control_tokens import unquoted
 from utils.logger import setup_logger
 from utils.path_links import IS_WINDOWS, find_existing_paths
 
@@ -353,7 +354,9 @@ def _tool_summary(tool_name: str, result: Any) -> Dict[str, Any]:
     """Résumé d'un résultat d'outil : réussite, première ligne, sources."""
     text = result if isinstance(result, str) else str(result or "")
     stripped = text.strip()
-    first = next((line.strip() for line in stripped.splitlines() if line.strip()), "")
+    # La ligne de l'outil montre le texte d'origine, pas sa citation pour le modèle
+    shown = unquoted(stripped)
+    first = next((line.strip() for line in shown.splitlines() if line.strip()), "")
     if len(first) > 160:
         first = first[:157] + "…"
     sources = len(set(_URL_RE.findall(text))) if tool_name == "web_search" else 0

@@ -16,6 +16,7 @@ import re
 from collections import Counter
 from typing import Callable, List, Optional, Set
 
+from utils.control_tokens import quote_lines, quote_marked_text
 from utils.text_fold import fold
 
 # Similarité de sens de chaque passage à la question (None : indisponible)
@@ -55,8 +56,20 @@ _BM25_K1 = 1.5
 _BM25_B = 0.75
 
 
-def select_passages(
+def read_passages(
     text: str, query: str, limit: int, similarity: Optional[Similarity] = None
+) -> str:
+    """select_passages pour un document lu : s'il contient une balise de contrôle du
+    modèle, il est d'abord cité ligne par ligne (utils/control_tokens.py)."""
+    shown = quote_marked_text(text)
+    if shown is text:
+        return select_passages(text, query, limit, similarity)
+    return select_passages(shown, query, limit, similarity, quoted=True)
+
+
+def select_passages(
+    text: str, query: str, limit: int, similarity: Optional[Similarity] = None,
+    quoted: bool = False,
 ) -> str:
     """
     Extraits d'un document qui tiennent dans `limit` caractères
@@ -67,6 +80,7 @@ def select_passages(
         limit: Nombre maximal de caractères d'extraits
         similarity: Similarité de sens de chaque passage à la question ; sans
             elle (ou si elle renvoie None), seuls les mots comptent
+        quoted: Texte cité (quote_lines) : la suite d'une ligne trop longue l'est aussi
 
     Returns:
         Le texte entier s'il tient ; sinon une mention de sélection, puis le
@@ -112,7 +126,8 @@ def select_passages(
     for index in sorted(chosen):
         if index != previous + 1:
             parts.append("[…]")
-        parts.append(chunks[index])
+        chunk = chunks[index]
+        parts.append(quote_lines(chunk) if quoted and not chunk.startswith("| ") else chunk)
         previous = index
     if previous != len(chunks) - 1:
         parts.append("[…]")

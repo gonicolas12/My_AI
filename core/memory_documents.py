@@ -34,6 +34,8 @@ from datetime import datetime
 from pathlib import PurePosixPath
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
 
+from utils.control_tokens import quote_marked_text
+
 # Documents nommés mis dans le prompt, au plus (les plus récents)
 MAX_NAMED = 3
 # Dossier nommé : fichiers listés et extraits, au plus
@@ -459,7 +461,8 @@ def results_block(results: List[Dict[str, Any]], chars: int = RESULT_CHARS) -> s
         group = groups.setdefault(key, {"meta": meta, "texts": []})
         text = str(result.get("content", result.get("text", "")) or "").strip()
         if text:
-            group["texts"].append(text[:chars])
+            # Cité s'il contient une balise de contrôle du modèle, avant la coupe
+            group["texts"].append(quote_marked_text(text)[:chars])
     lines = []
     for number, group in enumerate(groups.values(), 1):
         lines.append(f"[{number}] {document_label(group['meta'])}\n"

@@ -49,6 +49,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from core.skills import SKILL_FILE, Skill, SkillError, SkillLibrary, _is_binary, _safe_relative
 from core.skills import _decode as _decode_text
+from utils.control_tokens import quote_marked_text
 from utils.logger import setup_logger
 
 logger = setup_logger("skill_scripts")
@@ -378,7 +379,8 @@ class ScriptRun:
         if self.attachments:
             lines.append("Attached files copied into this folder: "
                          + ", ".join(self.attachments) + ".")
-        out, err = _clip_pair(self.stdout.strip(), self.stderr.strip())
+        out, err = _clip_pair(quote_marked_text(self.stdout.strip()),
+                              quote_marked_text(self.stderr.strip()))
         lines.append(f"Output:\n{out}" if out else "Output: (nothing)")
         if err:
             lines.append(f"Errors:\n{err}")

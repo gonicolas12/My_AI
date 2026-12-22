@@ -39,6 +39,7 @@ from bs4 import BeautifulSoup, FeatureNotFound
 from requests.adapters import HTTPAdapter
 
 from utils.citations import DEFAULT_HEADER, SOURCES_NOTE
+from utils.control_tokens import has_marker, quote_lines, quote_marked_text
 from utils.text_fold import fold
 
 try:  # magasin de certificats du système (certificat racine d'un proxy d'entreprise)
@@ -832,6 +833,9 @@ def page_blocks(raw: bytes, encoding: Optional[str] = None) -> Tuple[str, List[s
     """
     Texte d'une page, bloc par bloc, sans menus ni bandeaux.
 
+    Une balise de contrôle du modèle dans la page (utils/control_tokens.py) : tous
+    ses blocs sont cités ligne par ligne, avant le choix des passages.
+
     Returns:
         (titre de la page, blocs de texte dans l'ordre de lecture)
     """
@@ -866,6 +870,10 @@ def page_blocks(raw: bytes, encoding: Optional[str] = None) -> Tuple[str, List[s
             if len(line) >= 40 and line not in seen:
                 seen.add(line)
                 blocks.append(line)
+    # Cherchée aussi dans le texte entier : une ligne faite d'une seule balise est trop
+    # courte pour être gardée, et le reste du faux message passait pour du texte ordinaire
+    if has_marker(root.get_text()) or has_marker("\n".join(blocks)):
+        blocks = [quote_lines(block) for block in blocks]
     return title, blocks
 
 
@@ -979,12 +987,12 @@ def format_results(response: SearchResponse) -> str:
         "",
     ]
     for number, result in enumerate(response.results, 1):
-        lines.append(f"[{number}] {result.title}")
+        lines.append(f"[{number}] {quote_marked_text(result.title)}")
         # Même écriture que dans le bloc Sources : extract_sources (utils/
         # citations.py) y verrait sinon deux adresses, la brute coupée à « ( »
         lines.append(f"Link: {_link_target(result.url)}")
         if result.snippet:
-            lines.append(f"Excerpt: {result.snippet}")
+            lines.append(f"Excerpt: {quote_marked_text(result.snippet)}")
         if result.content and result.content != result.snippet:
             lines.append(f"Page content:\n{result.content}")
         lines.append("")
@@ -1284,7 +1292,7 @@ class EnhancedInternetSearchEngine:
             return f"No readable text on the page {url} (content rendered with JavaScript?)."
         source = SearchResult(title=title or _domain(url), url=url)
         result = "\n".join([
-            f"Content of the page « {source.title} » ({_link_target(url)}):",
+            f"Content of the page « {quote_marked_text(source.title)} » ({_link_target(url)}):",
             "",
             text,
             "",

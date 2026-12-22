@@ -200,6 +200,7 @@ Chaque service décide ensuite de ce qu'il montre :
 - **Stop** : un appel en cours est abandonné dès que vous cliquez Stop.
 - **Erreurs** : une erreur signalée par le serveur (`isError`) commence par « [Erreur serveur MCP '…'] » : la ligne d'outil de la fenêtre et la boucle d'outils la comptent comme un échec.
 - **Résultats** : le texte est gardé, coupé au-delà de 24 000 caractères ; une image, un son ou un fichier sont enregistrés dans `outputs/mcp/` et le modèle reçoit leur chemin, cliquable dans la réponse. Envoyée telle quelle, une image de 400 × 300 faisait 480 700 caractères de base64, plus que tout le contexte du modèle.
+- **Balises du modèle dans un résultat** (`im_start`, `im_end`, `think`…) : elles sont coupées et le résultat est cité ligne par ligne avec « | », avant la limite de 24 000 caractères ([détails](ARCHITECTURE.md#texte-lu-et-balises-de-contrôle)). Un faux message en simple prose n'est pas détecté.
 - **Serveur arrêté en cours de route** : repéré par un ping toutes les 15 s, ou dès qu'un appel échoue. Ses outils ne sont plus proposés au modèle, le menu passe au rouge avec la cause, et il est relancé une fois s'il avait tenu au moins 30 s.
 - **Sortie d'erreur** de chaque serveur local : `logs/mcp/<nom>.log`, vidé à chaque lancement ; ses dernières lignes s'affichent dans le menu en cas d'erreur.
 

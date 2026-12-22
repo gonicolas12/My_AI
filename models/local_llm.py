@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 import requests
 
 from core.modelfile import with_modelfile
+from utils.control_tokens import cut_request
 
 # [OPTIM] Retry résilient sur les appels réseau Ollama
 try:
@@ -27,6 +28,9 @@ except ImportError:
 def _resilient_post(url, **kwargs):
     """requests.post avec retry automatique via tenacity (si disponible)."""
     timeout = kwargs.pop("timeout", 1200)
+    if "json" in kwargs:
+        # Aucune balise de contrôle du modèle dans ce qui part (utils/control_tokens.py)
+        kwargs["json"] = cut_request(kwargs["json"])
     return requests.post(url, timeout=timeout, **kwargs)
 
 
@@ -451,7 +455,7 @@ class LocalLLM:
                            else http.client.HTTPConnection)
         connection = connection_type(url.hostname, url.port, timeout=self.timeout)
         try:
-            connection.request("POST", url.path, body=json.dumps(data).encode("utf-8"),
+            connection.request("POST", url.path, body=json.dumps(cut_request(data)).encode("utf-8"),
                                headers={"Content-Type": "application/json"})
             deadline = _time.monotonic() + self.timeout
             while not select.select([connection.sock], [], [], self._ADVANCE_POLL)[0]:

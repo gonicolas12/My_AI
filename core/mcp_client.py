@@ -63,6 +63,8 @@ except ImportError:  # pragma: no cover
     anyio = None  # type: ignore[assignment]
     httpx = None  # type: ignore[assignment]
 
+from utils.control_tokens import has_marker, quote_lines, quote_marked_text
+
 from . import mcp_identity, mcp_oauth, mcp_routing
 
 
@@ -452,6 +454,8 @@ def _result_text(server: str, tool: str, result: Any) -> str:
     comptent comme un échec.
     """
     parts: List[str] = []
+    # Parties écrites par le serveur (les autres sont de My_AI)
+    written = set()
     for block in getattr(result, "content", None) or []:
         kind = getattr(block, "type", None)
         try:
@@ -464,6 +468,7 @@ def _result_text(server: str, tool: str, result: Any) -> str:
                 resource = getattr(block, "resource", None)
                 text = getattr(resource, "text", None)
                 if text is not None:
+                    written.add(len(parts))
                     parts.append(str(text))
                 else:
                     path = _save_binary(server, tool, getattr(resource, "blob", ""),
@@ -471,16 +476,25 @@ def _result_text(server: str, tool: str, result: Any) -> str:
                     parts.append(f"[File saved: {path}]")
             elif kind == "resource_link":
                 name = getattr(block, "name", "") or getattr(block, "uri", "")
+                written.add(len(parts))
                 parts.append(f"[Resource: {name} — {getattr(block, 'uri', '')}]")
             elif hasattr(block, "text"):
+                written.add(len(parts))
                 parts.append(str(block.text))
             else:
+                written.add(len(parts))
                 parts.append(str(block)[:500])
         except (OSError, ValueError) as exc:
             parts.append(f"[Unreadable « {kind} » content: {exc}]")
     structured = getattr(result, "structuredContent", None)
     if not parts and structured is not None:
+        written.add(len(parts))
         parts.append(json.dumps(structured, ensure_ascii=False))
+    # Une balise de contrôle du modèle dans l'une d'elles : toutes sont citées, avant la
+    # limite de taille (utils/control_tokens.py)
+    if has_marker("\n".join(parts)):
+        parts = [quote_lines(part) if index in written else part
+                 for index, part in enumerate(parts)]
     text = "\n".join(parts)
     if len(text) > MAX_RESULT_CHARS:
         text = (f"{text[:MAX_RESULT_CHARS]}\n[… result truncated: {len(text)} characters, "
@@ -1601,7 +1615,7 @@ class MCPManager:
                 try:
                     return await self._call_external(conn, original_name, arguments)
                 except Exception as exc:  # pylint: disable=broad-except
-                    return f"[Error from MCP server '{server_name}'] {_reason(exc)}"
+                    return f"[Error from MCP server '{server_name}'] {quote_marked_text(_reason(exc))}"
 
         return self._unavailable(tool_name)
 
@@ -1633,7 +1647,7 @@ class MCPManager:
                 return INTERRUPTED_RESULT
             except concurrent.futures.TimeoutError:
                 if future.done():  # l'appel lui-même a levé TimeoutError
-                    return f"[Error from MCP server '{server}'] {_reason(future.exception())}"
+                    return f"[Error from MCP server '{server}'] {quote_marked_text(_reason(future.exception()))}"
                 stopped = False
                 if is_interrupted is not None:
                     try:
@@ -1648,7 +1662,7 @@ class MCPManager:
                     return (f"[Error from MCP server '{server}'] no answer within "
                             f"{conn.config.timeout:.0f} s")
             except Exception as exc:  # pylint: disable=broad-except
-                return f"[Error from MCP server '{server}'] {_reason(exc)}"
+                return f"[Error from MCP server '{server}'] {quote_marked_text(_reason(exc))}"
 
     def execute_tool_sync(self, tool_name: str, arguments: Dict) -> str:
         """Wrapper synchrone pour execute_tool_async().

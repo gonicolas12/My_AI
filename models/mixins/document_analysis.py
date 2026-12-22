@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 
 from core.modelfile import with_modelfile
 from processors.code_processor import CodeProcessor
+from utils.control_tokens import quote_marked_text
 
 
 class DocumentAnalysisMixin:
@@ -3075,7 +3076,7 @@ class DocumentAnalysisMixin:
         # Créer un prompt pour le LLM
         summary_prompt = f"""Here are relevant excerpts from a document:
 
-{combined_content[:2000]}
+{quote_marked_text(combined_content)[:2000]}
 
 User's question: {question}
 
