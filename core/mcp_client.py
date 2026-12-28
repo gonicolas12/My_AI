@@ -1404,6 +1404,11 @@ class MCPManager:
                                     light_only=True)
         return local + routing.tools
 
+    def named_servers(self, message: str) -> List[str]:
+        """Serveurs connectés que le message nomme (« dans mon Notion… »)."""
+        return [server.name for server in self._routed_servers()
+                if mcp_routing.mentions(message, server.aliases)]
+
     def named_unavailable(self, message: str) -> List[str]:
         """Serveurs que le message nomme, présents dans le menu MCP mais pas connectés
         (désactivés, en erreur, connexion requise) : le modèle doit le dire."""

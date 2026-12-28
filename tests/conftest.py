@@ -7,7 +7,8 @@ import socket
 import pytest
 
 import core.chat_memory as chat_memory
-from core import chat_orchestrator, mcp_client, mcp_oauth, mcp_servers, skill_scripts, skills
+from core import (attachment_tools, chat_orchestrator, mcp_client, mcp_oauth, mcp_servers,
+                  skill_scripts, skills)
 from interfaces.desktop import skills as desktop_skills
 
 # ── Le vrai Ollama hors d'atteinte ─────────────────────────────────────────
@@ -64,8 +65,11 @@ for _module, _name in (("proactor_events", "BaseProactorEventLoop"),
 @pytest.fixture(autouse=True)
 def _no_request_judge(monkeypatch):
     """La lecture de la demande par le modèle (core/request_judge.py) ne répond pas : la
-    boucle d'outils s'en tient à ses règles. Les tests qui la portent la remplacent."""
+    boucle d'outils et le choix des outils avec une pièce jointe s'en tiennent à leurs
+    règles. Les tests qui la portent la remplacent."""
     monkeypatch.setattr(chat_orchestrator, "judge_request", lambda *_args, **_kwargs: "")
+    monkeypatch.setattr(attachment_tools, "judge_with_attachment",
+                        lambda *_args, **_kwargs: frozenset())
 
 
 @pytest.fixture(autouse=True)

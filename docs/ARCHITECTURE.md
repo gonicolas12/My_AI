@@ -237,6 +237,8 @@ Responsabilités:
 │  un refus est coupé sans être affiché et la réponse redemandée une fois par
 │  un message de rappel, qui prolonge la conversation : Ollama reprend le
 │  prompt déjà calculé (quelques secondes au lieu de ≈ 2 min sur CPU)
+├─ Outils d'une conversation avec pièce jointe (_offer_with_documents) : ceux que
+│  demande le message, et eux seuls peuvent s'exécuter (core/attachment_tools.py)
 ├─ Coordination processeurs/générateurs
 ├─ Délégation tool-calling → ChatOrchestrator
 └─ Point d'entrée unique pour toutes les opérations
@@ -607,6 +609,37 @@ judge_request(message, llm) → FILE, MOVE, TEXT ("" si le modèle ne répond pa
 ├─ Une lettre, un e-mail ou un poème se lit dans le chat, sauf format nommé (_FORMAT_RE)
 ├─ Un mot écrit, le message seul : ni la page ni le fichier lus n'y sont
 └─ « Comment déplacer… ? » dans les 12 langues : jamais un ordre (_HOW_RE)
+
+judge_with_attachment(message, llm) → {ANSWER}, {WEB}, {FILE}, {WEB, FILE}, {PC} ou
+│                                     {MEMORY} (vide si le modèle ne répond pas)
+└─ Un fichier est joint : ce qu'il faut pour répondre. Le message seul est lu, jamais
+   le fichier : un ordre caché dans son texte ne peut pas faire offrir un outil
+```
+
+**`core/attachment_tools.py`** - Outils offerts quand un fichier est joint à la conversation
+
+Le texte du fichier est dans le prompt de chaque message ; le message dit quels outils
+l'accompagnent :
+
+| Le message demande | Outils offerts | Texte du fichier |
+|---|---|---|
+| une réponse (question, résumé, traduction…) | aucun | dans le prompt |
+| internet | `web_search` | dans le prompt |
+| un document à créer ou à modifier | `generate_document`, `edit_document` | dans le prompt |
+| la Mémoire | `search_memory` | dans le prompt |
+| un serveur MCP connecté, par son nom | les siens (accord avant une modification) | dans le prompt |
+| les fichiers de l'ordinateur | les outils habituels, sauf `search_memory` | **écarté** |
+
+```
+├─ Écrire ou déplacer un fichier ne demande aucun accord : ces outils et le texte
+│  d'une pièce jointe ne sont jamais réunis. read_local_file ne le rend pas non plus
+│  (HIDDEN_TEXT), ni le plan d'un document créé dans ce tour
+├─ Un outil non offert ne s'exécute pas, même appelé (NOT_OFFERED), y compris au
+│  nouvel essai sans les gros serveurs MCP
+├─ web_search et serveurs MCP : une adresse web doit venir du message, du fichier ou d'un
+│  résultat du tour (unknown_address), pour que le texte ne parte pas dans une adresse
+├─ generate_document : le rédacteur, un appel à part sans outil, reçoit le texte du fichier
+└─ Le modèle ne répond pas : quelques mots sûrs, sinon aucun outil
 ```
 
 **`core/file_intent.py`** - « génère un fichier… » : code ou document

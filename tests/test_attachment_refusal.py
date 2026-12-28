@@ -26,6 +26,10 @@ REFUSALS = [
     "`cybersécurité 1er semestre 2025Corrigé_fr.pdf` qui semble être",
     "Je ne peux pas ouvrir ce PDF. Pourriez-vous me transmettre le contenu du document ?",
     "Je n'ai pas accès au fichier mentionné.",
+    # La demande du fichier ne vient qu'à la phrase suivante
+    "Je ne peux pas résumer le document car il n'est pas fourni dans notre conversation. "
+    "Pouvez-vous me l'envoyer ?",
+    "Je ne peux pas lire ce fichier, puisque son contenu n’a pas été transmis.",
 ]
 # Réponses correctes (dont des débuts réels) qui ne doivent pas être écartées
 ANSWERS = [
@@ -36,6 +40,8 @@ ANSWERS = [
     "Merci de verrouiller votre poste (Windows + L) dès que vous vous absentez.",
     "Je vais analyser le contenu du PDF que vous avez mentionné. Pour être précis, "
     "je vais extraire et structurer les informations.",
+    "Je ne peux pas vous donner le montant car il n'est pas fourni dans le document.",
+    "Le document ne précise pas la date : elle n'est pas fournie.",
 ]
 
 

@@ -935,8 +935,8 @@ def test_engine_runs_a_skill_tool_with_its_card_and_its_confirmation(lib):
 def test_read_local_file_reads_the_files_of_a_skill_of_the_turn(lib, monkeypatch):
     """Le vrai modèle cherchait les fichiers d'un skill sur le disque, par leur chemin
     relatif au skill ou à un chemin inventé : ceux d'un skill du tour (nommé dans le
-    message, ou lu avec use_skill) se lisent dans le skill, avant le document joint que
-    read_local_file rendait pour tout nom inconnu."""
+    message, ou lu avec use_skill) se lisent dans le skill. Hors d'un skill, ce nom est
+    introuvable : le document joint n'est pas rendu à sa place."""
     import logging  # pylint: disable=import-outside-toplevel
 
     _fiche(lib)
@@ -956,17 +956,20 @@ def test_read_local_file_reads_the_files_of_a_skill_of_the_turn(lib, monkeypatch
     engine._setup_mcp_tools()  # pylint: disable=protected-access
     engine._skills = lambda: lib  # pylint: disable=protected-access
     read = registered["read_local_file"]
-    assert read("references/regles.md") == "Texte de la FDS"  # aucun skill dans ce tour
+    absent = "File not found: {}. Documents loaded in the conversation: fds.pdf"
+    assert read("fds.pdf") == read("C:\\Ailleurs\\FDS.pdf") == "Texte de la FDS"
+    # Aucun skill dans ce tour
+    assert read("references/regles.md") == absent.format("references/regles.md")
     AIEngine._skills_context(engine, "Avec fiche-produit, fais REF-042", True)  # pylint: disable=protected-access
     assert read("references/regles.md").endswith("Le prix s'écrit avec €.")
     invented = read("C:\\Users\\moi\\skills\\fiche-produit\\references\\regles.md")
     assert invented.startswith("File « references/regles.md » of the skill « fiche-produit »")
-    assert read("references/absent.md") == "Texte de la FDS"
+    assert read("references/absent.md") == absent.format("references/absent.md")
     # Un skill lu avec use_skill, sans être nommé, en est un aussi
     lib.create("autre", MAIL, "Lis guide.md")
     lib.add_files("autre", {"guide.md": b"Guide"})
     AIEngine._skills_context(engine, "Bonjour", True)  # pylint: disable=protected-access
-    assert read("guide.md") == "Texte de la FDS"
+    assert read("guide.md") == absent.format("guide.md")
     AIEngine._run_skill_tool(engine, "use_skill", {"name": "autre"})  # pylint: disable=protected-access
     assert read("guide.md").endswith("Guide")
 
