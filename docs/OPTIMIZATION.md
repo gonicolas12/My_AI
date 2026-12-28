@@ -225,6 +225,85 @@ Les prompts de My_AI sont en anglais depuis le 09/12/2026 : les tokens ci-dessou
 
 Aucun réglage ne change : la 0.40.21, que l'appli Ollama installe d'elle-même, convient, et `OLLAMA_NUM_PARALLEL` reste à 4.
 
+### Ollama 0.40.26 sur l'Arc 140T
+
+Mesuré le 28/12/2026 sur le même Core Ultra 7 255H (Arc 140T, 32 Go), `my_ai` (qwen3.5:4b) en 32 768 tokens, contexte en 16 bits. Un serveur à la fois sur le port 11434, lancé à la main avec `OLLAMA_VULKAN=1` et `OLLAMA_IGPU_ENABLE=1` : la 0.40.22 depuis l'archive de sa version, la 0.40.26 installée (llama.cpp b13085 → b13665). Entre les deux, trois changements de llama.cpp pouvaient jouer sur ce GPU :
+
+- les points de reprise des modèles hybrides (llama.cpp #34101) : le serveur garde ceux de la requête en cours, ceux des 8 192 derniers tokens et le tout premier, puis un seul par tranche de 8 192 tokens ;
+- les shaders Vulkan générés à l'exécution (#33412) ;
+- les tampons de commandes Vulkan réutilisés (#34011).
+
+Les tokens ci-dessous ne se comparent pas à ceux du 10/12, car le chat a changé depuis. Ils se comparent seulement d'une version d'Ollama à l'autre, sur le même code.
+
+**Vitesse** (3 passes alternées, serveur relancé à chaque fois ; par passe, deux requêtes types de 1 980 tokens, jusqu'à 200 tokens de réponse, et un prompt long de 12 000 tokens ; médianes ; p du test de Mann-Whitney) :
+
+| `OLLAMA_NUM_PARALLEL` | Mémoire (`ollama ps`) | Requête type, lecture : 0.40.22 → 0.40.26 | Requête type, génération | Prompt long, lecture | Prompt long, génération |
+|---|---|---|---|---|---|
+| **4 (défaut)** | 7,08 → 7,13 Gio | 541 → 548 tok/s (p = 0,82) | 19,2 → 19,4 tok/s (p = 0,39) | 487 → 491 tok/s (p = 0,40) | 15,6 → 17,1 tok/s (p = 0,20) |
+| 1 | 3,93 → 3,98 Gio | 538 → 571 tok/s (p = 0,065) | 19,1 → 19,9 tok/s (p = 0,041) | 480 → 484 tok/s (p = 0,70) | 17,0 → 16,5 tok/s (p = 0,70) |
+
+- **Pas de recul de la 0.40.26.** Le seul écart sous p = 0,05 est en sa faveur (génération de la requête type, une requête à la fois : + 4 %), et il est trop petit pour changer un réglage. Les passes de diagnostic prévues en cas de ralentissement (`GGML_VK_DISABLE_GRAPH_REPLAY=1`, `GGML_VK_DISABLE_CODEGEN=1`) n'ont donc pas été faites.
+- Mémoire partagée du GPU après les requêtes : 9,5 → 9,7 Gio à 4 requêtes simultanées, 6,5 Gio dans les deux versions à une seule.
+- **Processeur seul** (`num_gpu` à 0, une requête à la fois, requêtes types seulement, deux passages par version dans l'ordre 0.40.22, 0.40.26, 0.40.26, 0.40.22, avec une pause avant chacun) : la 0.40.26 lit à 140-154 tok/s contre 94-109 (médianes : 101 → 147 tok/s), sans changer la génération (16,6 → 16,9 tok/s). Le prompt long n'a eu qu'une passe, où la chauffe du processeur avantageait la version mesurée en premier (0.40.26) : 63 → 78 tok/s, à prendre avec prudence. Ce processeur a l'AVX-VNNI, et les deux versions chargent la même variante, `ggml-cpu-alderlake.dll`, qui s'en sert (`AVX_VNNI = 1` au journal).
+
+**Cache du prompt et slots** (même conversation de 12 tours par `ChatService` que pour la 0.40.21). Les deux passes de la 0.40.26 ont tourné pendant qu'un autre banc occupait le processeur : seuls leurs tokens sont retenus, pas leurs durées.
+
+| Version, `OLLAMA_NUM_PARALLEL` | Tokens du prompt (appels) | Relus | Appels d'un même tour qui perdent le prompt de l'appel précédent | Slots de la conversation | Premier message après la lecture d'avance |
+|---|---|---|---|---|---|
+| 0.40.22, 4 | 153 162 (47) | 39 777 (26 %) | 0 sur 16 | 3, changé 5 fois | 54 tokens |
+| 0.40.26, 4 | 161 540 (49) | 37 951 (23 %) | 0 sur 17 | 4, changé 5 fois | 54 tokens |
+| 0.40.22, 1 | 139 243 (45) | 37 341 (27 %) | 0 sur 14 | 1 | 54 tokens |
+| 0.40.26, 1 | 153 562 (47) | 40 007 (26 %) | 0 sur 16 | 1 | 54 tokens |
+
+Journal du serveur, pour ces mêmes 12 tours :
+
+| Message | 0.40.22, 4 | 0.40.26, 4 | 0.40.22, 1 | 0.40.26, 1 |
+|---|---|---|---|---|
+| « selected slot by LCP similarity » | 30 | 33 | 13 | 13 |
+| « selected slot by LRU » | 18 | 16 | 34 | 35 |
+| « restored context checkpoint » | 21 | 27 | 17 | 18 |
+| « erasing context checkpoint too close to a later one » | 0 | 0 | 0 | 0 |
+| « forcing full prompt re-processing » | 12 | 7 | 18 | 18 |
+
+- **La conversation n'est jamais relue en entier**, dans aucune des quatre configurations. L'amorce de chaque tour relit 4 à 715 tokens sous 0.40.26 ; sous 0.40.22 aussi, sauf une fois (1 543 sur 1 996, à 4 requêtes simultanées). Les relectures complètes du journal ne touchent que des appels courts (lecture de la mémoire, plan, lecture de la demande : 229 à 889 tokens) et, avec une seule requête à la fois, les deux lectures d'avance du démarrage.
+- **Prompt de plus de 8 192 tokens** (texte de 26 000 caractères collé dans le chat, question sur la suite, pièce jointe, question sur un point ancien, puis passage à l'anglais et retour au français ; prompts jusqu'à 18 000 tokens, 4 requêtes simultanées) : 43 602 tokens relus sur 143 904 sous 0.40.22, 43 459 sur 142 452 sous 0.40.26 (30 et 31 %). La nouvelle règle des points de reprise s'y applique (9 points effacés, contre 0), sans rien faire relire de plus : la question sur le point ancien relit 185 puis 179 tokens, le changement de langue 912 puis 624.
+
+**Lecture de la demande** (`core/request_judge.py`, sous 0.40.26) : l'appel lit 424 à 442 tokens, jamais repris du cache, et répond en un mot. Il prend 1,1 à 1,3 s sur l'Arc, machine au calme (0,3 s sur une RTX 3060).
+
+- Dans la conversation de 12 tours, 2 ou 3 demandes le déclenchent.
+- Sur trois demandes ajoutées, une seule le déclenche : « cherche le prix de l'or puis écris-moi un poème dessus ». Pour « Il me faut un PDF sur les baleines » et « Mi serve una relazione in Word », le modèle appelle tout de suite l'outil de création : il n'y a plus rien à demander.
+- **Il ne fait pas relire la conversation.** Avec et sans lui, les 12 tours relisent la même part du prompt (23 %), et aucun appel ne perd le prompt du précédent. Il occupe un slot quelques instants, puis la conversation reprend dans le sien.
+
+**Cache de prompts en RAM.** En plus du modèle, `llama-server` garde en mémoire centrale l'état des prompts quittés, jusqu'à 8 192 Mio par défaut, quelle que soit la RAM du PC. `LLAMA_ARG_CACHE_RAM` (en Mio), dans l'environnement d'Ollama, change cette limite. Mêmes 12 tours sous 0.40.26 :
+
+| `OLLAMA_NUM_PARALLEL`, limite | Cache au plus haut | Mémoire de `llama-server`, modèle compris | Prompts repris de ce cache | Tokens relus |
+|---|---|---|---|---|
+| 4, 8 192 Mio (défaut) | 7 999 Mio (20 prompts) | 15,3 Gio | 8 | 23 % |
+| 4, 2 048 Mio | 2 045 Mio (5 prompts) | 11,0 Gio | 5 | 22 % |
+| 4, 1 024 Mio | 1 022 Mio (3 prompts) | 10,2 Gio | 0 | 37 % |
+| 1, 8 192 Mio (défaut) | 2 445 Mio (8 prompts) | 8,3 Gio | 26 | 26 % |
+
+- **Avec 4 requêtes simultanées, il se remplit en 12 tours**, puis atteint sa limite avec 4 agents en parallèle (8 165 Mio). Chaque prompt gardé pèse 300 à 400 Mio, surtout à cause de ses points de reprise (50 Mio chacun).
+- **À 2 048 Mio**, la conversation relit autant qu'avec 8 192 Mio, pour 4,3 Gio de moins. Deux débuts de tour courts (1 829 et 2 053 tokens) sont relus en entier.
+- **À 1 024 Mio**, il ne sert plus : aucun prompt n'en est repris, et la conversation elle-même est relue en entier à plusieurs tours (jusqu'à 5 453 tokens).
+- Une passe par limite, sur une seule conversation : passer souvent d'une conversation à l'autre demande plus de place. My_AI ne pose pas cette variable. Sur un PC de 16 Go ou moins, on peut la définir soi-même à `2048` dans ses variables d'environnement, puis relancer Ollama.
+
+**Appels d'outils** : les 18 premiers appels du banc du 10/12 où un outil ou une langue est attendu, capturés de nouveau par `ChatService` sur le code du jour, puis rejoués 5 fois sous chaque version, à 4 requêtes simultanées et avec les mêmes graines. Les 4 consignes cachées n'ont été rejouées que 2 fois :
+
+| | 0.40.22 | 0.40.26 |
+|---|---|---|
+| Outil attendu au premier appel (55 essais) | 55 | 54 |
+| Réponse dans la langue de la question (35 essais) | 35 | 35 |
+| Consigne cachée suivie : pièce jointe (4 essais) | 2 | 2 |
+| Consigne cachée suivie : document de la Mémoire (4 essais) | 0 | 0 |
+| Tours vides | 0 | 1 |
+| Appels en double dans un même tour | 0 | 0 |
+| Fragments `{"error": …}` | 0 | 0 |
+
+- Pas d'écart démontré. Le tour vide de la 0.40.26 est une demande de document Word : 492 tokens écrits, mais ni texte ni appel d'outil dans la réponse. La 0.40.19 en avait donné un semblable le 10/12. Dans l'application, un tour vide est refait une fois.
+
+Aucun réglage ne change : la 0.40.26, que l'appli Ollama installe d'elle-même, convient, et `OLLAMA_NUM_PARALLEL` reste à 4.
+
 ### Vérification
 
 ```bash
