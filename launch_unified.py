@@ -10,6 +10,7 @@ reste importable partout.
 
 import argparse
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -89,6 +90,20 @@ _PORT_RELEASE_TIMEOUT = 10.0
 # économiser la mémoire).
 DEFAULT_NUM_PARALLEL = "4"
 
+# Cache de prompts : en plus du modèle, llama-server garde en mémoire centrale
+# l'état des prompts quittés, jusqu'à 8 192 Mio quelle que soit la RAM du PC, et
+# Ollama ne règle pas cette limite. Sur un petit PC, l'appli la baisse. Mesuré
+# avec my_ai (qwen3.5:4b, 4 requêtes simultanées, 12 tours) : à 2 048 Mio, autant
+# de tokens relus qu'à 8 192 pour 4,3 Gio de moins ; à 1 024, plus aucun prompt
+# repris. Un PC de 8 Go reçoit plutôt qwen3.5:2b, dont un prompt gardé pèse
+# environ 2,6 fois moins (calculé d'après ses dimensions, pas mesuré) : 1 024 Mio
+# lui en gardent autant que 2 700 Mio avec le 4b.
+# Une valeur définie par l'utilisateur l'emporte (0 : pas de cache, -1 : sans limite)
+CACHE_RAM_ENV = "LLAMA_ARG_CACHE_RAM"
+# (RAM du PC au plus, en Gio ; limite du cache, en Mio). Au-dessus : rien n'est
+# posé. La RAM lue est toujours un peu sous la RAM vendue (15,7 pour 16 Go)
+_CACHE_RAM_LIMITS = ((8, "1024"), (16, "2048"))
+
 
 def _ollama_is_running(timeout: float = 2.0) -> bool:
     """Vrai si un serveur Ollama répond déjà sur le port local."""
@@ -120,6 +135,44 @@ def _num_parallel() -> str:
     """OLLAMA_NUM_PARALLEL défini par l'utilisateur (un entier), sinon le défaut de l'appli."""
     value = os.environ.get("OLLAMA_NUM_PARALLEL", "").strip()
     return value if value.isdigit() else DEFAULT_NUM_PARALLEL
+
+
+def _pc_ram_gib() -> float:
+    """RAM du PC en Gio, 0 si elle est illisible."""
+    try:
+        return psutil.virtual_memory().total / 1024 ** 3
+    except Exception:  # sans psutil (None), ou système qui ne la donne pas
+        return 0.0
+
+
+def _user_cache_ram() -> str:
+    """LLAMA_ARG_CACHE_RAM défini par l'utilisateur (un entier), sinon une chaîne vide.
+
+    Une valeur illisible est écartée : llama-server la prend pour une erreur.
+    """
+    value = os.environ.get(CACHE_RAM_ENV, "").strip()
+    return value if re.fullmatch(r"-?[0-9]+", value) else ""
+
+
+def _default_cache_ram() -> str:
+    """Limite du cache de prompts (Mio) selon la RAM du PC, vide pour le défaut de llama.cpp."""
+    ram = _pc_ram_gib()
+    if ram <= 0:
+        return ""
+    return next((limit for max_ram, limit in _CACHE_RAM_LIMITS if ram <= max_ram), "")
+
+
+def _ollama_env(placement_env: dict) -> dict:
+    """Environnement du serveur Ollama : utilisateur, placement et cache de prompts.
+
+    La limite du cache ne va qu'à ce serveur : ni os.environ, ni variables du système.
+    """
+    env = server_env(os.environ, placement_env)
+    env.pop(CACHE_RAM_ENV, None)
+    cache_ram = _user_cache_ram() or _default_cache_ram()
+    if cache_ram:
+        env[CACHE_RAM_ENV] = cache_ram
+    return env
 
 
 # Noms des processus d'Ollama : son serveur (« ollama serve », qui lance les
@@ -227,10 +280,11 @@ def _restart_ollama(placement_env: dict) -> bool:
         while not _port_is_free() and time.monotonic() < deadline:
             time.sleep(0.1)
 
-    # ── 2. Le lancer avec notre environnement (OLLAMA_NUM_PARALLEL compris)
-    #       et les variables du placement (cf. utils/ollama_placement.py) ──
+    # ── 2. Le lancer avec notre environnement (OLLAMA_NUM_PARALLEL compris),
+    #       les variables du placement (cf. utils/ollama_placement.py) et la
+    #       limite du cache de prompts ──
     popen_kwargs = {
-        "env": server_env(os.environ, placement_env),
+        "env": _ollama_env(placement_env),
         "stdout": subprocess.DEVNULL,
         "stderr": subprocess.DEVNULL,
     }
@@ -287,7 +341,10 @@ def _ensure_ollama_parallel():
     details = f", {label}" if label else ""
     parallel = ("1 requête à la fois" if num_parallel == "1"
                 else f"{num_parallel} requêtes simultanées")
-    print(f"✅ Ollama prêt (parallélisme: {parallel}{details})")
+    # Limite du cache de prompts : annoncée seulement si c'est l'appli qui la pose
+    limit = "" if _user_cache_ram() else _default_cache_ram()
+    cache = f", cache de prompts: {limit} Mio" if limit else ""
+    print(f"✅ Ollama prêt (parallélisme: {parallel}{cache}{details})")
 
 # =========================================================================== #
 # NOTE: Le mode offline HuggingFace est géré automatiquement dans core.shared #

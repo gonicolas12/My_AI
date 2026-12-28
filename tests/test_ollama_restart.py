@@ -143,7 +143,20 @@ def _ensure(launcher, ollama, monkeypatch):
     monkeypatch.setattr(launcher, "saved_env", dict)
     monkeypatch.setattr(launcher, "current_placement_label", lambda: None)
     monkeypatch.delenv("OLLAMA_NUM_PARALLEL", raising=False)  # rétablie après le test
+    monkeypatch.delenv("LLAMA_ARG_CACHE_RAM", raising=False)
     return launcher._ensure_ollama_parallel
+
+
+@pytest.fixture(name="pc_ram")
+def _pc_ram(launcher, monkeypatch):
+    """Simule la RAM du PC, en Gio, telle que psutil la donne."""
+
+    def simulate(gib):
+        memory = types.SimpleNamespace(total=int(gib * 1024 ** 3))
+        monkeypatch.setattr(launcher, "psutil",
+                            types.SimpleNamespace(virtual_memory=lambda: memory))
+
+    return simulate
 
 
 def test_waits_for_killed_server_to_release_port(launcher, ollama):
@@ -250,6 +263,95 @@ def test_parallelism_is_not_written_for_the_whole_system(ensure, monkeypatch):
 
     monkeypatch.setattr(winreg, "SetValueEx", refuse)
     ensure()
+
+
+# ── Cache de prompts en RAM (LLAMA_ARG_CACHE_RAM) ───────────────────────────
+# llama-server garde l'état des prompts quittés en mémoire centrale, jusqu'à
+# 8 192 Mio quelle que soit la RAM du PC : l'appli baisse la limite des petits PC
+
+
+@pytest.mark.parametrize("ram, limit", [
+    (3.8, "1024"), (7.7, "1024"), (8, "1024"),  # PC de 8 Go ou moins
+    (8.1, "2048"), (11.7, "2048"), (15.7, "2048"), (16, "2048"),  # jusqu'à 16 Go
+    (16.1, None), (23.6, None), (31.5, None),  # au-dessus : défaut de llama.cpp
+])
+def test_prompt_cache_limit_follows_the_ram(ensure, ollama, pc_ram, capsys, ram, limit):
+    pc_ram(ram)
+
+    ensure()
+    assert ollama.server_env.get("LLAMA_ARG_CACHE_RAM") == limit
+    out = capsys.readouterr().out
+    if limit:
+        assert f"(parallélisme: 4 requêtes simultanées, cache de prompts: {limit} Mio)" in out
+    else:
+        assert "(parallélisme: 4 requêtes simultanées)" in out
+
+
+def _unreadable_ram():
+    raise OSError("mémoire illisible")
+
+
+@pytest.mark.parametrize("psutil", [
+    None, types.SimpleNamespace(virtual_memory=_unreadable_ram),
+    types.SimpleNamespace(virtual_memory=lambda: types.SimpleNamespace(total=0)),
+])
+def test_unreadable_ram_leaves_the_prompt_cache_alone(launcher, ensure, ollama, monkeypatch,
+                                                      capsys, psutil):
+    monkeypatch.setattr(launcher, "psutil", psutil)
+
+    ensure()
+    assert "LLAMA_ARG_CACHE_RAM" not in ollama.server_env
+    out = capsys.readouterr().out
+    assert "✅ Ollama prêt" in out and "cache de prompts" not in out
+
+
+@pytest.mark.parametrize("ram", [7.7, 15.7, 31.5])
+@pytest.mark.parametrize("value", ["4096", "0", "-1"])  # 0 : pas de cache, -1 : sans limite
+def test_user_prompt_cache_limit_wins(ensure, ollama, pc_ram, monkeypatch, capsys, ram, value):
+    pc_ram(ram)
+    monkeypatch.setenv("LLAMA_ARG_CACHE_RAM", value)
+
+    ensure()
+    assert ollama.server_env["LLAMA_ARG_CACHE_RAM"] == value
+    assert "cache de prompts" not in capsys.readouterr().out  # pas posé par l'appli
+
+
+@pytest.mark.parametrize("ram, limit", [(15.7, "2048"), (31.5, None)])
+@pytest.mark.parametrize("value", ["beaucoup", "2 Go", "1.5", "-"])
+def test_unreadable_user_prompt_cache_limit_is_ignored(ensure, ollama, pc_ram, monkeypatch,
+                                                       ram, limit, value):
+    """llama-server prend une valeur illisible pour une erreur : elle ne lui est pas passée."""
+    pc_ram(ram)
+    monkeypatch.setenv("LLAMA_ARG_CACHE_RAM", value)
+
+    ensure()
+    assert ollama.server_env.get("LLAMA_ARG_CACHE_RAM") == limit
+
+
+def test_calibration_restart_keeps_the_prompt_cache_limit(launcher, ollama, pc_ram, monkeypatch):
+    """Le module de placement relance le serveur par _restart_ollama, avec ses variables."""
+    monkeypatch.delenv("LLAMA_ARG_CACHE_RAM", raising=False)
+    monkeypatch.delenv("OLLAMA_KV_CACHE_TYPE", raising=False)
+    pc_ram(15.7)
+
+    assert launcher._restart_ollama({"OLLAMA_KV_CACHE_TYPE": "q8_0"}) is True
+    assert ollama.server_env["LLAMA_ARG_CACHE_RAM"] == "2048"
+    assert ollama.server_env["OLLAMA_KV_CACHE_TYPE"] == "q8_0"
+
+
+def test_prompt_cache_limit_goes_only_to_the_server(launcher, ensure, pc_ram, monkeypatch):
+    """Ni dans l'environnement de l'appli, ni dans celui de l'utilisateur."""
+    pc_ram(15.7)
+    if sys.platform.startswith("win"):
+        import winreg  # pylint: disable=import-outside-toplevel
+
+        def refuse(*_args, **_kwargs):
+            raise AssertionError("variable écrite dans le registre de l'utilisateur")
+
+        monkeypatch.setattr(winreg, "SetValueEx", refuse)
+
+    ensure()
+    assert "LLAMA_ARG_CACHE_RAM" not in launcher.os.environ
 
 
 # ── Arrêt d'Ollama : celui de l'appli seulement ─────────────────────────────
