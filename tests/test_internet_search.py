@@ -206,68 +206,6 @@ def test_ponctuation_recollee_sans_coller_les_guillemets():
 # ── Météo ────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("query,place", [
-    ("météo Toulouse", "Toulouse"),
-    ("Quel temps fait-il à Saint-Étienne ce week-end ?", "Saint-Étienne"),
-    ("weather in New York tomorrow", "New York"),
-    ("prévisions météo Bordeaux 7 jours", "Bordeaux"),
-])
-def test_requete_meteo_et_lieu(query, place):
-    assert ws.is_weather_query(query)
-    assert ws._weather_place(query) == place  # pylint: disable=protected-access
-
-
-@pytest.mark.parametrize("query,place", [
-    # Requêtes de my_ai, qui y ajoute la date du jour lue dans ses instructions
-    ("météo Lyon demain 29 décembre 2026", "Lyon"),
-    ("météo Lyon demain 1er décembre 2026", "Lyon"),
-    ("prévisions météo Lyon 8 déc 2026", "Lyon"),
-    ("météo Lyon décembre 2026 prévisions", "Lyon"),
-    # Autres écritures d'une date
-    ("quel temps à Marseille le 3 mars", "Marseille"),
-    ("meteo Lyon mardi 3 fevrier", "Lyon"),
-    ("météo Lyon du 29 décembre au 3 janvier", "Lyon"),
-    ("prévisions météo d'août 2026 à Lyon", "Lyon"),
-    ("météo Lyon 2026-12-29", "Lyon"),
-    ("weather in Paris tomorrow December 29", "Paris"),
-    ("weather in New York on Tuesday, December 29, 2026", "New York"),
-    ("weather Paris 29th of December", "Paris"),
-    ("weather in Paris from December 29 to January 3", "Paris"),
-    ("weather Paris Dec 29-31", "Paris"),
-])
-def test_lieu_meteo_sans_la_date(query, place):
-    # « Lyon décembre » : inconnu du géocodage, donc pas de météo
-    assert ws.is_weather_query(query)
-    assert ws._weather_place(query) == place  # pylint: disable=protected-access
-
-
-@pytest.mark.parametrize("query,place", [
-    ("météo Mars", "Mars"),
-    ("météo Mars demain 29 décembre 2026", "Mars"),
-    ("météo Mars 29 décembre", "Mars"),
-    ("météo Mars 7 jours", "Mars"),
-    ("météo Août", "Août"),
-    ("weather May", "May"),
-    ("weather May 5 days", "May"),
-    ("weather Del Mar 29 December", "Del Mar"),
-    ("météo Saint-Mars-la-Jaille 3 mars", "Saint-Mars-la-Jaille"),
-    ("weather Stoke on Trent December 29", "Stoke on Trent"),
-    # Une date sans lieu : la recherche web, pas la météo d'un village « Mars »
-    ("météo 3 mars", ""),
-])
-def test_lieu_meteo_qui_porte_un_nom_de_mois(query, place):
-    assert ws._weather_place(query) == place  # pylint: disable=protected-access
-
-
-@pytest.mark.parametrize("query", [
-    "combien de temps dure un vol Paris Tokyo",
-    "temps de cuisson des pâtes",
-    "changement climatique effets",
-])
-def test_temps_ou_climat_ne_sont_pas_la_meteo(query):
-    assert not ws.is_weather_query(query)
-
-
 def _open_meteo_routes(found=True):
     place = {"name": "Toulouse", "admin1": "Occitanie", "country": "France",
              "latitude": 43.60426, "longitude": 1.44367}
@@ -340,9 +278,126 @@ def test_lieu_au_nom_exact_avant_une_grande_ville(monkeypatch, place, expected, 
         return _Response(payload={"results": results[:params["count"]]}, content_type="application/json")
 
     session = _use(monkeypatch, {"geocoding-api.open-meteo.com": geocoding})
-    found = ws._geocode(place, True)  # pylint: disable=protected-access
+    found = ws._geocode(place, "fr")  # pylint: disable=protected-access
     assert (found["name"], found["country_code"]) == expected
     assert len(session.hosts()) == requests_sent
+
+
+def _towns(places, english_names=None, wikipedia_status=200):
+    """Géocodage et Wikipédia simulés : nom -> [(nom rendu, pays, habitants, type)]."""
+    def geocoding(_url, params=None, **_kw):
+        results = [
+            {"id": f"{params['name']}{number}", "name": name, "country_code": country,
+             "population": population, "feature_code": kind}
+            for number, (name, country, population, kind) in enumerate(places.get(params["name"], []))
+        ]
+        return _Response(payload={"results": results}, content_type="application/json")
+
+    def wikipedia(_url, params=None, **_kw):
+        pages = [
+            {"title": title, "langlinks": [{"lang": "en", "title": english_names[title]}]}
+            for title in params["titles"].split("|") if title in (english_names or {})
+        ]
+        return _Response(wikipedia_status, payload={"query": {"pages": pages}})
+
+    return {"geocoding-api.open-meteo.com": geocoding, "wikipedia.org": wikipedia}
+
+
+@pytest.mark.parametrize("names,places,expected", [
+    # « météo Le Havre » donnait la météo de Havre, dans le Montana
+    (["Le Havre", "Havre"], {"Le Havre": [("Le Havre", "FR", 185972, "PPLA3")],
+                             "Havre": [("Havre", "US", 9834, "PPLA2")]}, ("Le Havre", "FR")),
+    # « au Maroc » : le pays, pas un hameau nommé « Le Maroc »
+    (["Le Maroc", "Maroc"], {"Le Maroc": [("Le Maroc", "FR", None, "PPL")],
+                             "Maroc": [("Maroc", "MA", 38430770, "PCLI")]}, ("Maroc", "MA")),
+    # L'île, pas la ville indienne qu'Open-Meteo classe avant
+    (["Bali"], {"Bali": [("Bāli", "IN", 296973, "PPL"), ("Bali", "ID", 4225384, "ISL")]}, ("Bali", "ID")),
+    # À peine plus peuplée : l'ordre d'Open-Meteo, pas la banlieue d'Ottawa
+    (["Orléans"], {"Orléans": [("Orléans", "FR", 116344, "PPLA"), ("Orléans", "CA", 125937, "PPLX")]},
+     ("Orléans", "FR")),
+])
+def test_lieu_le_plus_probable(monkeypatch, names, places, expected):
+    _use(monkeypatch, _towns(places))
+    found = ws._find_place(names, "fr")  # pylint: disable=protected-access
+    assert (found["name"], found["country_code"]) == expected
+
+
+def test_homonymes_de_plusieurs_pays_sans_population(monkeypatch):
+    # « Isle of Man » donnait un lieu-dit écossais : la recherche web répondra mieux
+    _use(monkeypatch, _towns({"Isle of Man": [("Isle of Man", "GB", None, "PPL"),
+                                              ("Isle of Man", "IM", None, "ISL")]}))
+    assert ws._find_place(["Isle of Man"], "en") is None  # pylint: disable=protected-access
+
+
+OTHER_SCRIPTS = {
+    "东京": [("东京", "CN", None, "PPL")],
+    "伦敦": [("伦敦", "CA", 422324, "PPL")],
+    "الرباط": [("الرباط", "YE", None, "PPL")],
+    "Самар": [("Самар", "PH", 1751267, "ISL")],
+    "Самара": [("Самара", "RU", 1163399, "PPLA")],
+    "Москва": [("Москва", "RU", 10381222, "PPLC")],
+    "Tokyo": [("Tokyo", "JP", 9733276, "PPLC")],
+    "Kyoto": [("Kyoto", "JP", 1463723, "PPLA")],
+    "London": [("London", "GB", 8961989, "PPLC")],
+    "Rabat": [("Rabat", "MA", 572717, "PPLC")],
+}
+ENGLISH_NAMES = {"东京": "Tokyo Proper", "京都": "Kyoto (disambiguation)", "京都市": "Kyoto",
+                 "伦敦": "London", "الرباط": "Rabat"}
+
+
+@pytest.mark.parametrize("names,language,expected", [
+    # Un village chinois, une ville du Canada, un hameau du Yémen portent ces noms
+    (["东京"], "zh", ("Tokyo", "JP")),
+    (["伦敦"], "zh", ("London", "GB")),
+    (["الرباط"], "ar", ("Rabat", "MA")),
+    # Inconnu d'Open-Meteo
+    (["京都"], "ja", ("Kyoto", "JP")),
+    # « в Самаре » : Samara, pas l'île de Samar aux Philippines
+    (["Самаре", "Самар", "Самара"], "ru", ("Самара", "RU")),
+])
+def test_lieu_ecrit_dans_une_autre_ecriture(monkeypatch, names, language, expected):
+    _use(monkeypatch, _towns(OTHER_SCRIPTS, ENGLISH_NAMES))
+    found = ws._find_place(names, language)  # pylint: disable=protected-access
+    assert (found["name"], found["country_code"]) == expected
+
+
+@pytest.mark.parametrize("name,language,country,found", [
+    # Un mot de la question resté collé au nom, Amman confondue : pas la météo d'un hameau
+    ("北京怎", "zh", "CN", False),
+    ("عمان", "ar", "IQ", False),
+    # Un vrai village russe
+    ("Суздаль", "ru", "RU", True),
+])
+def test_hameau_sans_nom_anglais(monkeypatch, name, language, country, found):
+    _use(monkeypatch, _towns({name: [(name, country, 9000, "PPL")]}))
+    assert bool(ws._find_place([name], language)) is found  # pylint: disable=protected-access
+
+
+def test_wikipedia_refuse_la_requete(monkeypatch):
+    # Moscou est connue d'Open-Meteo ; « 伦敦 » y est au Canada : la recherche web répond
+    _use(monkeypatch, _towns(OTHER_SCRIPTS, wikipedia_status=429))
+    assert ws._find_place(["Москва"], "ru")["country_code"] == "RU"  # pylint: disable=protected-access
+    assert ws.weather("伦敦天气") is None
+    assert ws.weather("الطقس في الرباط") is None
+
+
+@pytest.mark.parametrize("query,language,name", [
+    ("Wetter Toulouse morgen 29. Dezember 2026", "de", "Toulouse"),
+    ("What will the weather be like in Toulouse tomorrow?", "en", "Toulouse"),
+    ("météo Toulouse demain", "fr", "Toulouse"),
+    ("погода Тулуза завтра", "ru", "Тулуза"),
+])
+def test_meteo_geocodee_dans_la_langue_de_la_requete(monkeypatch, query, language, name):
+    # Open-Meteo ne trouve « Тулуза » qu'avec language=ru
+    asked = []
+    routes = _open_meteo_routes()
+    geocoding = routes["geocoding-api.open-meteo.com"]
+    routes["geocoding-api.open-meteo.com"] = lambda url, params=None, **kw: (
+        asked.append((params["name"], params["language"])), geocoding(url))[1]
+    routes["wikipedia.org"] = lambda url, **kw: _Response(payload={})
+    _use(monkeypatch, routes)
+    assert "Weather in Toulouse" in ws.weather(query)
+    assert asked == [(name, language)]
 
 
 def test_meteo_incomplete_passe_par_la_recherche_web(monkeypatch):

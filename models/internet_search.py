@@ -38,6 +38,7 @@ import requests
 from bs4 import BeautifulSoup, FeatureNotFound
 from requests.adapters import HTTPAdapter
 
+from models.weather_query import place_names, weather_language
 from utils.citations import DEFAULT_HEADER, SOURCES_NOTE
 from utils.control_tokens import has_marker, quote_lines, quote_marked_text
 from utils.text_fold import fold
@@ -67,6 +68,8 @@ _CACHE_TTL = 30 * 60
 _CACHE_MAX = 64
 _ICONS_MAX = 256            # Icônes de sites gardées (bouton « Sources » de l'interface)
 _MAX_ICON_BYTES = 100_000
+_OTHER_SCRIPTS = ("ru", "ar", "zh", "ja", "ko")
+_SMALL_TOWN = 20_000        # Habitants : en dessous, un nom arabe, chinois, japonais ou coréen est douteux
 _STALE_YEARS = 5            # Années « de recul » qu'un modèle ajoute de lui-même
 
 # Sites dont la page ne s'affiche qu'en JavaScript ou derrière une connexion :
@@ -126,57 +129,6 @@ _FOOTNOTE_RE = re.compile(
     r"\s?\[(?:\d{1,3}|[a-z]|réf\. nécessaire|modifier|edit|citation needed)\]",
     re.IGNORECASE,
 )
-
-# Requête météo explicite. « temps » seul n'en est pas une : « combien de
-# temps dure… », « temps de cuisson » partaient avant vers la météo.
-_WEATHER_RE = re.compile(
-    r"\b(?:m[ée]t[ée]o|weather|forecast)\b|\bquel\s+temps\b|\bpr[ée]visions?\s+m[ée]t[ée]o",
-    re.IGNORECASE,
-)
-# Mots d'une requête météo qui ne sont pas le lieu
-_WEATHER_NOISE = frozenset(
-    """
-    meteo météo weather forecast prevision prévision previsions prévisions
-    quel quelle quels quelles temps fait fera va faire sera il est c ce cette
-    cet ces la le les l d de du des a à au aux en pour sur dans et
-    aujourd hui aujourd'hui demain apres après-demain matin midi soir nuit
-    week-end weekend semaine jour jours heure heures maintenant actuel actuelle
-    actuellement prochain prochaine prochains prochaines lundi mardi mercredi
-    jeudi vendredi samedi dimanche today tomorrow tonight now this next week
-    monday tuesday wednesday thursday friday saturday sunday
-    days day hours the in at for of what is like how s
-    """.split()
-)
-# Date écrite dans une requête météo : le modèle, qui lit celle du jour dans ses
-# instructions, l'ajoute presque toujours (« météo Lyon demain 29 décembre
-# 2026 »), et « Lyon décembre » n'est pas un lieu. Un mois n'est retiré qu'à côté
-# d'un jour ou d'une année : seul, ce peut être le lieu (Mars, May, Août).
-# Français et anglais, comme _WEATHER_RE ; sans l'abrégé « Mar » (Del Mar).
-_MONTH_NAME = (
-    r"(?:janvier|january|janv|jan|f[ée]vrier|february|f[ée]vr?|feb|mars|march|"
-    r"avril|april|avr|apr|mai|may|juin|june|jun|juillet|july|juil|jul|"
-    r"ao[ûu]t|august|aug|septembre|september|sept|sep|octobre|october|oct|"
-    r"novembre|november|nov|d[ée]cembre|december|d[ée]c)"
-)
-_MONTH_DAY = r"\d{1,2}(?:er|st|nd|rd|th)?"
-_MONTH_DAYS = rf"{_MONTH_DAY}(?:\s*(?:[-–]|au|et|to|and)\s*{_MONTH_DAY})?"
-_DATE_SEP = r"(?:[.,]{0,2}\s+|-)"
-_DATE_YEAR = r"(?:19|20)\d{2}"
-_WEATHER_DATE_RE = re.compile(
-    # « 2026-12-29 »
-    rf"\b{_DATE_YEAR}-\d{{2}}-\d{{2}}\b"
-    # « 29 décembre 2026 », « 1er janvier », « 29th of December »
-    rf"|\b{_MONTH_DAYS}{_DATE_SEP}(?:of\s+)?{_MONTH_NAME}(?:{_DATE_SEP}{_DATE_YEAR})?(?![\w-])"
-    # « December 29, 2026 », mais pas « Mars 7 jours » ni « Mars 29 décembre »
-    rf"|(?<![\w-]){_MONTH_NAME}{_DATE_SEP}{_MONTH_DAYS}(?![:/-]?\w)"
-    rf"(?!\s+(?:{_MONTH_NAME}|jours?|j|days?|heures?|hours?|h)\b)(?:{_DATE_SEP}{_DATE_YEAR}\b)?"
-    # « décembre 2026 »
-    rf"|(?<![\w-]){_MONTH_NAME}{_DATE_SEP}{_DATE_YEAR}(?![\w-])",
-    re.IGNORECASE,
-)
-# Restes d'une date anglaise (« in Paris on December 29 »), retirés aux bords
-# seulement : « Stoke on Trent » est un lieu
-_DATE_LINKS = frozenset({"on", "from", "to"})
 
 # Codes météo de l'OMS renvoyés par Open-Meteo
 _WMO = {
@@ -529,34 +481,6 @@ def clean_query(query: str, user_message: str = "") -> str:
     if without_stale:
         text = without_stale
     return text[:200].strip()
-
-
-def is_weather_query(query: str) -> bool:
-    """Vraie requête météo : météo, weather, forecast, « quel temps »."""
-    return bool(_WEATHER_RE.search(query or ""))
-
-
-def _weather_place(query: str) -> str:
-    """Lieu d'une requête météo : ce qui reste une fois les autres mots retirés."""
-    kept = []
-    for token in re.findall(r"[\w'’-]+", _WEATHER_DATE_RE.sub(" ", query or "")):
-        token = token.strip("'’-")
-        lowered = token.lower().replace("’", "'")
-        if not token or token.isdigit():
-            continue
-        if lowered in _WEATHER_NOISE:
-            continue
-        # « fait-il », « l'après-midi » : bruit si chaque morceau en est
-        parts = [p for p in re.split(r"['-]", lowered) if p]
-        if parts and all(p in _WEATHER_NOISE for p in parts):
-            continue
-        # « l'Isle-Jourdain » : le lieu sans l'article élidé
-        kept.append(re.sub(r"^(?:l|d)['’]", "", token, flags=re.IGNORECASE))
-    while kept and kept[0].lower() in _DATE_LINKS:
-        kept.pop(0)
-    while kept and kept[-1].lower() in _DATE_LINKS:
-        kept.pop()
-    return " ".join(kept).strip()
 
 
 def _first_url(text: str) -> str:
@@ -1059,32 +983,110 @@ def _places(place: str, language: str) -> List[Dict]:
     return response.json().get("results") or []
 
 
-def _geocode(place: str, french: bool) -> Optional[Dict]:
+def _plain(text: str) -> str:
+    """Mots repliés d'un nom de lieu, dans toutes les écritures."""
+    return " ".join(re.findall(r"\w+", _fold(text)))
+
+
+def _population(place: Dict) -> int:
+    return place.get("population") or 0
+
+
+def _geocode(place: str, language: str) -> Optional[Dict]:
     """
     Lieu d'Open-Meteo, qui classe d'abord les grandes villes : le premier
     résultat, sauf s'il ne fait que commencer comme le nom demandé (« Mars »
     donnait Marseille, « May » Mayotte) et qu'un autre porte exactement ce nom.
     """
-    results = _places(place, "fr" if french else "en")
+    results = _places(place, language)
     if not results:
         return None
     first = results[0]
-    wanted = " ".join(_words(place))
+    wanted = _plain(place)
 
     def named(result: Dict) -> str:
-        return " ".join(_words(result.get("name", "")))
+        return _plain(result.get("name", ""))
 
     # « Aix-en-Provence » pour « Aix », « Londres » pour « London » : le bon lieu
-    if not wanted or not re.match(re.escape(wanted) + r"\w", named(first)):
+    same_name = [result for result in results if named(result) == wanted]
+    if not same_name or not re.match(re.escape(wanted) + r"(?:\w|$)", named(first)):
         return first
-    exact = next((result for result in results if named(result) == wanted), None)
-    if exact is None:
-        return first
+    if not any(map(_population, same_name)) and len({r.get("country_code") for r in same_name}) > 1:
+        return None  # « Isle of Man » : des lieux-dits de plusieurs pays, rien pour choisir
+    if named(first) == wanted:
+        # « Bali » : l'île (4 millions d'habitants), pas la ville indienne classée avant.
+        # Dix fois plus peuplé, pas moins : « Orléans » est aussi une banlieue d'Ottawa
+        biggest = max(same_name, key=_population)
+        return biggest if _population(biggest) >= 10 * max(_population(first), 1) else first
+    exact = same_name[0]
     # « Lisbonne » pour « Lisbon » : la même ville, nommée dans l'autre langue
-    for result in _places(place, "en" if french else "fr"):
+    for result in _places(place, "fr" if language == "en" else "en"):
         if result.get("id") == first.get("id") and named(result) == wanted:
             return first
     return exact
+
+
+def _english_names(names: List[str], language: str) -> List[str]:
+    """Noms anglais d'un lieu écrit dans une autre écriture, d'après Wikipédia."""
+    # « 京都 », « 광주 » sont des pages d'homonymie : l'article de la ville précise « 市 », « 시 »
+    suffix = {"ja": "市", "ko": "시"}.get(language)
+    titles = names + ([names[0] + suffix] if suffix else [])
+    response = _session().get(
+        f"https://{language}.wikipedia.org/w/api.php",
+        params={
+            "action": "query", "format": "json", "formatversion": "2", "titles": "|".join(titles),
+            "prop": "langlinks", "lllang": "en", "redirects": "1", "converttitles": "1",
+        },
+        timeout=_SEARCH_TIMEOUT,
+    )
+    response.raise_for_status()
+    # « Kyoto (disambiguation) », « Tokyo Proper » : Kyoto, Tokyo
+    return list(dict.fromkeys(
+        re.sub(r"\s*\(.*\)$|\s+Proper$", "", link["title"])
+        for page in response.json().get("query", {}).get("pages", [])
+        for link in page.get("langlinks") or []
+    ))
+
+
+def _find_place(names: List[str], language: str) -> Optional[Dict]:
+    """
+    Lieu qui répond le mieux aux noms possibles (« Le Havre », « Havre ») : le nom
+    entier, écrit avec sa majuscule, s'il existe tel quel ; sinon le plus peuplé.
+
+    Open-Meteo connaît mal les autres écritures : « 东京 » (Tokyo) y est un village
+    chinois, « الرباط » (Rabat) un hameau du Yémen. Le nom anglais donné par
+    Wikipédia y est donc cherché aussi.
+    """
+    found = []
+    for number, name in enumerate(names):
+        place = _geocode(name, language)
+        if place is None:
+            continue
+        if (number == 0 and name[0].isupper() and _population(place)
+                and language not in _OTHER_SCRIPTS
+                and _plain(place.get("name", "")) == _plain(name)):
+            return place
+        found.append(place)
+
+    def size(place: Dict) -> int:
+        # « в Самаре » : Samara, pas l'île de Samar, à peine plus peuplée
+        return _population(place) // (10 if place.get("feature_code") == "ISL" else 1)
+
+    if language in _OTHER_SCRIPTS and not names[0].isascii():
+        try:
+            english = _english_names(names, language)
+        except requests.RequestException:
+            # Russe et arabe : Open-Meteo connaît les grandes villes. Les autres non
+            # (« 伦敦 », Londres, y est une ville du Canada) : la recherche web répondra
+            if language not in ("ru", "ar") or max(map(_population, found), default=0) < _SMALL_TOWN:
+                raise
+            english = []
+        found += filter(None, (_geocode(name, "en") for name in english))
+        # « عمان » (Amman) est un hameau d'Irak ; un mot de la question resté collé à un
+        # nom chinois en donnerait un autre. Les petites villes russes, elles, sont justes
+        if language != "ru":
+            found = [place for place in found if _population(place) >= _SMALL_TOWN]
+    return max(found, key=size, default=None)
 
 
 def _weather_report(place: Dict) -> str:
@@ -1196,17 +1198,20 @@ def weather(query: str) -> Optional[str]:
     adresse) : les sites météo trouvés par le moteur répondront mieux qu'un
     lieu homonyme à l'autre bout du monde.
     """
-    place_name = _weather_place(query)
-    if not place_name:
+    language = weather_language(query)
+    names = place_names(query, language) if language else []
+    if not names:
         return None
-    key = f"meteo:{_fold(place_name)}"
+    if language in ("fr", "en"):
+        language = "fr" if _is_french(query) else "en"
+    key = f"meteo:{language}:{_fold(names[0])}"
     cached = _cache_get(key)
     if cached:
         return cached
     try:
-        place = _geocode(place_name, _is_french(query))
+        place = _find_place(names, language)
         if place is None:
-            print(f"🌤️ [WEB] Lieu inconnu d'Open-Meteo : « {place_name} »")
+            print(f"🌤️ [WEB] Lieu inconnu d'Open-Meteo : « {names[0]} »")
             return None
         report = _weather_report(place)
     except Exception as exc:  # noqa: BLE001 - la recherche web prend le relais
@@ -1315,7 +1320,7 @@ class EnhancedInternetSearchEngine:
         url = _first_url(query)
         if url:
             return self.summarize_url(url)
-        if is_weather_query(query):
+        if weather_language(query):
             report = weather(query)
             if report:
                 return report
