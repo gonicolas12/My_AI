@@ -51,6 +51,12 @@ ajoute une diapo de remerciements à cette présentation
 > même nom existe déjà, un compteur est ajouté — aucune modification
 > précédente n'est perdue.
 
+Une pièce jointe peut aussi devenir un document (« fais-moi un PDF propre de ce
+compte rendu ») : son texte est remis au rédacteur. Un document sans rapport
+avec elle se demande de la même façon (« il me faut un PDF sur les baleines »).
+Les outils offerts dans ce cas sont décrits dans
+[ARCHITECTURE.md](ARCHITECTURE.md) (`core/attachment_tools.py`).
+
 ## 🧱 Architecture
 
 ```
