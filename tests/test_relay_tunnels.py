@@ -49,6 +49,9 @@ from relay.relay_server import RelayServer
 
 CF = "https://essai.trycloudflare.com"
 LHR = "https://essai.lhr.life"
+# Passé le délai, avec une demi-seconde de marge : pile à la limite, (t + 30.0) - t donne parfois
+# 29,999… et le test échouait, quelques secondes par démarrage du PC (vu le 2026-12-28)
+AFTER_GRACE = relay_server._TUNNEL_VERIFY_GRACE + 0.5
 
 
 @pytest.fixture(name="server")
@@ -104,7 +107,7 @@ def test_tunnel_enters_qr_code_only_once_reachable(server):
     assert routed(server) == [CF]
 
     # 30 s sans réponse : muet
-    run_checks(server, since + relay_server._TUNNEL_VERIFY_GRACE, {"localhost.run": False})
+    run_checks(server, since + AFTER_GRACE, {"localhost.run": False})
     assert server.tunnel_states == {"localhost.run": "dead", "cloudflared": "ok"}
     assert routed(server) == [CF]
     # Les tunnels annoncés restent listés (panneau Relay), vérifiés ou non
@@ -167,12 +170,12 @@ def test_all_tunnels_return_when_none_ever_answered_this_pc(server):
     server._set_tunnel_url("localhost.run", LHR)
     since = server._tunnel_health["localhost.run"]["since"]
     run_checks(server, since, {"localhost.run": False})
-    run_checks(server, since + relay_server._TUNNEL_VERIFY_GRACE, {"localhost.run": False})
+    run_checks(server, since + AFTER_GRACE, {"localhost.run": False})
     assert server.tunnel_states == {"localhost.run": "dead"}
     assert server.relay_url is None  # le délai court depuis la première annonce
 
     # 30 s sans réponse : le PC est peut-être sur un réseau filtré, pas le téléphone
-    server._tunnel_first_seen -= relay_server._TUNNEL_VERIFY_GRACE
+    server._tunnel_first_seen -= AFTER_GRACE
     assert routed(server) == [LHR]
 
 
@@ -385,10 +388,12 @@ def test_dns_authorities_of_the_zone_are_asked(monkeypatch):
         authority.close()
 
 
-def test_ssh_tunnels_write_no_nul_file(server, monkeypatch):
+def test_ssh_tunnels_write_no_nul_file(server, monkeypatch, tmp_path):
     # Sous Windows, OpenSSH écrivait « UserKnownHostsFile=nul » dans un vrai fichier « nul »,
     # à la racine du dépôt quand l'appli y est lancée
     commands = {}
+    # Fichier au nom fixe : deux suites de tests lancées ensemble se le supprimaient
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(relay_server.shutil, "which", lambda name: name)
     monkeypatch.setattr(server, "_spawn_tunnel",
                         lambda provider, cmd, **kwargs: commands.__setitem__(provider, cmd))
