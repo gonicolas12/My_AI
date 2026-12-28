@@ -1049,15 +1049,42 @@ def _no_result_message(response: SearchResponse) -> str:
 # ─────────────────────────────────────────────────────────────────────────────
 
 
-def _geocode(place: str, french: bool) -> Optional[Dict]:
+def _places(place: str, language: str) -> List[Dict]:
     response = _session().get(
         "https://geocoding-api.open-meteo.com/v1/search",
-        params={"name": place, "count": 1, "language": "fr" if french else "en", "format": "json"},
+        params={"name": place, "count": 10, "language": language, "format": "json"},
         timeout=_SEARCH_TIMEOUT,
     )
     response.raise_for_status()
-    results = response.json().get("results") or []
-    return results[0] if results else None
+    return response.json().get("results") or []
+
+
+def _geocode(place: str, french: bool) -> Optional[Dict]:
+    """
+    Lieu d'Open-Meteo, qui classe d'abord les grandes villes : le premier
+    résultat, sauf s'il ne fait que commencer comme le nom demandé (« Mars »
+    donnait Marseille, « May » Mayotte) et qu'un autre porte exactement ce nom.
+    """
+    results = _places(place, "fr" if french else "en")
+    if not results:
+        return None
+    first = results[0]
+    wanted = " ".join(_words(place))
+
+    def named(result: Dict) -> str:
+        return " ".join(_words(result.get("name", "")))
+
+    # « Aix-en-Provence » pour « Aix », « Londres » pour « London » : le bon lieu
+    if not wanted or not re.match(re.escape(wanted) + r"\w", named(first)):
+        return first
+    exact = next((result for result in results if named(result) == wanted), None)
+    if exact is None:
+        return first
+    # « Lisbonne » pour « Lisbon » : la même ville, nommée dans l'autre langue
+    for result in _places(place, "en" if french else "fr"):
+        if result.get("id") == first.get("id") and named(result) == wanted:
+            return first
+    return exact
 
 
 def _weather_report(place: Dict) -> str:
