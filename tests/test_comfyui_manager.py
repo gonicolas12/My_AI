@@ -247,3 +247,17 @@ def test_log_excerpt_is_the_last_python_error(comfy):
     )
     comfy.manager.log_path.write_text("", encoding="utf-8")
     assert comfy.manager._log_excerpt() == "aucune sortie"
+
+
+def test_the_health_check_goes_through_api(tmp_path, monkeypatch):
+    # ComfyUI déprécie ses adresses sans préfixe : sans /api, il passerait pour arrêté
+    urls = []
+
+    def get(url, **_kwargs):
+        urls.append(url)
+        return SimpleNamespace(status_code=200 if "/api/" in url else 404)
+
+    monkeypatch.setattr(cm.requests, "get", get)
+
+    assert cm.ComfyUIManager(root=tmp_path).is_responding()
+    assert urls == ["http://127.0.0.1:8188/api/system_stats"]

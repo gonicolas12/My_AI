@@ -59,6 +59,15 @@ _STARTUP_TIMEOUT = 600
 
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
+
+def comfyui_api(base_url: str, path: str) -> str:
+    """Adresse d'une route de ComfyUI (« /prompt ») sur le serveur `base_url`.
+
+    Toujours par /api : la 0.50.0 déprécie les adresses sans préfixe, qui seront
+    retirées. ComfyUI sert ses routes sous /api depuis sa première version.
+    """
+    return f"{base_url.rstrip('/')}/api{path}"
+
 _ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # Ligne d'erreur d'une trace Python (« RuntimeError: … ») ou de faulthandler
 _ERROR_LINE = re.compile(r"^[\w.]*(Error|Exception)\b|fatal exception")
@@ -217,7 +226,7 @@ class ComfyUIManager:
 
     def is_responding(self) -> bool:
         try:
-            r = requests.get(f"{self.base_url}/system_stats", timeout=3)
+            r = requests.get(comfyui_api(self.base_url, "/system_stats"), timeout=3)
             return r.status_code == 200
         except Exception:
             return False

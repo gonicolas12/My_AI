@@ -13,7 +13,7 @@ est configurable via config.yaml → section "image_generation:".
 Backends supportés :
   - "automatic1111" : API AUTOMATIC1111 / Forge WebUI (/sdapi/v1/txt2img)
                       → backend par défaut, calque exact du pattern Ollama.
-  - "comfyui"       : API ComfyUI (/prompt + /history) — workflow par graphe.
+  - "comfyui"       : API ComfyUI (/api/prompt + /api/history) — workflow par graphe.
   - "diffusers"     : pipeline diffusers en process (optionnel, deps lourdes).
   - "auto"          : essaie automatic1111 puis comfyui (puis diffusers si dispo).
 
@@ -38,6 +38,7 @@ import requests
 
 from core.config import get_config
 from core.i18n import tr
+from models.comfyui_manager import comfyui_api
 
 # NB : torch / diffusers / torch_directml sont des dépendances OPTIONNELLES
 # (backend "diffusers" uniquement). Elles sont importées PARESSEUSEMENT dans les
@@ -216,7 +217,7 @@ class ImageGenerator:
                 return r.status_code == 200
             if backend == "comfyui":
                 r = requests.get(
-                    f"{self.config.comfyui_url}/system_stats", timeout=3
+                    comfyui_api(self.config.comfyui_url, "/system_stats"), timeout=3
                 )
                 return r.status_code == 200
             if backend == "diffusers":
@@ -505,7 +506,7 @@ class ImageGenerator:
             on_progress(0.1, tr("image.comfyuiSubmit"))
 
         resp = self._post(
-            f"{base}/prompt",
+            comfyui_api(base, "/prompt"),
             json={"prompt": workflow, "client_id": client_id},
             timeout=30,
         )
@@ -520,12 +521,12 @@ class ImageGenerator:
         while time.time() < deadline:
             if is_interrupted and is_interrupted():
                 try:
-                    requests.post(f"{base}/interrupt", timeout=5)
+                    requests.post(comfyui_api(base, "/interrupt"), timeout=5)
                 except Exception:
                     pass
                 raise _GenerationInterrupted()
             try:
-                h = requests.get(f"{base}/history/{prompt_id}", timeout=5)
+                h = requests.get(comfyui_api(base, f"/history/{prompt_id}"), timeout=5)
                 if h.status_code == 200:
                     hist = h.json().get(prompt_id)
                     if hist and hist.get("outputs"):
@@ -534,7 +535,7 @@ class ImageGenerator:
                             if on_progress:
                                 on_progress(0.95, tr("image.fetching"))
                             img = requests.get(
-                                f"{base}/view", params=img_info, timeout=30
+                                comfyui_api(base, "/view"), params=img_info, timeout=30
                             )
                             if img.status_code == 200:
                                 return img.content
@@ -610,7 +611,9 @@ class ImageGenerator:
 
     def _comfyui_default_checkpoint(self, base: str) -> Optional[str]:
         try:
-            r = requests.get(f"{base}/object_info/CheckpointLoaderSimple", timeout=5)
+            r = requests.get(
+                comfyui_api(base, "/object_info/CheckpointLoaderSimple"), timeout=5
+            )
             if r.status_code == 200:
                 info = r.json()
                 ckpts = (
