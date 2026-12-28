@@ -143,9 +143,40 @@ _WEATHER_NOISE = frozenset(
     week-end weekend semaine jour jours heure heures maintenant actuel actuelle
     actuellement prochain prochaine prochains prochaines lundi mardi mercredi
     jeudi vendredi samedi dimanche today tomorrow tonight now this next week
+    monday tuesday wednesday thursday friday saturday sunday
     days day hours the in at for of what is like how s
     """.split()
 )
+# Date écrite dans une requête météo : le modèle, qui lit celle du jour dans ses
+# instructions, l'ajoute presque toujours (« météo Lyon demain 29 décembre
+# 2026 »), et « Lyon décembre » n'est pas un lieu. Un mois n'est retiré qu'à côté
+# d'un jour ou d'une année : seul, ce peut être le lieu (Mars, May, Août).
+# Français et anglais, comme _WEATHER_RE ; sans l'abrégé « Mar » (Del Mar).
+_MONTH_NAME = (
+    r"(?:janvier|january|janv|jan|f[ée]vrier|february|f[ée]vr?|feb|mars|march|"
+    r"avril|april|avr|apr|mai|may|juin|june|jun|juillet|july|juil|jul|"
+    r"ao[ûu]t|august|aug|septembre|september|sept|sep|octobre|october|oct|"
+    r"novembre|november|nov|d[ée]cembre|december|d[ée]c)"
+)
+_MONTH_DAY = r"\d{1,2}(?:er|st|nd|rd|th)?"
+_MONTH_DAYS = rf"{_MONTH_DAY}(?:\s*(?:[-–]|au|et|to|and)\s*{_MONTH_DAY})?"
+_DATE_SEP = r"(?:[.,]{0,2}\s+|-)"
+_DATE_YEAR = r"(?:19|20)\d{2}"
+_WEATHER_DATE_RE = re.compile(
+    # « 2026-12-29 »
+    rf"\b{_DATE_YEAR}-\d{{2}}-\d{{2}}\b"
+    # « 29 décembre 2026 », « 1er janvier », « 29th of December »
+    rf"|\b{_MONTH_DAYS}{_DATE_SEP}(?:of\s+)?{_MONTH_NAME}(?:{_DATE_SEP}{_DATE_YEAR})?(?![\w-])"
+    # « December 29, 2026 », mais pas « Mars 7 jours » ni « Mars 29 décembre »
+    rf"|(?<![\w-]){_MONTH_NAME}{_DATE_SEP}{_MONTH_DAYS}(?![:/-]?\w)"
+    rf"(?!\s+(?:{_MONTH_NAME}|jours?|j|days?|heures?|hours?|h)\b)(?:{_DATE_SEP}{_DATE_YEAR}\b)?"
+    # « décembre 2026 »
+    rf"|(?<![\w-]){_MONTH_NAME}{_DATE_SEP}{_DATE_YEAR}(?![\w-])",
+    re.IGNORECASE,
+)
+# Restes d'une date anglaise (« in Paris on December 29 »), retirés aux bords
+# seulement : « Stoke on Trent » est un lieu
+_DATE_LINKS = frozenset({"on", "from", "to"})
 
 # Codes météo de l'OMS renvoyés par Open-Meteo
 _WMO = {
@@ -508,7 +539,7 @@ def is_weather_query(query: str) -> bool:
 def _weather_place(query: str) -> str:
     """Lieu d'une requête météo : ce qui reste une fois les autres mots retirés."""
     kept = []
-    for token in re.findall(r"[\w'’-]+", query or ""):
+    for token in re.findall(r"[\w'’-]+", _WEATHER_DATE_RE.sub(" ", query or "")):
         token = token.strip("'’-")
         lowered = token.lower().replace("’", "'")
         if not token or token.isdigit():
@@ -521,6 +552,10 @@ def _weather_place(query: str) -> str:
             continue
         # « l'Isle-Jourdain » : le lieu sans l'article élidé
         kept.append(re.sub(r"^(?:l|d)['’]", "", token, flags=re.IGNORECASE))
+    while kept and kept[0].lower() in _DATE_LINKS:
+        kept.pop(0)
+    while kept and kept[-1].lower() in _DATE_LINKS:
+        kept.pop()
     return " ".join(kept).strip()
 
 

@@ -217,6 +217,48 @@ def test_requete_meteo_et_lieu(query, place):
     assert ws._weather_place(query) == place  # pylint: disable=protected-access
 
 
+@pytest.mark.parametrize("query,place", [
+    # Requêtes de my_ai, qui y ajoute la date du jour lue dans ses instructions
+    ("météo Lyon demain 29 décembre 2026", "Lyon"),
+    ("météo Lyon demain 1er décembre 2026", "Lyon"),
+    ("prévisions météo Lyon 8 déc 2026", "Lyon"),
+    ("météo Lyon décembre 2026 prévisions", "Lyon"),
+    # Autres écritures d'une date
+    ("quel temps à Marseille le 3 mars", "Marseille"),
+    ("meteo Lyon mardi 3 fevrier", "Lyon"),
+    ("météo Lyon du 29 décembre au 3 janvier", "Lyon"),
+    ("prévisions météo d'août 2026 à Lyon", "Lyon"),
+    ("météo Lyon 2026-12-29", "Lyon"),
+    ("weather in Paris tomorrow December 29", "Paris"),
+    ("weather in New York on Tuesday, December 29, 2026", "New York"),
+    ("weather Paris 29th of December", "Paris"),
+    ("weather in Paris from December 29 to January 3", "Paris"),
+    ("weather Paris Dec 29-31", "Paris"),
+])
+def test_lieu_meteo_sans_la_date(query, place):
+    # « Lyon décembre » : inconnu du géocodage, donc pas de météo
+    assert ws.is_weather_query(query)
+    assert ws._weather_place(query) == place  # pylint: disable=protected-access
+
+
+@pytest.mark.parametrize("query,place", [
+    ("météo Mars", "Mars"),
+    ("météo Mars demain 29 décembre 2026", "Mars"),
+    ("météo Mars 29 décembre", "Mars"),
+    ("météo Mars 7 jours", "Mars"),
+    ("météo Août", "Août"),
+    ("weather May", "May"),
+    ("weather May 5 days", "May"),
+    ("weather Del Mar 29 December", "Del Mar"),
+    ("météo Saint-Mars-la-Jaille 3 mars", "Saint-Mars-la-Jaille"),
+    ("weather Stoke on Trent December 29", "Stoke on Trent"),
+    # Une date sans lieu : la recherche web, pas la météo d'un village « Mars »
+    ("météo 3 mars", ""),
+])
+def test_lieu_meteo_qui_porte_un_nom_de_mois(query, place):
+    assert ws._weather_place(query) == place  # pylint: disable=protected-access
+
+
 @pytest.mark.parametrize("query", [
     "combien de temps dure un vol Paris Tokyo",
     "temps de cuisson des pâtes",
