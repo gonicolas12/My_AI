@@ -307,6 +307,44 @@ def test_meteo_open_meteo(monkeypatch):
     assert "html.duckduckgo.com" not in session.hosts()
 
 
+# Réponses d'Open-Meteo (2026-12-28), dans l'ordre : (nom français, nom anglais, pays)
+GEOCODING = {
+    "Pau": [("Paulista", "Paulista", "BR"), ("Pau", "Pau", "FR")],
+    "Saint-Lô": [("Saint-Louis", "Saint-Louis", "SN"), ("Saint-Lô", "Saint-Lô", "FR")],
+    "Mars": [("Marseille", "Marseille", "FR"), ("Marsco", "Marsco", "GB"), ("Mars", "Mars", "US")],
+    "Lisbon": [("Lisbonne", "Lisbon", "PT"), ("Lisbon", "Lisbon", "US")],
+    "London": [("Londres", "London", "GB"), ("London", "London", "CA")],
+    "Aix": [("Aix-en-Provence", "Aix-en-Provence", "FR"), ("Aix", "Aix", "FR")],
+    "Marseil": [("Marseille", "Marseille", "FR"), ("Marseillan", "Marseillan", "FR")],
+}
+
+
+@pytest.mark.parametrize("place,expected,requests_sent", [
+    # Le premier résultat ne fait que commencer comme le lieu : le nom exact
+    ("Pau", ("Pau", "FR"), 2),
+    ("Saint-Lô", ("Saint-Lô", "FR"), 2),
+    ("Mars", ("Mars", "US"), 2),
+    # La même ville nommée en français : pas son homonyme américain ou canadien
+    ("Lisbon", ("Lisbonne", "PT"), 2),
+    ("London", ("Londres", "GB"), 1),
+    # Nom abrégé d'une grande ville, nom inachevé : le premier résultat
+    ("Aix", ("Aix-en-Provence", "FR"), 1),
+    ("Marseil", ("Marseille", "FR"), 1),
+])
+def test_lieu_au_nom_exact_avant_une_grande_ville(monkeypatch, place, expected, requests_sent):
+    def geocoding(_url, params=None, **_kw):
+        results = [
+            {"id": number, "name": french if params["language"] == "fr" else english, "country_code": country}
+            for number, (french, english, country) in enumerate(GEOCODING[params["name"]])
+        ]
+        return _Response(payload={"results": results[:params["count"]]}, content_type="application/json")
+
+    session = _use(monkeypatch, {"geocoding-api.open-meteo.com": geocoding})
+    found = ws._geocode(place, True)  # pylint: disable=protected-access
+    assert (found["name"], found["country_code"]) == expected
+    assert len(session.hosts()) == requests_sent
+
+
 def test_meteo_incomplete_passe_par_la_recherche_web(monkeypatch):
     # Valeur nulle d'Open-Meteo : plus d'exception qui sortait de l'outil
     routes = _open_meteo_routes()
