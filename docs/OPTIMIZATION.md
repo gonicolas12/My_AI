@@ -286,7 +286,8 @@ Journal du serveur, pour ces mêmes 12 tours :
 - **Avec 4 requêtes simultanées, il se remplit en 12 tours**, puis atteint sa limite avec 4 agents en parallèle (8 165 Mio). Chaque prompt gardé pèse 300 à 400 Mio, surtout à cause de ses points de reprise (50 Mio chacun).
 - **À 2 048 Mio**, la conversation relit autant qu'avec 8 192 Mio, pour 4,3 Gio de moins. Deux débuts de tour courts (1 829 et 2 053 tokens) sont relus en entier.
 - **À 1 024 Mio**, il ne sert plus : aucun prompt n'en est repris, et la conversation elle-même est relue en entier à plusieurs tours (jusqu'à 5 453 tokens).
-- Une passe par limite, sur une seule conversation : passer souvent d'une conversation à l'autre demande plus de place. My_AI ne pose pas cette variable. Sur un PC de 16 Go ou moins, on peut la définir soi-même à `2048` dans ses variables d'environnement, puis relancer Ollama.
+- Une passe par limite, sur une seule conversation et sur un PC de 32 Go : passer souvent d'une conversation à l'autre demande plus de place.
+- **My_AI pose cette limite sur les petits PC**, pour le seul serveur qu'il lance : `2048` jusqu'à 16 Go de RAM, `1024` jusqu'à 8 Go, rien au-dessus ni quand la RAM est illisible. Un PC de 8 Go reçoit plutôt `qwen3.5:2b` : d'après ses dimensions, un point de reprise y pèse 19,3 Mio au lieu de 50,3 et le contexte 12 Kio par token au lieu de 32, donc 1 024 Mio y gardent à peu près autant de prompts que 2 700 Mio avec le 4b. C'est un calcul, pas une mesure ; avec le 4b sur un tel PC, `2048` convient mieux. Une valeur définie dans les variables d'environnement l'emporte (`0` : pas de cache, `-1` : sans limite), après un redémarrage de My_AI.
 
 **Appels d'outils** : les 18 premiers appels du banc du 10/12 où un outil ou une langue est attendu, capturés de nouveau par `ChatService` sur le code du jour, puis rejoués 5 fois sous chaque version, à 4 requêtes simultanées et avec les mêmes graines. Les 4 consignes cachées n'ont été rejouées que 2 fois :
 
@@ -302,7 +303,7 @@ Journal du serveur, pour ces mêmes 12 tours :
 
 - Pas d'écart démontré. Le tour vide de la 0.40.26 est une demande de document Word : 492 tokens écrits, mais ni texte ni appel d'outil dans la réponse. La 0.40.19 en avait donné un semblable le 10/12. Dans l'application, un tour vide est refait une fois.
 
-Aucun réglage ne change : la 0.40.26, que l'appli Ollama installe d'elle-même, convient, et `OLLAMA_NUM_PARALLEL` reste à 4.
+La 0.40.26, que l'appli Ollama installe d'elle-même, convient, et `OLLAMA_NUM_PARALLEL` reste à 4. Seule la limite du cache de prompts change, sur les PC de 16 Go ou moins.
 
 ### Vérification
 

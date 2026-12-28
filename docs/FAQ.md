@@ -103,6 +103,16 @@ My_AI lance Ollama avec `OLLAMA_NUM_PARALLEL=4` : jusqu'à 4 requêtes avancent 
 
 Pour économiser cette mémoire, définissez vous-même `OLLAMA_NUM_PARALLEL=1` (ou `2`) dans vos variables d'environnement : My_AI respecte cette valeur. Il ne l'écrit plus pour tout le système ; les versions précédentes enregistraient `OLLAMA_NUM_PARALLEL=4` dans les variables de l'utilisateur (Windows) ou par `launchctl` (macOS). Si vous ne l'avez pas posée vous-même et que d'autres applis utilisent Ollama, vous pouvez la supprimer : sous Windows, `reg delete HKCU\Environment /v OLLAMA_NUM_PARALLEL /f`, puis relancez Ollama.
 
+Ollama garde aussi en **mémoire centrale**, en plus du modèle, l'état des derniers prompts pour ne pas les relire : jusqu'à 8 Gio, quelle que soit la RAM du PC (`ollama ps` ne le compte pas). Sur un petit PC, My_AI baisse cette limite pour le serveur qu'il lance, avec la variable `LLAMA_ARG_CACHE_RAM` (en Mio) :
+
+| RAM du PC | Limite du cache de prompts |
+|---|---|
+| 8 Go ou moins | 1 024 Mio |
+| Plus de 8 Go, jusqu'à 16 Go | 2 048 Mio |
+| Plus de 16 Go | 8 192 Mio (valeur par défaut, inchangée) |
+
+Avec `qwen3.5:4b`, 2 048 Mio suffisent à une conversation de 12 tours : elle ne relit pas plus de texte qu'avec 8 192 Mio, pour 4,3 Gio de moins. À 1 024 Mio, elle est relue en entier à plusieurs tours : sur un PC de 8 Go, cette limite convient plutôt à `qwen3.5:2b`, dont les prompts gardés pèsent environ 2,6 fois moins (valeur calculée, pas mesurée). Une valeur que vous définissez vous-même dans vos variables d'environnement est toujours respectée (`0` : pas de cache, `-1` : sans limite). Quand My_AI pose la limite, la console l'indique au lancement : `✅ Ollama prêt (parallélisme: 4 requêtes simultanées, cache de prompts: 2048 Mio, …)`. Les mesures sont dans [OPTIMIZATION.md](OPTIMIZATION.md#ollama-04026-sur-larc-140t).
+
 ### Mes données restent-elles confidentielles avec Ollama ?
 **Oui, 100% !** Ollama exécute le modèle **localement sur votre PC**. Aucune donnée n'est envoyée sur internet. C'est l'avantage principal par rapport à ChatGPT ou Claude.
 
