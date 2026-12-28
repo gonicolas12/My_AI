@@ -1271,13 +1271,13 @@ Configuration Modelfile:
 ImageGenerator (sortie multimodale, miroir de la vision en entrée) :
 ├─ Backend configurable (config.yaml → image_generation:)
 │   ├─ automatic1111 : API A1111/Forge (/sdapi/v1/txt2img)
-│   ├─ comfyui       : API ComfyUI (/prompt + /history)
+│   ├─ comfyui       : API ComfyUI (/api/prompt + /api/history)
 │   ├─ diffusers     : pipeline en process (tous GPU + CPU)
 │   └─ auto          : essaie a1111 → comfyui → diffusers
 ├─ resolve_backend() : détection HTTP + cache (calque LocalLLM)
 ├─ Dégradation propre si aucun backend (message clair, pas de crash)
-├─ Progression (/sdapi/v1/progress, polling /history) + interruption
-│   (/interrupt, ImageGenResult.interrupted, _GenerationInterrupted)
+├─ Progression (/sdapi/v1/progress, polling /api/history) + interruption
+│   (/api/interrupt, ImageGenResult.interrupted, _GenerationInterrupted)
 └─ Sauvegarde outputs/img_AAAAMMJJ_HHMMSS_<slug>.png
 
 Routage : core/ai_engine.is_image_generation_request() / extract_image_prompt()
