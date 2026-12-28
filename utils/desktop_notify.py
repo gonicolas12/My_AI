@@ -15,6 +15,7 @@ Une notification n'affiche que du texte brut : le Markdown d'un résumé
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -128,6 +129,8 @@ def notify_desktop(title: str, message: str = "") -> bool:
     Ne lève jamais : toute erreur (backend absent, indisponible…) renvoie False.
     Sans danger depuis n'importe quel fil.
     """
+    if os.environ.get("MY_AI_STEALTH") == "1" or os.environ.get("MY_AI_HEADLESS") == "1":
+        return False
     msg = plain_text(message, MESSAGE_LIMIT) or " "
     try:
         from winotify import Notification  # type: ignore

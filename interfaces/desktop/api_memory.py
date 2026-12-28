@@ -94,6 +94,14 @@ class ContentBody(BaseModel):
     text: str = Field(max_length=1_000_000)
 
 
+class LinkBody(BaseModel):
+    """POST /api/memory/links."""
+
+    source_key: str = Field(max_length=200)
+    target_key: str = Field(max_length=200)
+    relationship: str = Field(default="relates_to", max_length=60)
+
+
 async def _run(func, *args):
     """Appel bloquant hors de la boucle (ChromaDB, SQLite) ; refus → 409 avec son message."""
     try:
@@ -201,3 +209,43 @@ def register(api: FastAPI, app: "DesktopApp") -> None:
         await _run(app.memory.delete, tab, entry_id, at_source)
         app.notify("success", tr("memory.deleted"))
         return {"ok": True}
+
+    def _kb():
+        store = app.memory._store()
+        return getattr(store, "knowledge_base", None)
+
+    @api.get("/api/memory/gbrain/stats")
+    async def gbrain_stats():
+        def _op():
+            kb = _kb()
+            if kb is None or not hasattr(kb, "gbrain_stats"):
+                return {}
+            return kb.gbrain_stats()
+        return await _run(_op)
+
+    @api.get("/api/memory/facts/{key}/history")
+    async def fact_history(key: str):
+        def _op():
+            kb = _kb()
+            if kb is None or not hasattr(kb, "get_fact_history"):
+                return {"key": key, "history": []}
+            return {"key": key, "history": kb.get_fact_history(key)}
+        return await _run(_op)
+
+    @api.post("/api/memory/facts/{key}/restore")
+    async def restore_fact(key: str):
+        def _op():
+            kb = _kb()
+            if kb is None or not hasattr(kb, "restore_fact"):
+                return {"status": "UNAVAILABLE", "key": key}
+            return kb.restore_fact(key)
+        return await _run(_op)
+
+    @api.post("/api/memory/links")
+    async def link_facts(body: LinkBody):
+        def _op():
+            kb = _kb()
+            if kb is None or not hasattr(kb, "link_facts"):
+                return {"status": "UNAVAILABLE"}
+            return kb.link_facts(body.source_key, body.target_key, body.relationship)
+        return await _run(_op)
