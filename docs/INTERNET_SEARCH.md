@@ -17,7 +17,8 @@ La recherche n'appelle jamais le modèle elle-même : elle collecte, le modèle 
 ### 🌤️ Météo
 - **Open-Meteo** : sans clé, données des services météo nationaux (Météo-France pour la France), géocodage multilingue (« Londres », « Saint-Étienne », « São Paulo »).
 - Conditions actuelles (température, ressenti, humidité, vent et sa direction, précipitations) et **prévisions sur 7 jours**, les deux premières marquées « aujourd'hui » et « demain » selon la date du lieu, qui peut différer de celle du PC (le modèle connaît celle-ci par son prompt système).
-- Détection stricte : « météo », « weather », « forecast », « quel temps ». « Combien de temps dure… » ou « temps de cuisson » ne partent plus vers la météo.
+- Reconnue dans les **12 langues de l'interface** (« Wetter Berlin morgen », « погода в Казани », « 東京 天気 »), y compris avec la date et les mots de la question que le modèle ajoute (`models/weather_query.py`). « Combien de temps dure… », « temps de cuisson » ou « cuánto tiempo dura… » ne sont pas la météo.
+- Un lieu écrit en russe, en arabe, en chinois, en japonais ou en coréen est aussi cherché sous son nom anglais, donné par Wikipédia : « 东京 » (Tokyo) est un village chinois pour Open-Meteo.
 - Lieu inconnu d'Open-Meteo (un quartier, une adresse) : recherche web à la place, plutôt qu'un homonyme à l'autre bout du monde.
 
 ### 🔗 Sources cliquables
@@ -35,7 +36,7 @@ Le trafic de la recherche est celui d'un client ordinaire :
 - **User-Agent honnête** : `Mozilla/5.0 (compatible; My_AI/9.4.0; +https://github.com/gonicolas12/My_AI)` (version lue dans `config.yaml`), sans rotation d'identité.
 - **Aucun contournement anti-robot** : plus de `cloudscraper`, plus d'instances SearXNG publiques (domaines exotiques souvent classés « anonymiseurs » par les pare-feu), plus de scraping de Google ni de Brave. La poignée de main TLS est celle du Python installé, jamais retouchée pour passer un filtre : Yahoo refuse le plus souvent celle de Python 3.11 et 3.12 (voir Dépannage).
 - **Peu de requêtes** : un moteur à la fois. Un moteur qui renvoie sa page anti-robot est mis en pause 15 minutes au lieu d'être relancé à chaque recherche (1 minute s'il est injoignable). Une recherche déjà faite reste en cache 30 minutes.
-- **Une recherche typique** : 1 page de résultats + 4 pages lues. La météo : 2 appels à Open-Meteo.
+- **Une recherche typique** : 1 page de résultats + 4 pages lues. La météo : 2 à 4 appels à Open-Meteo, quelques-uns de plus et un à Wikipédia pour un lieu écrit dans une autre écriture que la nôtre.
 
 ### Configuration réseau (`config.yaml`, section `network`)
 
@@ -88,6 +89,7 @@ Les autres chemins utilisent le même moteur : `CustomAIModel` (`models/mixins/i
 | `read_pages(results, query)` | Lecture parallèle des pages, une session HTTP par thread |
 | `page_blocks(html)` / `select_passages(blocks, terms, budget)` | Texte principal de la page / passages transmis au modèle |
 | `weather(query)` | Météo Open-Meteo, ou `None` pour laisser la recherche web répondre |
+| `weather_language(query)` / `place_names(query, language)` (`models/weather_query.py`) | Langue d'une requête météo / noms à essayer pour son lieu (« Le Havre », puis « Havre ») |
 | `clean_query(query, user_message)` | Requête du modèle prête pour le moteur |
 | `reset_state()` | Oublie les pauses et le cache |
 
